@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { HexColor, Query } from '@shared/types'
 import { vectorSpace } from '../../src/main/engine/ai/client'
 import { colorCloseness, dominantColors, hexToLab } from '../../src/main/engine/colors'
-import { fakeAi, fakePng, settled, testSpace, titles, type Rgb, type TestSpace } from './helpers'
+import { exampleAi, fakeAi, fakePng, settled, testSpace, titles, type Rgb, type TestSpace } from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
@@ -113,10 +113,9 @@ test.each([0, 400])('%i bytes of fully transparent pixels have no colors', (size
 })
 
 test('word results still come back when the meaning search hangs', async () => {
-  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
   let hang = false
   const ai = fakeAi(undefined, () => (hang ? new Promise(() => {}) : [1, 0]))
-  const engine = await space.open({ fetch: ai.fetch })
+  const engine = await space.open({ fetch: ai.fetch, privateAi: exampleAi })
   const { id } = await engine.save({ kind: 'text', text: 'Walnut desk' })
   await settled(engine, id)
   hang = true
@@ -126,11 +125,10 @@ test('word results still come back when the meaning search hangs', async () => {
 })
 
 test('a library of 5,000 items with vectors answers in under 150 ms', async () => {
-  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
   await (await space.open()).close()
   fillLibrary(5000)
   const wantedItem = 4321
-  const engine = await space.open({ fetch: fakeAi(undefined, () => [...randomVector(wantedItem)]).fetch })
+  const engine = await space.open({ fetch: fakeAi(undefined, () => [...randomVector(wantedItem)]).fetch, privateAi: exampleAi })
 
   const measure = async (name: string, query: Query) => {
     const started = performance.now()
@@ -147,6 +145,12 @@ test('a library of 5,000 items with vectors answers in under 150 ms', async () =
   await measure('word, meaning, tag and color', { text: 'design', tag: 'oak', nearColor: '#cc3344' })
   await measure('color only', { nearColor: '#cc3344' })
   await measure('newest', {})
+  await engine.close()
+
+  const withoutVectors = await space.open()
+  const started = performance.now()
+  await withoutVectors.similar(first.items[0].id)
+  expect(performance.now() - started).toBeLessThan(150)
 }, 60_000)
 
 function randomVector(seed: number): Float32Array {

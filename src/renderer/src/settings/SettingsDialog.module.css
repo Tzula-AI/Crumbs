@@ -9,3 +9,4 @@
 .advanced summary { font-weight: 500; cursor: default; }
 .advanced > div { margin-top: var(--space-3); }
 .field { width: 100%; box-sizing: border-box; }
+.actions { display: flex; align-items: center; gap: var(--space-2); }

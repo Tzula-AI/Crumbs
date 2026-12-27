@@ -33,7 +33,7 @@ export async function ask(client: AiClient, search: Search, question: string): P
     question
   })
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reply = await client.chat({ system: instructions, content, maxTokens: 1000 })
+    const reply = await client.chat({ system: instructions, content, maxAnswerTokens: 1000 })
     const fields = parseJsonObject(reply)
     if (typeof fields?.answer !== 'string' || !fields.answer.trim()) continue
     const ids = Array.isArray(fields.ids) ? new Set(fields.ids.map(String)) : new Set<string>()

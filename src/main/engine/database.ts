@@ -64,6 +64,13 @@ const migrations = [
   ALTER TABLE embeddings RENAME COLUMN model TO space;
   INSERT INTO settings (name, value)
     SELECT 'libraryStartedAt', min(coalesce(min(created_at), 9e15), CAST(unixepoch('subsec') * 1000 AS INTEGER)) FROM items;
+  `,
+  `
+  UPDATE settings SET value = json_set(value, '$.aiProvider', 'other', '$.other', json_object(
+      'aiBaseUrl', value ->> '$.aiBaseUrl', 'aiModel', value ->> '$.aiModel', 'embedModel', value ->> '$.embedModel'))
+    WHERE name = 'preferences' AND EXISTS (SELECT 1 FROM settings WHERE name = 'aiKey');
+  UPDATE settings SET value = json_remove(value, '$.aiBaseUrl', '$.aiModel', '$.embedModel') WHERE name = 'preferences';
+  UPDATE settings SET name = 'aiKey:other' WHERE name = 'aiKey';
   `
 ]
 

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { Settings } from '@shared/types'
+import { providerPresets, type AiProvider } from '@shared/providers'
 import { ActionButton } from '@/components/arc/action-button/action-button'
 import { Button } from '@/components/arc/button/button'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
 import { Input } from '@/components/arc/input/input'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
+import { Select } from '@/components/arc/select/select'
 import { ShortcutRecorder } from '@/components/arc/shortcut-recorder/shortcut-recorder'
 import { Switch } from '@/components/arc/switch/switch'
 import { problemText } from '@/app/actions'
@@ -21,8 +23,23 @@ const SHORTCUTS = [
   { key: 'shortcutSearch', label: 'Search Crumbs', fallback: 'Alt+Shift+F' }
 ] as const
 
-function serverName(address: string) {
-  try { return new URL(address).host } catch { return address || 'the AI server' }
+function serviceName({ aiProvider, aiBaseUrl }: Settings) {
+  if (aiProvider in providerPresets) return providerPresets[aiProvider as keyof typeof providerPresets].name
+  try { return new URL(aiBaseUrl).host } catch { return 'the service you choose' }
+}
+
+function OtherService({ onSave }: { onSave(patch: { aiProvider: 'other'; aiBaseUrl: string; aiModel: string }): Promise<unknown> }) {
+  const [address, setAddress] = useState('')
+  const [model, setModel] = useState('')
+  const [problem, setProblem] = useState('')
+  return <form className={styles.group} onSubmit={event => {
+    event.preventDefault()
+    void onSave({ aiProvider: 'other', aiBaseUrl: address.trim(), aiModel: model.trim() }).catch(error => setProblem(problemText(error)))
+  }}>
+    <Input label="Server address" value={address} spellCheck={false} autoComplete="off" className={styles.field} placeholder="http://localhost:11434/v1" onChange={event => setAddress(event.target.value)} />
+    <Input label="Model" value={model} spellCheck={false} autoComplete="off" className={styles.field} onChange={event => setModel(event.target.value)} error={problem || undefined} />
+    <div><Button type="submit" disabled={!address.trim() || !model.trim()}>Use this service</Button></div>
+  </form>
 }
 
 function TextSetting({ label, value, onSave, placeholder }: { label: string; value: string; onSave(next: string): void; placeholder?: string }) {
@@ -38,6 +55,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
   const [permission, openPermission] = useScreenPermission()
   const [key, setKey] = useState('')
   const [problem, setProblem] = useState('')
+  const [addingOther, setAddingOther] = useState(false)
   const platform = window.crumbs.platform
   const arcPlatform = platform === 'darwin' ? 'mac' : 'other'
   const save = (patch: Parameters<typeof saveSettings>[0]) => void saveSettings(patch).then(() => setProblem(''), error => setProblem(problemText(error)))
@@ -47,6 +65,22 @@ function SettingsBody({ settings }: { settings: Settings }) {
     if (key.trim()) { await saveSettings({ aiKey: key.trim() }); setKey('') }
     const result = await window.crumbs.checkAiConnection()
     if (!result.ok) throw new Error(result.error || 'The AI server did not answer. Check the key and the server address.')
+  }
+
+  const chosen = settings.aiProvider !== 'not-chosen' && !addingOther
+  const preset = settings.aiProvider in providerPresets ? providerPresets[settings.aiProvider as keyof typeof providerPresets] : undefined
+  const services = [
+    ...Object.entries(providerPresets).map(([value, { name }]) => ({ value, label: name })),
+    { value: 'other', label: 'Other' },
+    ...(settings.hasPrivateAi ? [{ value: 'private', label: 'This computer’s setup' }] : [])
+  ]
+
+  function choose(aiProvider: string) {
+    setKey('')
+    setProblem('')
+    setAddingOther(false)
+    if (aiProvider !== 'other') return save({ aiProvider: aiProvider as AiProvider })
+    void saveSettings({ aiProvider: 'other' }).catch(() => setAddingOther(true))
   }
 
   return <div className={styles.body}>
@@ -78,21 +112,28 @@ function SettingsBody({ settings }: { settings: Settings }) {
     <section className={styles.group}>
       <h3>AI</h3>
       <Switch label="Write titles, tags and summaries" checked={settings.aiEnabled} onCheckedChange={aiEnabled => save({ aiEnabled })} />
-      <p className={styles.plain}>{settings.aiEnabled
-        ? `While this is on, everything in your library is sent to ${serverName(settings.aiBaseUrl)}.`
-        : 'While this is off, nothing you save leaves this computer.'}</p>
-      <Input label="Key" type="password" value={key} autoComplete="off" spellCheck={false} className={styles.field}
-        placeholder={settings.hasKey ? 'A key is saved. Paste a new one to replace it' : 'Paste your key'}
-        onChange={event => setKey(event.target.value)} error={problem || undefined} />
-      <div><ActionButton label="Check connection" pendingLabel="Checking" successLabel="Connected" onAction={check} onActionError={error => setProblem(problemText(error))} /></div>
-      <details className={styles.advanced}>
-        <summary>Advanced</summary>
-        <div className={styles.group}>
-          <TextSetting label="Server address" value={settings.aiBaseUrl} placeholder="https://api.openai.com/v1" onSave={aiBaseUrl => save({ aiBaseUrl })} />
-          <TextSetting label="Model for reading" value={settings.aiModel} onSave={aiModel => save({ aiModel })} />
-          <TextSetting label="Model for search" value={settings.embedModel} onSave={embedModel => save({ embedModel })} />
-        </div>
-      </details>
+      {settings.aiEnabled && <>
+        <Select label="Service" placeholder="Choose a service" options={services} value={addingOther ? 'other' : chosen ? settings.aiProvider : ''} onValueChange={choose} />
+        {addingOther && <OtherService onSave={async patch => { await saveSettings(patch); setAddingOther(false) }} />}
+        {chosen && <>
+          <p className={styles.plain}>Everything in your library is sent to {serviceName(settings)}.</p>
+          {settings.aiProvider !== 'private' && <Input label="Key" type="password" value={key} autoComplete="off" spellCheck={false} className={styles.field}
+            placeholder={settings.hasKey ? 'A key is saved. Paste a new one to replace it' : 'Paste your key'} onChange={event => setKey(event.target.value)} />}
+          {problem && <p className={styles.problem} role="alert">{problem}</p>}
+          <div className={styles.actions}>
+            <ActionButton label="Check connection" pendingLabel="Checking" successLabel="Connected" onAction={check} onActionError={error => setProblem(problemText(error))} />
+            {preset && !settings.hasKey && <Button variant="ghost" onClick={() => void window.crumbs.openUrl(preset.keyPage)}>Get a key</Button>}
+          </div>
+          {settings.aiProvider !== 'private' && <details className={styles.advanced}>
+            <summary>Advanced</summary>
+            <div className={styles.group}>
+              {settings.aiProvider === 'other' && <TextSetting label="Server address" value={settings.aiBaseUrl} onSave={aiBaseUrl => save({ aiBaseUrl })} />}
+              <TextSetting label="Model for reading" value={settings.aiModel} onSave={aiModel => save({ aiModel })} />
+              <TextSetting label="Model for search" value={settings.embedModel} onSave={embedModel => save({ embedModel })} />
+            </div>
+          </details>}
+        </>}
+      </>}
     </section>
   </div>
 }

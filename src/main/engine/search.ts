@@ -14,18 +14,22 @@ interface Filter {
 const defaultLimit = 100
 const maxLimit = 5000
 const queryVectorWaitMs = 1200
+const relatedWordsWaitMs = 1500
 const questionVectorWaitMs = 5000
 const rankFusionOffset = 60
 const minMeaningScore = 0.24
 const minAlikeScore = 0.4
+const minRelatedShare = 0.3
 const minAlikeWithoutVectors = 0.2
+const paletteWeight = 0.25
 const columnWeights = '10, 6, 3, 5, 6, 2, 1.5, 1'
+const wordPattern = /[\p{L}\p{N}\p{M}]+/gu
 const everythingVisible: Filter = { where: 'binned_at IS NULL', values: [] }
 
 const fillerWords = new Set(
   `a about all an and any are as at be been but by can did do does find for from get give had has have how i in is it its
    like me my of on one or please saved save show some something that the their them then there these they thing things
-   this those to was we were what when where which who why will with would you your`.split(/\s+/)
+   this those to up was we were what when where which who why will with would you your`.split(/\s+/)
 )
 
 export class Search {
@@ -52,23 +56,13 @@ export class Search {
       return { items: this.library.itemsInOrder(seqs), total }
     }
 
-    const wanted = text ? await this.enricher.queryVector(text, queryVectorWaitMs) : null
-    const rankings: number[][] = []
-    if (text) {
-      const allowed = new Set(this.newest(filter))
-      const meaning = wanted
-        ? aboveNoise(this.vectors.closest(wanted.space, wanted.vector, this.newest(everythingVisible)), minMeaningScore)
-        : []
-      let words = this.matchingWords(text, 'all', filter)
-      if (!wanted && !words.length) words = this.matchingWords(text, 'any', filter)
-      rankings.push(words, meaning.filter((seq) => allowed.has(seq)))
-    }
-    let ranked = fuse(rankings)
+    const byText = text ? await this.matchingText(text, filter) : []
+    let ranked = byText
     if (color) {
       const byColor = this.closestInColor(color, filter)
       const inColor = new Set(byColor)
-      const textHits = new Set(ranked)
-      ranked = text ? fuse([...rankings, byColor]).filter((seq) => inColor.has(seq) && textHits.has(seq)) : byColor
+      const textHits = new Set(byText)
+      ranked = text ? fuse([byText, byColor]).filter((seq) => inColor.has(seq) && textHits.has(seq)) : byColor
     }
     return { items: this.library.itemsInOrder(ranked.slice(offset, offset + limit)), total: ranked.length }
   }
@@ -85,12 +79,16 @@ export class Search {
   }
 
   async forQuestion(question: string, limit: number): Promise<Item[]> {
-    const wanted = await this.enricher.queryVector(question, questionVectorWaitMs)
+    const [wanted, relatedWords] = await Promise.all([
+      this.enricher.queryVector(question, questionVectorWaitMs),
+      this.enricher.wordsRelatedTo(question, questionVectorWaitMs)
+    ])
     const meaning = wanted
       ? this.vectors.closest(wanted.space, wanted.vector, this.newest(everythingVisible)).slice(0, limit)
       : []
     const words = this.matchingWords(question, 'any', everythingVisible)
-    return this.library.itemsInOrder(fuse([meaning.map(({ seq }) => seq), words]).slice(0, limit))
+    const related = this.relatedMatches(relatedWords ?? [], everythingVisible)
+    return this.library.itemsInOrder(fuse([meaning.map(({ seq }) => seq), words, related]).slice(0, limit))
   }
 
   newestItems(limit: number): Item[] {
@@ -104,17 +102,45 @@ export class Search {
     return rows.map(({ seq }) => seq)
   }
 
+  private async matchingText(text: string, filter: Filter): Promise<number[]> {
+    const [wanted, relatedWords] = await Promise.all([
+      this.enricher.queryVector(text, queryVectorWaitMs),
+      this.enricher.wordsRelatedTo(text, relatedWordsWaitMs)
+    ])
+    const direct = this.matchingWords(text, 'all', filter)
+    if (wanted) {
+      const allowed = new Set(this.newest(filter))
+      const closest = this.vectors.closest(wanted.space, wanted.vector, this.newest(everythingVisible))
+      return fuse([direct, aboveNoise(closest, minMeaningScore).filter((seq) => allowed.has(seq))])
+    }
+    if (relatedWords) return [...new Set([...direct, ...this.relatedMatches(relatedWords, filter)])]
+    return direct.length ? direct : this.matchingWords(text, 'any', filter)
+  }
+
   private matchingWords(text: string, need: 'all' | 'any', filter: Filter): number[] {
-    const match = wordQuery(text, need)
+    return this.bestMatches(wordQuery(text, need), filter).map(({ seq }) => seq)
+  }
+
+  private relatedMatches(words: string[], filter: Filter): number[] {
+    const phrases = words.map((word) => (word.match(wordPattern) ?? []).join(' ')).filter(Boolean)
+    if (!phrases.length) return []
+    const anyPhrase = phrases.map((phrase) => `"${phrase}"`).join(' OR ')
+    const matches = this.bestMatches(`{title note summary tags artist} : (${anyPhrase})`, everythingVisible)
+    const allowed = new Set(this.newest(filter))
+    return matches
+      .filter(({ seq, score }) => allowed.has(seq) && score >= matches[0].score * minRelatedShare)
+      .map(({ seq }) => seq)
+  }
+
+  private bestMatches(match: string, filter: Filter): Scored[] {
     if (!match) return []
-    const rows = this.db
+    return this.db
       .prepare(
-        `SELECT seq FROM item_words JOIN items ON seq = item_words.rowid
+        `SELECT seq, -bm25(item_words, ${columnWeights}) AS score FROM item_words JOIN items ON seq = item_words.rowid
          WHERE item_words MATCH ? AND ${filter.where}
-         ORDER BY bm25(item_words, ${columnWeights}), seq DESC`
+         ORDER BY score DESC, seq DESC`
       )
-      .all(match, ...filter.values) as { seq: number }[]
-    return rows.map(({ seq }) => seq)
+      .all(match, ...filter.values) as unknown as Scored[]
   }
 
   private closestInColor(color: Lab, filter: Filter): number[] {
@@ -130,18 +156,30 @@ export class Search {
   }
 
   private alikeByTagsAndColors(row: ItemRow): number[] {
-    const tags = new Set(JSON.parse(row.tags) as string[])
+    const rows = this.db.prepare('SELECT seq, tags, palette FROM items WHERE binned_at IS NULL').all() as {
+      seq: number
+      tags: string
+      palette: string
+    }[]
+    const wordsBySeq = new Map(rows.map(({ seq, tags }) => [seq, tagWords(JSON.parse(tags) as string[])]))
+    const itemsWithWord = new Map<string, number>()
+    for (const words of wordsBySeq.values()) {
+      for (const word of words) itemsWithWord.set(word, (itemsWithWord.get(word) ?? 0) + 1)
+    }
+    const rarity = (words: string[]) =>
+      words.reduce((sum, word) => sum + Math.log(1 + rows.length / itemsWithWord.get(word)!), 0)
+
+    const own = wordsBySeq.get(row.seq)!
+    const ownRarity = rarity([...own])
     const palette = JSON.parse(row.palette) as string[]
-    const rows = this.db
-      .prepare('SELECT seq, tags, palette FROM items WHERE binned_at IS NULL AND seq <> ?')
-      .all(row.seq) as { seq: number; tags: string; palette: string }[]
     return rows
+      .filter(({ seq }) => seq !== row.seq)
       .map((other) => {
-        const otherTags = JSON.parse(other.tags) as string[]
-        const shared = otherTags.filter((tag) => tags.has(tag)).length
-        const tagScore = shared / Math.max(1, tags.size + otherTags.length - shared)
+        const words = [...wordsBySeq.get(other.seq)!]
+        const shared = rarity(words.filter((word) => own.has(word)))
+        const tagScore = shared && shared / Math.sqrt(ownRarity * rarity(words))
         const colorScore = paletteCloseness(palette, JSON.parse(other.palette) as string[])
-        return { seq: other.seq, score: tagScore * 0.7 + colorScore * 0.3 }
+        return { seq: other.seq, score: tagScore + colorScore * paletteWeight }
       })
       .filter(({ score }) => score >= minAlikeWithoutVectors)
       .sort((one, other) => other.score - one.score || other.seq - one.seq)
@@ -149,8 +187,13 @@ export class Search {
   }
 }
 
+function tagWords(tags: string[]): Set<string> {
+  const words = tags.flatMap((tag) => tag.match(wordPattern) ?? [])
+  return new Set(words.filter((word) => !fillerWords.has(word)))
+}
+
 export function wordQuery(text: string, need: 'all' | 'any'): string {
-  const words = (text.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).slice(0, 32)
+  const words = (text.match(wordPattern) ?? []).slice(0, 32)
   const telling = words.filter((word) => !fillerWords.has(word.toLowerCase()))
   const used = telling.length ? telling : words
   const terms = used.map((word, index) => (index === used.length - 1 ? `("${word}" OR "${word}"*)` : `"${word}"`))

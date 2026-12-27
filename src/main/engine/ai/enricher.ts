@@ -7,6 +7,7 @@ import type { Vectors } from '../vectors'
 import { Worker } from '../worker'
 import { AiClient, vectorSpace } from './client'
 import { describe, textToEmbed } from './describe'
+import { relatedWords } from './related'
 
 interface EnricherParts {
   library: Library
@@ -32,7 +33,9 @@ const maxPageTitle = 90
 export class Enricher {
   private readonly worker: Worker
   private readonly notEmbeddable = new Set<number>()
-  private readonly queryVectors = new Map<string, Promise<Float32Array>>()
+  private readonly queryVectors = new RecentAnswers<Float32Array>()
+  private readonly relatedWords = new RecentAnswers<string[]>()
+  private openClient: AiClient | null = null
   private session = new AbortController()
 
   constructor(private readonly parts: EnricherParts) {
@@ -51,19 +54,21 @@ export class Enricher {
   }
 
   clientEvenIfOff(): AiClient | null {
-    const { aiBaseUrl: baseUrl, aiModel: model, embedModel } = this.parts.settings.read()
-    const { value: key } = this.parts.settings.key()
-    return key ? new AiClient(this.parts.fetcher, { baseUrl, key, model, embedModel }, this.session.signal) : null
+    const { settings, fetcher } = this.parts
+    const { value: key, error } = settings.key()
+    if (error || settings.missingForAi()) return null
+    const { aiProvider: provider, aiBaseUrl: baseUrl, aiModel: model, embedModel } = settings.read()
+    this.openClient ??= new AiClient(fetcher, { provider, baseUrl, key, model, embedModel }, this.session.signal)
+    return this.openClient
   }
 
   vectorSpace(): string {
     const { aiBaseUrl, embedModel } = this.parts.settings.read()
-    return vectorSpace(aiBaseUrl, embedModel)
+    return embedModel && vectorSpace(aiBaseUrl, embedModel)
   }
 
   startingAiState(): Pick<ItemRow, 'ai' | 'ai_error'> {
-    const { aiEnabled, hasKey } = this.parts.settings.read()
-    if (!aiEnabled || !hasKey) return { ai: 'off', ai_error: '' }
+    if (!this.parts.settings.read().aiEnabled || this.parts.settings.missingForAi()) return { ai: 'off', ai_error: '' }
     const { error } = this.parts.settings.key()
     return { ai: error ? 'failed' : 'pending', ai_error: error }
   }
@@ -84,6 +89,7 @@ export class Enricher {
   startOver(): void {
     this.session.abort()
     this.session = new AbortController()
+    this.openClient = null
     this.worker.interrupt()
     this.notEmbeddable.clear()
     this.parts.library.setUnreadAi(this.startingAiState(), lockedKeyError)
@@ -97,25 +103,18 @@ export class Enricher {
 
   async queryVector(text: string, waitMs: number): Promise<QueryVector | null> {
     const client = this.client()
-    if (!client || text.length < 2) return null
     const space = this.vectorSpace()
-    if (!this.parts.vectors.count(space)) return null
-
-    const remembered = `${space}${text.toLowerCase()}`
-    const known = this.queryVectors.get(remembered)
-    const asked = known ?? client.embed(text)
-    this.queryVectors.delete(remembered)
-    this.queryVectors.set(remembered, asked)
-    if (!known) asked.catch(() => this.queryVectors.delete(remembered))
-    if (this.queryVectors.size > rememberedQueries) this.queryVectors.delete(this.queryVectors.keys().next().value!)
-
-    let timer: NodeJS.Timeout | undefined
-    const tooSlow = new Promise<null>((resolve) => {
-      timer = setTimeout(resolve, waitMs, null)
-    })
-    const vector = await Promise.race([asked.catch(() => null), tooSlow])
-    clearTimeout(timer)
+    if (!client || !space || text.length < 2 || !this.parts.vectors.count(space)) return null
+    const vector = await this.queryVectors.get(`${space}${text.toLowerCase()}`, waitMs, () => client.embed(text))
     return vector && { space, vector }
+  }
+
+  async wordsRelatedTo(text: string, waitMs: number): Promise<string[] | null> {
+    const client = this.client()
+    if (!client || client.settings.embedModel || text.length < 3) return null
+    const { baseUrl, model } = client.settings
+    const question = JSON.stringify([baseUrl, model, text.toLowerCase()])
+    return this.relatedWords.get(question, waitMs, () => relatedWords(client, text))
   }
 
   private async enrich(seq: number): Promise<void> {
@@ -142,7 +141,9 @@ export class Enricher {
 
     const before = library.rowBySeq(seq)
     if (!before) return
-    const vector = await client.embed(textToEmbed({ ...before, ...described(before) })).catch(() => null)
+    const vector = client.settings.embedModel
+      ? await client.embed(textToEmbed({ ...before, ...described(before) })).catch(() => null)
+      : null
     client.lifetime.throwIfAborted()
     const latest = library.rowBySeq(seq)
     if (latest?.ai !== 'pending') return
@@ -182,6 +183,27 @@ export class Enricher {
     const message = error instanceof Error ? error.message : 'The AI service could not read this item.'
     this.parts.library.change(seq, { ai: 'failed', ai_error: message })
     this.parts.changed()
+  }
+}
+
+class RecentAnswers<T> {
+  private readonly answers = new Map<string, Promise<T>>()
+
+  async get(question: string, waitMs: number, ask: () => Promise<T>): Promise<T | null> {
+    const known = this.answers.get(question)
+    const answer = known ?? ask()
+    this.answers.delete(question)
+    this.answers.set(question, answer)
+    if (!known) answer.catch(() => this.answers.delete(question))
+    if (this.answers.size > rememberedQueries) this.answers.delete(this.answers.keys().next().value!)
+
+    let timer: NodeJS.Timeout | undefined
+    const tooSlow = new Promise<null>((resolve) => {
+      timer = setTimeout(resolve, waitMs, null)
+    })
+    const inTime = await Promise.race([answer.catch(() => null), tooSlow])
+    clearTimeout(timer)
+    return inTime
   }
 }
 

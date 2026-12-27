@@ -47,7 +47,7 @@ export async function describe(client: AiClient, row: ItemRow, pictureDataUrl: s
   if (pictureDataUrl) content.unshift({ type: 'image_url', image_url: { url: pictureDataUrl } })
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reply = await client.chat({ system: instructions, content, maxTokens: 2000 })
+    const reply = await client.chat({ system: instructions, content, maxAnswerTokens: 2000 })
     const description = readDescription(reply)
     if (description) return description
   }

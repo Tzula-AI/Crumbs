@@ -3,7 +3,7 @@ import type { DecodedImage, Engine } from '../../src/main/engine/contract'
 import type { EngineInternals } from '../../src/main/engine/engine'
 import { isPublicAddress } from '../../src/main/engine/page/address'
 import { parseHtml } from '../../src/main/engine/page/html'
-import { eventually, fakeAi, fakePng, settled, testSpace, type TestSpace } from './helpers'
+import { eventually, exampleAi, fakeAi, fakePng, settled, testSpace, type TestSpace } from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
@@ -130,11 +130,10 @@ test('a page that is briefly unreachable is read again instead of losing its art
 })
 
 test('saved music keeps its own title and artist when artwork and AI arrive', async () => {
-  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
   const site = web({ 'https://img.example/art.png': picture(fakePng(30, 30)) })
   const ai = fakeAi()
   const engine = await space.open(
-    { fetch: (url, init) => (init?.method === 'POST' ? ai.fetch(url, init) : site.fetch(url, init)) },
+    { fetch: (url, init) => (init?.method === 'POST' ? ai.fetch(url, init) : site.fetch(url, init)), privateAi: exampleAi },
     publicDns
   )
   const { id } = await engine.save({
@@ -189,14 +188,13 @@ test('a preview picture that is too large leaves the link without it', async () 
 })
 
 test('AI keeps the name a page gives itself but replaces a bare site name', async () => {
-  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
   const site = web({
     'https://example.com/named': html('<title>Bent plywood</title>'),
     'https://www.instagram.com/p/1': html('<title>Instagram</title>')
   })
   const ai = fakeAi()
   const engine = await space.open(
-    { fetch: (url, init) => (init?.method === 'POST' ? ai.fetch(url, init) : site.fetch(url, init)) },
+    { fetch: (url, init) => (init?.method === 'POST' ? ai.fetch(url, init) : site.fetch(url, init)), privateAi: exampleAi },
     publicDns
   )
   const named = await engine.save({ kind: 'url', url: 'https://example.com/named' })

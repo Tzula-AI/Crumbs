@@ -19,11 +19,19 @@ export interface DecodedImage {
   sampleRgba: Uint8Array
 }
 
+export interface PrivateAi {
+  baseUrl: string
+  model: string
+  embedModel: string
+  key: string
+}
+
 export interface EngineOptions {
   dir: string
   decodeImage(bytes: Uint8Array): Promise<DecodedImage>
   secrets: { encrypt(plain: string): Uint8Array; decrypt(sealed: Uint8Array): string }
   onLibraryChange(): void
+  privateAi?: PrivateAi
   fetch?: typeof fetch
 }
 

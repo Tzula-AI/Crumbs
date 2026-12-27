@@ -12,6 +12,7 @@ import { createEngine } from './engine'
 import type { Engine } from './engine/contract'
 import type { Point } from './geometry'
 import { closeDecoder, decodeImage, toPng, warmUpDecoder } from './images'
+import { readPrivateAi } from './private-ai'
 import { discardAreaShots, screenPermission } from './screenshot'
 import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
 
@@ -231,11 +232,17 @@ function loadPosition(): Point | null {
   }
 }
 
+function sealKey(plain: string): Uint8Array {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('This computer could not store the key safely, so it was not saved.')
+  return safeStorage.encryptString(plain)
+}
+
 async function start(): Promise<void> {
   engine = await createEngine({
     dir: join(app.getPath('userData'), 'library'),
+    privateAi: readPrivateAi(app.getPath('userData')),
     decodeImage,
-    secrets: { encrypt: (plain) => safeStorage.encryptString(plain), decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed)) },
+    secrets: { encrypt: sealKey, decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed)) },
     onLibraryChange: () => {
       if (library && !library.isDestroyed()) library.webContents.send('library:changed')
     }

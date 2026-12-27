@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Item } from '@shared/types'
-import type { DecodedImage, Engine, EngineOptions } from '../../src/main/engine/contract'
+import type { DecodedImage, Engine, EngineOptions, PrivateAi } from '../../src/main/engine/contract'
 import { openEngine, type EngineInternals } from '../../src/main/engine/engine'
 
 export type Rgb = readonly [number, number, number]
@@ -30,7 +30,21 @@ export interface TestSpace {
   cleanUp(): Promise<void>
 }
 
-export function testSpace(): TestSpace {
+export const exampleAi: PrivateAi = {
+  baseUrl: 'https://ai.example.com/v1',
+  model: 'test-model',
+  embedModel: 'embed',
+  key: 'test-key'
+}
+
+export const otherAi = {
+  aiProvider: 'other',
+  aiBaseUrl: 'https://new.example/v1',
+  aiModel: 'test-model',
+  embedModel: 'embed'
+} as const
+
+export function testSpace(defaults: Partial<EngineOptions> = {}): TestSpace {
   const dir = mkdtempSync(join(tmpdir(), 'crumbs-engine-'))
   const opened: Engine[] = []
   return {
@@ -46,6 +60,7 @@ export function testSpace(): TestSpace {
           },
           onLibraryChange: () => undefined,
           fetch: offline,
+          ...defaults,
           ...overrides
         },
         { aiBackoffMs: [5, 5], pageBackoffMs: [5], ...internals }
@@ -75,6 +90,7 @@ export function meaningVector(text: string): number[] {
 export interface FakeAi {
   fetch: typeof fetch
   chats: { system: string; content: unknown }[]
+  requests: { url: string; authorization: string | null; body: Record<string, unknown> }[]
   embedded: string[]
 }
 
@@ -91,9 +107,11 @@ export function fakeAi(
 ): FakeAi {
   const ai: FakeAi = {
     chats: [],
+    requests: [],
     embedded: [],
     async fetch(url, init) {
       const body = JSON.parse(String(init?.body))
+      ai.requests.push({ url: String(url), authorization: new Headers(init?.headers).get('authorization'), body })
       if (String(url).endsWith('/embeddings')) {
         ai.embedded.push(body.input)
         return Response.json({ data: [{ embedding: await embed(body.input) }] })

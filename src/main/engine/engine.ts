@@ -1,5 +1,6 @@
 import type { SaveInput, SettingsPatch } from '@shared/types'
 import { ask } from './ai/ask'
+import { checkConnection } from './ai/check'
 import { Enricher } from './ai/enricher'
 import { Boards } from './boards'
 import type { Engine, EngineOptions } from './contract'
@@ -21,14 +22,14 @@ export interface EngineInternals {
 
 const minMsBetweenChanges = 100
 const purgeEveryMs = 6 * 60 * 60 * 1000
-const aiSettingNames = ['aiEnabled', 'aiBaseUrl', 'aiModel', 'embedModel'] as const
+const aiSettingNames = ['aiEnabled', 'aiProvider', 'aiBaseUrl', 'aiModel', 'embedModel'] as const
 
 export async function openEngine(options: EngineOptions, internals: EngineInternals = {}): Promise<Engine> {
   const db = openDatabase(options.dir)
   const media = new MediaStore(options.dir)
   const library = new Library(db)
   const boards = new Boards(db, library)
-  const settings = new SettingsStore(db, options.secrets)
+  const settings = new SettingsStore(db, options.secrets, options.privateAi)
   const vectors = new Vectors(db)
   const network = { ...(options.fetch ? fetchNetwork(options.fetch) : directNetwork), ...internals.network }
 
@@ -97,9 +98,9 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     mostUsedTags: async (limit = 30) => library.mostUsedTags(limit),
 
     async ask(question) {
-      const { aiEnabled, hasKey } = settings.read()
-      if (!hasKey) throw new Error('Add a key in settings to ask questions.')
-      if (!aiEnabled) throw new Error('Turn on AI in settings to ask questions.')
+      const missing = settings.missingForAi()
+      if (missing) throw new Error(missing)
+      if (!settings.read().aiEnabled) throw new Error('Turn on AI in Settings to ask questions.')
       const { error } = settings.key()
       if (error) throw new Error(error)
       if (!question.trim()) throw new Error('Type a question first.')
@@ -183,12 +184,9 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     async checkAiConnection() {
       enricher.openLockedKeyAgain()
       const client = enricher.clientEvenIfOff()
-      if (!client) return { ok: false, error: settings.key().error || 'Add a key first.' }
+      if (!client) return { ok: false, error: settings.key().error || settings.missingForAi() }
       try {
-        await Promise.all([
-          client.chat({ system: 'Reply with the word ok.', content: 'ok', maxTokens: 16 }),
-          client.embed('ok')
-        ])
+        await checkConnection(client)
         return { ok: true }
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : 'The AI service could not be reached.' }

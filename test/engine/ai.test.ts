@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   eventually,
+  exampleAi,
   fakeAi,
   fakePng,
   goodDescription,
   meaningVector,
   offline,
+  otherAi,
   settled,
   testSpace,
   titles,
@@ -14,8 +16,8 @@ import {
 
 let space: TestSpace
 beforeEach(() => {
-  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
-  space = testSpace()
+  vi.stubEnv('CRUMBS_AI_KEY', '')
+  space = testSpace({ privateAi: exampleAi })
 })
 afterEach(async () => {
   await space.cleanUp()
@@ -150,11 +152,11 @@ test('an item stays described when only the embedding fails, and is embedded aft
 })
 
 test('everything but AI works without a key, and older items are read once a key is added', async () => {
-  vi.stubEnv('CRUMBS_AI_KEY', '')
+  space = await withoutPrivateAi()
   const ai = fakeAi()
   const engine = await space.open({ fetch: ai.fetch })
-  await expect(engine.ask('What did I save?')).rejects.toThrow('Add a key')
-  expect(await engine.checkAiConnection()).toEqual({ ok: false, error: 'Add a key first.' })
+  await expect(engine.ask('What did I save?')).rejects.toThrow('Choose an AI service')
+  expect(await engine.checkAiConnection()).toEqual({ ok: false, error: 'Choose an AI service first.' })
   const one = await engine.save({ kind: 'text', text: 'Linen curtains' })
   const two = await engine.save({ kind: 'text', text: 'Oak table' })
   await engine.update(one.id, { tags: ['home', 'textile'] })
@@ -164,7 +166,7 @@ test('everything but AI works without a key, and older items are read once a key
   expect((await engine.similar(one.id)).map((item) => item.id)).toEqual([two.id])
   expect(ai.chats).toHaveLength(0)
 
-  await engine.updateSettings({ aiKey: 'fresh-key' })
+  await engine.updateSettings({ ...otherAi, aiKey: 'fresh-key' })
   expect(await settled(engine, one.id)).toMatchObject({ ai: 'ready' })
   await settled(engine, two.id)
 
@@ -173,7 +175,7 @@ test('everything but AI works without a key, and older items are read once a key
 })
 
 test('failed items are tried again when the key changes', async () => {
-  vi.stubEnv('CRUMBS_AI_KEY', '')
+  space = await withoutPrivateAi()
   const inner = fakeAi()
   const engine = await space.open({
     async fetch(url, init) {
@@ -181,7 +183,7 @@ test('failed items are tried again when the key changes', async () => {
       return isAccepted ? inner.fetch(url, init) : new Response('', { status: 401 })
     }
   })
-  await engine.updateSettings({ aiKey: 'bad' })
+  await engine.updateSettings({ ...otherAi, aiKey: 'bad' })
   const { id } = await engine.save({ kind: 'text', text: 'Draft' })
   expect(await settled(engine, id)).toMatchObject({ ai: 'failed' })
   expect(await engine.checkAiConnection()).toEqual({ ok: false, error: 'The key was not accepted.' })
@@ -242,7 +244,7 @@ test('work in progress starts again on the new server and the old one hears noth
   })
   const { id } = await engine.save({ kind: 'text', text: 'Draft' })
   await eventually(() => oldServer.chats.length === 1)
-  await engine.updateSettings({ aiBaseUrl: 'https://new.example/v1' })
+  await engine.updateSettings({ ...otherAi, aiKey: 'new-key' })
   oldReply.resolve({ ...goodDescription, title: 'From the old server' })
   expect(await settled(engine, id)).toMatchObject({ ai: 'ready', title: 'Quiet corner' })
   expect(oldServer.chats).toHaveLength(1)
@@ -257,21 +259,21 @@ test('changing the server embeds items again without describing them again', asy
   })
   const { id } = await engine.save({ kind: 'text', text: 'Draft' })
   await settled(engine, id)
-  await engine.updateSettings({ aiBaseUrl: 'https://new.example/v1' })
+  await engine.updateSettings({ ...otherAi, aiKey: 'new-key' })
   await eventually(() => newServer.embedded.length === 1)
   await eventually(async () => (await engine.query({ text: 'workplace' })).total === 1)
   expect(newServer.chats).toHaveLength(0)
 })
 
 test('a saved key that can not be opened is named as the problem and recovers when pasted again', async () => {
-  vi.stubEnv('CRUMBS_AI_KEY', '')
+  space = await withoutPrivateAi()
   const problem = 'The saved key could not be opened. Paste it again in Settings.'
   const { fetch } = fakeAi()
   const first = await space.open({ fetch })
   const early = await first.save({ kind: 'text', text: 'Early' })
   await first.close()
   const second = await space.open({ fetch: offline })
-  await second.updateSettings({ aiKey: 'good-key' })
+  await second.updateSettings({ ...otherAi, aiKey: 'good-key' })
   await second.close()
 
   const refusing = {
@@ -296,16 +298,21 @@ test('a saved key that can not be opened is named as the problem and recovers wh
 })
 
 test('items recover by themselves when the saved key opens at the next start', async () => {
-  vi.stubEnv('CRUMBS_AI_KEY', '')
+  space = await withoutPrivateAi()
   const secrets = (decrypt: () => string) => ({ encrypt: () => new Uint8Array([1]), decrypt })
   const refuse = () => {
     throw new Error('Keychain refused')
   }
   const engine = await space.open({ secrets: secrets(refuse) })
-  await engine.updateSettings({ aiKey: 'good-key' })
+  await engine.updateSettings({ ...otherAi, aiKey: 'good-key' })
   const { id } = await engine.save({ kind: 'text', text: 'Draft' })
   expect(await engine.get(id)).toMatchObject({ ai: 'failed' })
   await engine.close()
   const reopened = await space.open({ fetch: fakeAi().fetch, secrets: secrets(() => 'good-key') })
   expect(await settled(reopened, id)).toMatchObject({ ai: 'ready', aiError: '' })
 })
+
+async function withoutPrivateAi(): Promise<TestSpace> {
+  await space.cleanUp()
+  return testSpace()
+}

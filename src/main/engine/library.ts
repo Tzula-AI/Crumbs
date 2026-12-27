@@ -189,10 +189,10 @@ export class Library {
     return this.firstSeq(
       `SELECT seq FROM items LEFT JOIN embeddings ON item_seq = seq
        WHERE binned_at IS NULL AND page <> 'pending' AND seq NOT IN (SELECT value FROM json_each(?))
-       AND (ai = 'pending' OR (ai = 'ready' AND
+       AND (ai = 'pending' OR (ai = 'ready' AND ? <> '' AND
          (item_seq IS NULL OR space <> ? OR embeddings.text_version <> items.text_version)))
        ORDER BY ai = 'pending' DESC, seq DESC LIMIT 1`,
-      [JSON.stringify(busy), vectorSpace]
+      [JSON.stringify(busy), vectorSpace, vectorSpace]
     )
   }
 

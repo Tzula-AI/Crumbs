@@ -66,7 +66,7 @@ const navigateListeners = new Set<Parameters<CrumbsApi['onNavigateRequest']>[0]>
 let counter = 1000
 
 let settings: Settings = {
-  aiEnabled: !scenario.has('nokey'), aiBaseUrl: 'https://api.openai.com/v1', aiModel: 'gpt-4o-mini', embedModel: 'text-embedding-3-small',
+  aiEnabled: !scenario.has('nokey'), aiProvider: scenario.has('nokey') ? 'not-chosen' : 'openai', hasPrivateAi: false, aiBaseUrl: 'https://api.openai.com/v1', aiModel: 'gpt-4o-mini', embedModel: 'text-embedding-3-small',
   hasKey: !scenario.has('nokey'), shortcutCapture: 'Alt+Shift+S', shortcutArea: 'Alt+Shift+A', shortcutSearch: 'Alt+Shift+F',
   showButton: true, openAtLogin: false, theme: (params.get('theme') as Settings['theme'] | null) ?? 'system'
 }

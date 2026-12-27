@@ -1,3 +1,5 @@
+import type { AiProvider } from './providers'
+
 export type ItemType = 'image' | 'link' | 'music' | 'note'
 
 export type HexColor = `#${string}`
@@ -85,6 +87,8 @@ export type ItemPatch = Partial<Pick<Item, 'title' | 'note' | 'tags'>>
 
 export interface Settings {
   aiEnabled: boolean
+  aiProvider: AiProvider | 'not-chosen'
+  hasPrivateAi: boolean
   aiBaseUrl: string
   aiModel: string
   embedModel: string
@@ -97,7 +101,7 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark'
 }
 
-export type SettingsPatch = Partial<Omit<Settings, 'hasKey'>> & { aiKey?: string }
+export type SettingsPatch = Partial<Omit<Settings, 'hasKey' | 'hasPrivateAi'>> & { aiKey?: string }
 
 export type PermissionState = 'granted' | 'denied' | 'unknown' | 'not-needed'
 
