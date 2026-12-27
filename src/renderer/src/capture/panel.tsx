@@ -24,6 +24,19 @@ export function CapturePanel() {
   const [error, setError] = useState('')
   const field = useRef<HTMLInputElement>(null)
 
+  const close = () => {
+    setStage('idle')
+    capture.close()
+  }
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [])
+
   useEffect(() => {
     const stopOpen = capture.onOpen((next: CaptureOpening) => {
       setShot(next.shot)
@@ -52,10 +65,6 @@ export function CapturePanel() {
     }
   }, [])
 
-  const close = () => {
-    setStage('idle')
-    capture.close()
-  }
 
   const save = async (use: 'shot' | 'song' | 'note') => {
     if (busy) return
@@ -79,7 +88,7 @@ export function CapturePanel() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="panel" key={opening} onKeyDown={(event) => event.key === 'Escape' && close()}>
+      <div className="panel" key={opening}>
         <Satellite x={-(FIELD_WIDTH / 2 + 34)} y={0} label="More" hidden={saved} onClick={() => capture.openMenu()}>
           <Ellipsis size={18} strokeWidth={1.75} />
         </Satellite>
