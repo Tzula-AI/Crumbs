@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { eventually, fakeAi, fakePng, goodDescription, settled, testSpace, titles, type TestSpace } from './helpers'
+import {
+  eventually,
+  fakeAi,
+  fakePng,
+  goodDescription,
+  meaningVector,
+  offline,
+  settled,
+  testSpace,
+  titles,
+  type TestSpace
+} from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
@@ -195,4 +206,106 @@ test('answers only point at real saved items', async () => {
   const answer = await engine.ask('What bread did I save?')
   expect(answer.text).toBe('You saved Bread.')
   expect(answer.items.map((item) => item.id)).toEqual([bread.id])
+})
+
+test.each([
+  ['readable', goodDescription],
+  ['unreadable', 'no JSON here']
+])('nothing more is sent once AI is turned off while a %s description is on its way', async (_name, reply) => {
+  const description = Promise.withResolvers<unknown>()
+  const ai = fakeAi(() => description.promise)
+  const signals: (AbortSignal | null | undefined)[] = []
+  const engine = await space.open({
+    fetch(url, init) {
+      signals.push(init?.signal)
+      return ai.fetch(url, init)
+    }
+  })
+  const { id } = await engine.save({ kind: 'text', text: 'Private' })
+  await eventually(() => ai.chats.length === 1)
+  await engine.updateSettings({ aiEnabled: false })
+  expect(signals[0]!.aborted).toBe(true)
+  description.resolve(reply)
+  await engine.close()
+  expect(signals).toHaveLength(1)
+
+  const reopened = await space.open()
+  expect(await reopened.get(id)).toMatchObject({ ai: 'off', title: 'Private', aiSummary: '' })
+})
+
+test('work in progress starts again on the new server and the old one hears nothing more', async () => {
+  const oldReply = Promise.withResolvers<unknown>()
+  const oldServer = fakeAi(() => oldReply.promise)
+  const newServer = fakeAi()
+  const engine = await space.open({
+    fetch: (url, init) => (String(url).startsWith('https://new.example/') ? newServer : oldServer).fetch(url, init)
+  })
+  const { id } = await engine.save({ kind: 'text', text: 'Draft' })
+  await eventually(() => oldServer.chats.length === 1)
+  await engine.updateSettings({ aiBaseUrl: 'https://new.example/v1' })
+  oldReply.resolve({ ...goodDescription, title: 'From the old server' })
+  expect(await settled(engine, id)).toMatchObject({ ai: 'ready', title: 'Quiet corner' })
+  expect(oldServer.chats).toHaveLength(1)
+  expect(oldServer.embedded).toHaveLength(0)
+})
+
+test('changing the server embeds items again without describing them again', async () => {
+  const oldServer = fakeAi()
+  const newServer = fakeAi(undefined, (text) => meaningVector(text).reverse())
+  const engine = await space.open({
+    fetch: (url, init) => (String(url).startsWith('https://new.example/') ? newServer : oldServer).fetch(url, init)
+  })
+  const { id } = await engine.save({ kind: 'text', text: 'Draft' })
+  await settled(engine, id)
+  await engine.updateSettings({ aiBaseUrl: 'https://new.example/v1' })
+  await eventually(() => newServer.embedded.length === 1)
+  await eventually(async () => (await engine.query({ text: 'workplace' })).total === 1)
+  expect(newServer.chats).toHaveLength(0)
+})
+
+test('a saved key that can not be opened is named as the problem and recovers when pasted again', async () => {
+  vi.stubEnv('MAGPIE_AI_KEY', '')
+  const problem = 'The saved key could not be opened. Paste it again in Settings.'
+  const { fetch } = fakeAi()
+  const first = await space.open({ fetch })
+  const early = await first.save({ kind: 'text', text: 'Early' })
+  await first.close()
+  const second = await space.open({ fetch: offline })
+  await second.updateSettings({ aiKey: 'good-key' })
+  await second.close()
+
+  const refusing = {
+    encrypt: (plain: string) => new TextEncoder().encode(plain),
+    decrypt(sealed: Uint8Array): string {
+      const text = new TextDecoder().decode(sealed)
+      if (text !== 'pasted-again') throw new Error('Keychain refused')
+      return text
+    }
+  }
+  const engine = await space.open({ fetch, secrets: refusing })
+  const late = await engine.save({ kind: 'text', text: 'Late' })
+  expect(await engine.settings()).toMatchObject({ hasKey: true })
+  for (const { id } of [early, late]) expect(await engine.get(id)).toMatchObject({ ai: 'failed', aiError: problem })
+  await engine.retryAi(late.id)
+  expect(await engine.get(late.id)).toMatchObject({ ai: 'failed', aiError: problem })
+  expect(await engine.checkAiConnection()).toEqual({ ok: false, error: problem })
+  await expect(engine.ask('Anything?')).rejects.toThrow(problem)
+
+  await engine.updateSettings({ aiKey: 'pasted-again' })
+  for (const { id } of [early, late]) expect(await settled(engine, id)).toMatchObject({ ai: 'ready', aiError: '' })
+})
+
+test('items recover by themselves when the saved key opens at the next start', async () => {
+  vi.stubEnv('MAGPIE_AI_KEY', '')
+  const secrets = (decrypt: () => string) => ({ encrypt: () => new Uint8Array([1]), decrypt })
+  const refuse = () => {
+    throw new Error('Keychain refused')
+  }
+  const engine = await space.open({ secrets: secrets(refuse) })
+  await engine.updateSettings({ aiKey: 'good-key' })
+  const { id } = await engine.save({ kind: 'text', text: 'Draft' })
+  expect(await engine.get(id)).toMatchObject({ ai: 'failed' })
+  await engine.close()
+  const reopened = await space.open({ fetch: fakeAi().fetch, secrets: secrets(() => 'good-key') })
+  expect(await settled(reopened, id)).toMatchObject({ ai: 'ready', aiError: '' })
 })

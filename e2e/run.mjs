@@ -89,6 +89,52 @@ try {
     assert.equal((await items()).total, 1)
   })
 
+  await step('closing the field with the menu does not break capture or keep the old note', async () => {
+    await session.button.getByRole('button').click()
+    await session.panel.getByRole('textbox', { name: 'Note' }).fill('left behind')
+    await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#panel')).close())
+    await until('panel hidden', async () => !(await panelVisible()))
+    await session.button.getByRole('button').click()
+    await until('panel shown again', panelVisible)
+    await until('empty note', async () => (await session.panel.getByRole('textbox', { name: 'Note' }).inputValue()) === '')
+    await session.panel.keyboard.press('Escape')
+    await until('panel hidden', async () => !(await panelVisible()))
+  })
+
+  await step('a transparent picture gets a light thumbnail and copies', async () => {
+    const id = await session.library.evaluate(async () => {
+      const canvas = new OffscreenCanvas(300, 200)
+      canvas.getContext('2d').fillRect(100, 50, 100, 100)
+      const blob = await canvas.convertToBlob({ type: 'image/webp' })
+      return (await window.magpie.save({ kind: 'image', bytes: new Uint8Array(await blob.arrayBuffer()) })).id
+    })
+    const corner = await session.library.evaluate(async (item) => {
+      const bitmap = await createImageBitmap(await (await fetch(`media://thumb/${item}`)).blob())
+      const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')
+      pen.drawImage(bitmap, 0, 0)
+      return pen.getImageData(2, 2, 1, 1).data[0]
+    }, id)
+    assert.ok(corner > 245)
+    await session.library.evaluate((item) => window.magpie.copyImage(item), id)
+    await session.library.evaluate((item) => window.magpie.moveToBin([item]), id)
+  })
+
+  await step('a save still running when the app quits is kept', async () => {
+    const before = (await items()).total
+    await session.library.evaluate(() => {
+      const canvas = new OffscreenCanvas(3000, 2000)
+      canvas.getContext('2d').fillRect(0, 0, 900, 900)
+      void canvas.convertToBlob({ type: 'image/webp' }).then(async (blob) => {
+        void window.magpie.save({ kind: 'image', bytes: new Uint8Array(await blob.arrayBuffer()), note: 'last second' })
+        window.saveSent = true
+      })
+    })
+    await session.library.waitForFunction(() => window.saveSent)
+    await session.app.close()
+    session = await launch()
+    assert.equal((await items()).total, before + 1)
+  })
+
   await step('shortcuts are registered', async () => {
     const registered = await session.app.evaluate(({ globalShortcut }) => ['Alt+Shift+S', 'Alt+Shift+A', 'Alt+Shift+F'].map((key) => globalShortcut.isRegistered(key)))
     assert.deepEqual(registered, [true, true, true])

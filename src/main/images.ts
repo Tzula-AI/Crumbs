@@ -1,54 +1,90 @@
 import { BrowserWindow, nativeImage } from 'electron'
 import type { DecodedImage } from './engine/contract'
+import { declaredSize } from './image-header'
 
 const THUMB_WIDTH = 640
 const SAMPLE_EDGE = 96
+const MAX_PIXELS = 100_000_000
 
-function bgraToRgba(pixels: Buffer): Uint8Array {
-  const out = new Uint8Array(pixels.length)
-  for (let i = 0; i < pixels.length; i += 4) {
-    out[i] = pixels[i + 2]
-    out[i + 1] = pixels[i + 1]
-    out[i + 2] = pixels[i]
-    out[i + 3] = pixels[i + 3]
-  }
-  return out
+interface ChromiumDecode {
+  width: number
+  height: number
+  thumb: string
+  sample: string
 }
 
 let decoder: Promise<BrowserWindow> | null = null
 
-async function decodeWithChromium(bytes: Uint8Array): Promise<string> {
+function decoderWindow(): Promise<BrowserWindow> {
   decoder ??= (async () => {
     const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })
     window.on('closed', () => (decoder = null))
     await window.loadURL('data:text/html,<title>decoder</title>')
     return window
   })()
-  const { webContents } = await decoder
-  const base64 = Buffer.from(bytes).toString('base64')
+  return decoder
+}
+
+async function runInDecoder<T>(bytes: Uint8Array, body: string): Promise<T> {
+  const { webContents } = await decoderWindow()
+  const base64 = JSON.stringify(Buffer.from(bytes).toString('base64'))
   return webContents.executeJavaScript(`(async () => {
-    const raw = Uint8Array.from(atob(${JSON.stringify(base64)}), (c) => c.charCodeAt(0))
+    const raw = Uint8Array.from(atob(${base64}), (c) => c.charCodeAt(0))
     const picture = await createImageBitmap(new Blob([raw]))
-    const canvas = new OffscreenCanvas(picture.width, picture.height)
-    canvas.getContext('2d').drawImage(picture, 0, 0)
-    const blob = await canvas.convertToBlob({ type: 'image/png' })
-    return new Promise((done) => {
+    const draw = (width, height, background) => {
+      const canvas = new OffscreenCanvas(width, height)
+      const pen = canvas.getContext('2d')
+      pen.imageSmoothingQuality = 'high'
+      if (background) {
+        pen.fillStyle = background
+        pen.fillRect(0, 0, width, height)
+      }
+      pen.drawImage(picture, 0, 0, width, height)
+      return canvas
+    }
+    const encode = async (canvas, type, quality) => {
       const reader = new FileReader()
-      reader.onload = () => done(reader.result)
-      reader.readAsDataURL(blob)
-    })
+      const done = new Promise((resolve) => (reader.onload = () => resolve(reader.result.split(',')[1])))
+      reader.readAsDataURL(await canvas.convertToBlob({ type, quality }))
+      return done
+    }
+    ${body}
   })()`)
 }
 
 export async function decodeImage(bytes: Uint8Array): Promise<DecodedImage> {
-  let picture = nativeImage.createFromBuffer(Buffer.from(bytes))
-  if (picture.isEmpty()) picture = nativeImage.createFromDataURL(await decodeWithChromium(bytes))
-  if (picture.isEmpty()) throw new Error('This picture could not be opened.')
-  const { width, height } = picture.getSize()
-  const thumb = width > THUMB_WIDTH ? picture.resize({ width: THUMB_WIDTH, quality: 'best' }) : picture
-  const sample = picture.resize({ width: Math.min(SAMPLE_EDGE, width), height: Math.min(SAMPLE_EDGE, height), quality: 'good' })
-  return { width, height, thumbJpeg: thumb.toJPEG(86), sampleRgba: bgraToRgba(sample.toBitmap()) }
+  const declared = declaredSize(bytes)
+  if (declared && declared.width * declared.height > MAX_PIXELS) throw new Error('This picture is too large.')
+  let decoded: ChromiumDecode
+  try {
+    decoded = await runInDecoder<ChromiumDecode>(bytes, `
+      const { width, height } = picture
+      const thumbWidth = Math.min(${THUMB_WIDTH}, width)
+      const thumb = await encode(draw(thumbWidth, Math.max(1, Math.round(height * thumbWidth / width)), '#ffffff'), 'image/jpeg', 0.88)
+      const sampleWidth = Math.min(${SAMPLE_EDGE}, width), sampleHeight = Math.min(${SAMPLE_EDGE}, height)
+      const pixels = draw(sampleWidth, sampleHeight).getContext('2d').getImageData(0, 0, sampleWidth, sampleHeight).data
+      let sample = ''
+      for (let i = 0; i < pixels.length; i += 8192) sample += String.fromCharCode(...pixels.subarray(i, i + 8192))
+      return { width, height, thumb, sample: btoa(sample) }`)
+  } catch {
+    throw new Error('This picture could not be opened.')
+  }
+  return {
+    width: decoded.width,
+    height: decoded.height,
+    thumbJpeg: new Uint8Array(Buffer.from(decoded.thumb, 'base64')),
+    sampleRgba: new Uint8Array(Buffer.from(decoded.sample, 'base64'))
+  }
 }
+
+export async function toPng(bytes: Uint8Array): Promise<Uint8Array> {
+  const picture = nativeImage.createFromBuffer(Buffer.from(bytes))
+  if (!picture.isEmpty()) return picture.toPNG()
+  const png = await runInDecoder<string>(bytes, `return encode(draw(picture.width, picture.height), 'image/png')`)
+  return new Uint8Array(Buffer.from(png, 'base64'))
+}
+
+export const warmUpDecoder = () => void decoderWindow()
 
 export function closeDecoder(): void {
   void decoder?.then((window) => window.destroy())

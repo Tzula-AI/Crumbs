@@ -57,7 +57,7 @@ export class Search {
     if (text) {
       const allowed = new Set(this.newest(filter))
       const meaning = wanted
-        ? aboveNoise(this.vectors.closest(wanted.model, wanted.vector, this.newest(everythingVisible)), minMeaningScore)
+        ? aboveNoise(this.vectors.closest(wanted.space, wanted.vector, this.newest(everythingVisible)), minMeaningScore)
         : []
       let words = this.matchingWords(text, 'all', filter)
       if (!wanted && !words.length) words = this.matchingWords(text, 'any', filter)
@@ -76,10 +76,10 @@ export class Search {
   similar(id: string, limit: number): Item[] {
     const row = this.library.visibleRow(id)
     const others = this.newest(everythingVisible).filter((seq) => seq !== row.seq)
-    const model = this.enricher.embedModel()
-    const vector = this.vectors.get(model, row.seq)
+    const space = this.enricher.vectorSpace()
+    const vector = this.vectors.get(space, row.seq)
     const alike = vector
-      ? aboveNoise(this.vectors.closest(model, vector, others), minAlikeScore)
+      ? aboveNoise(this.vectors.closest(space, vector, others), minAlikeScore)
       : this.alikeByTagsAndColors(row)
     return this.library.itemsInOrder(alike.slice(0, clamp(limit, 0, maxLimit)))
   }
@@ -87,7 +87,7 @@ export class Search {
   async forQuestion(question: string, limit: number): Promise<Item[]> {
     const wanted = await this.enricher.queryVector(question, questionVectorWaitMs)
     const meaning = wanted
-      ? this.vectors.closest(wanted.model, wanted.vector, this.newest(everythingVisible)).slice(0, limit)
+      ? this.vectors.closest(wanted.space, wanted.vector, this.newest(everythingVisible)).slice(0, limit)
       : []
     const words = this.matchingWords(question, 'any', everythingVisible)
     return this.library.itemsInOrder(fuse([meaning.map(({ seq }) => seq), words]).slice(0, limit))

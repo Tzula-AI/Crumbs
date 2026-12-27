@@ -1,8 +1,9 @@
-import { readdirSync, existsSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { fakePng, testSpace, titles, type TestSpace } from './helpers'
+import type { DecodedImage } from '../../src/main/engine/contract'
+import { decodeFakePng, fakePng, testSpace, titles, type TestSpace } from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
@@ -92,6 +93,59 @@ test('items are purged with their files only after 30 days in the bin', async ()
   await reopened.restoreFromBin([old.id, recent.id])
   expect((await reopened.query({})).items.map((item) => item.id)).toEqual([recent.id])
   expect(existsSync(oldFile)).toBe(false)
+})
+
+test('files no item uses are removed at start while binned pictures stay', async () => {
+  const engine = await space.open()
+  const kept = await engine.save({ kind: 'image', bytes: fakePng(10, 10) })
+  const binned = await engine.save({ kind: 'image', bytes: fakePng(10, 10) })
+  await engine.moveToBin([binned.id])
+  await engine.close()
+  const stray = crypto.randomUUID()
+  writeFileSync(join(space.dir, 'media', `${stray}.png`), 'stray')
+  writeFileSync(join(space.dir, 'thumbs', `${stray}.jpg`), 'stray')
+  writeFileSync(join(space.dir, 'media', `${kept.id}.gif`), 'stray')
+  writeFileSync(join(space.dir, 'media', `${kept.id}.png.1.partial`), 'stray')
+
+  await space.open()
+  const ids = [kept.id, binned.id].sort()
+  expect(readdirSync(join(space.dir, 'media')).sort()).toEqual(ids.map((id) => `${id}.png`))
+  expect(readdirSync(join(space.dir, 'thumbs')).sort()).toEqual(ids.map((id) => `${id}.jpg`))
+})
+
+test('pictures from before the database was lost are not swept away', async () => {
+  const engine = await space.open()
+  const { id } = await engine.save({ kind: 'image', bytes: fakePng(10, 10) })
+  await engine.close()
+  const file = join(space.dir, 'media', `${id}.png`)
+  const anHourAgo = Date.now() / 1000 - 3600
+  utimesSync(file, anHourAgo, anHourAgo)
+  for (const suffix of ['', '-wal', '-shm']) rmSync(join(space.dir, `magpie.db${suffix}`), { force: true })
+
+  await space.open()
+  expect(existsSync(file)).toBe(true)
+})
+
+test('closing waits for a save in progress', async () => {
+  const decoding = Promise.withResolvers<void>()
+  const bytes = fakePng(10, 10)
+  const engine = await space.open({
+    async decodeImage(received): Promise<DecodedImage> {
+      await decoding.promise
+      return decodeFakePng(received)
+    }
+  })
+  const saving = engine.save({ kind: 'image', bytes })
+  const closing = engine.close()
+  decoding.resolve()
+  const { id } = await saving
+  await closing
+  expect(await (await space.open()).get(id)).toMatchObject({ width: 10 })
+})
+
+test('a directly saved picture that is too large says so', async () => {
+  const engine = await space.open({ decodeImage: () => Promise.reject(new Error('This picture is too large.')) })
+  await expect(engine.save({ kind: 'image', bytes: fakePng(10, 10) })).rejects.toThrow('This picture is too large.')
 })
 
 test('one change notice covers a burst of changes', async () => {

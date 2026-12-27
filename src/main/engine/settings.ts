@@ -5,6 +5,13 @@ import { transaction } from './database'
 
 type StoredSettings = Omit<Settings, 'hasKey'>
 
+interface Key {
+  value: string
+  error: string
+}
+
+export const lockedKeyError = 'The saved key could not be opened. Paste it again in Settings.'
+
 const defaults: StoredSettings = {
   aiEnabled: true,
   aiBaseUrl: 'https://ai.example.com/v1',
@@ -25,7 +32,7 @@ const keyPattern =
 const shortcutNames = ['shortcutCapture', 'shortcutArea', 'shortcutSearch'] as const
 
 export class SettingsStore {
-  private openedKey: string | null = null
+  private openedKey: Key | null = null
 
   constructor(
     private readonly db: DatabaseSync,
@@ -33,14 +40,19 @@ export class SettingsStore {
   ) {}
 
   read(): Settings {
-    return { ...this.stored(), hasKey: this.key() !== '' }
+    const { value, error } = this.key()
+    return { ...this.stored(), hasKey: value !== '' || error !== '' }
   }
 
-  key(): string {
+  key(): Key {
     const fromEnvironment = process.env.MAGPIE_AI_KEY?.trim()
-    if (fromEnvironment) return fromEnvironment
+    if (fromEnvironment) return { value: fromEnvironment, error: '' }
     this.openedKey ??= this.openStoredKey()
     return this.openedKey
+  }
+
+  openKeyAgain(): void {
+    this.openedKey = null
   }
 
   update(patch: SettingsPatch): Settings {
@@ -59,14 +71,14 @@ export class SettingsStore {
     return this.read()
   }
 
-  private openStoredKey(): string {
+  private openStoredKey(): Key {
     const row = this.db.prepare(`SELECT value FROM settings WHERE name = 'aiKey'`).get() as { value: Uint8Array } | undefined
-    if (!row) return ''
+    if (!row) return { value: '', error: '' }
     try {
-      return this.secrets.decrypt(row.value)
-    } catch {
-      return ''
-    }
+      const value = this.secrets.decrypt(row.value)
+      if (value) return { value, error: '' }
+    } catch {}
+    return { value: '', error: lockedKeyError }
   }
 
   private stored(): StoredSettings {

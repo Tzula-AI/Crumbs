@@ -10,7 +10,7 @@ interface SaveParts {
   library: Library
   media: MediaStore
   decodeImage: EngineOptions['decodeImage']
-  aiAvailable: boolean
+  startingAiState(): Pick<ItemRow, 'ai' | 'ai_error'>
 }
 
 type ItemBasics = Pick<NewItem, 'type' | 'title' | 'note' | 'url' | 'artist' | 'artwork_url' | 'page' | 'picture'>
@@ -27,7 +27,7 @@ export async function saveItem(input: SaveInput, parts: SaveParts): Promise<Item
       ...basics,
       id,
       source: input.source?.trim() || siteFromAddress(basics.url),
-      ai: parts.aiAvailable ? 'pending' : 'off'
+      ...parts.startingAiState()
     })
   } catch (error) {
     if (picture) await parts.media.remove(id, picture.ext)

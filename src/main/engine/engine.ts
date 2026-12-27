@@ -1,6 +1,5 @@
 import type { SaveInput, SettingsPatch } from '@shared/types'
 import { ask } from './ai/ask'
-import { AiClient } from './ai/client'
 import { Enricher } from './ai/enricher'
 import { Boards } from './boards'
 import type { Engine, EngineOptions } from './contract'
@@ -22,7 +21,7 @@ export interface EngineInternals {
 
 const minMsBetweenChanges = 100
 const purgeEveryMs = 6 * 60 * 60 * 1000
-const aiSettingNames = ['aiKey', 'aiEnabled', 'aiBaseUrl', 'aiModel', 'embedModel'] as const
+const aiSettingNames = ['aiEnabled', 'aiBaseUrl', 'aiModel', 'embedModel'] as const
 
 export async function openEngine(options: EngineOptions, internals: EngineInternals = {}): Promise<Engine> {
   const db = openDatabase(options.dir)
@@ -31,7 +30,6 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   const boards = new Boards(db, library)
   const settings = new SettingsStore(db, options.secrets)
   const vectors = new Vectors(db)
-  const fetcher = options.fetch ?? fetch
   const network = { ...(options.fetch ? fetchNetwork(options.fetch) : directNetwork), ...internals.network }
 
   const changes = coalesced(options.onLibraryChange)
@@ -40,7 +38,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     media,
     vectors,
     settings,
-    fetcher,
+    fetcher: options.fetch ?? fetch,
     backoffMs: internals.aiBackoffMs ?? [2_000, 8_000, 30_000, 90_000],
     changed: changes.report
   })
@@ -63,6 +61,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     for (const { id, ext } of library.removeExpired()) if (ext) await media.remove(id, ext)
   }
   await purge()
+  media.removeStrays(library.storedPictures(), library.startedAt())
   const purging = setInterval(() => void purge().catch(() => undefined), purgeEveryMs)
   purging.unref()
 
@@ -71,7 +70,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       library,
       media,
       decodeImage: options.decodeImage,
-      aiAvailable: enricher.client() !== null
+      startingAiState: () => enricher.startingAiState()
     })
     if (input.boardId && boards.exists(input.boardId)) boards.add(input.boardId, [row.id])
     changes.report()
@@ -83,8 +82,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   let closed: Promise<void> | null = null
   const close = async () => {
     clearInterval(purging)
-    await Promise.allSettled(savesInProgress)
-    await Promise.all([pages.stop(), enricher.stop()])
+    await Promise.all([pages.stop(), enricher.stop(), Promise.allSettled(savesInProgress)])
     changes.stop()
     db.close()
   }
@@ -102,6 +100,8 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       const { aiEnabled, hasKey } = settings.read()
       if (!hasKey) throw new Error('Add a key in settings to ask questions.')
       if (!aiEnabled) throw new Error('Turn on AI in settings to ask questions.')
+      const { error } = settings.key()
+      if (error) throw new Error(error)
       if (!question.trim()) throw new Error('Type a question first.')
       return ask(enricher.client()!, search, question.trim().slice(0, 1000))
     },
@@ -129,11 +129,11 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       enricher.wake()
     },
     async retryAi(id) {
+      enricher.openLockedKeyAgain()
       const row = library.visibleRow(id)
       const readAgain = row.page === 'failed' || (row.page === 'read' && !row.media_ext)
       library.change(row.seq, {
-        ai: enricher.client() ? 'pending' : 'off',
-        ai_error: '',
+        ...enricher.startingAiState(),
         page: readAgain ? 'pending' : row.page
       })
       changes.report()
@@ -171,8 +171,9 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
 
     settings: async () => settings.read(),
     async updateSettings(patch: SettingsPatch) {
+      const before = settings.read()
       const updated = settings.update(patch)
-      if (aiSettingNames.some((name) => patch[name] !== undefined)) {
+      if (patch.aiKey !== undefined || aiSettingNames.some((name) => updated[name] !== before[name])) {
         if (enricher.client()) library.retryFailedAi()
         enricher.startOver()
         changes.report()
@@ -180,14 +181,13 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       return updated
     },
     async checkAiConnection() {
-      const { aiBaseUrl: baseUrl, aiModel: model, embedModel, hasKey } = settings.read()
-      if (!hasKey) return { ok: false, error: 'Add a key first.' }
-      const client = new AiClient(fetcher, { baseUrl, key: settings.key(), model, embedModel })
-      const { signal } = new AbortController()
+      enricher.openLockedKeyAgain()
+      const client = enricher.clientEvenIfOff()
+      if (!client) return { ok: false, error: settings.key().error || 'Add a key first.' }
       try {
         await Promise.all([
-          client.chat({ system: 'Reply with the word ok.', content: 'ok', maxTokens: 16 }, signal),
-          client.embed('ok', signal)
+          client.chat({ system: 'Reply with the word ok.', content: 'ok', maxTokens: 16 }),
+          client.embed('ok')
         ])
         return { ok: true }
       } catch (error) {

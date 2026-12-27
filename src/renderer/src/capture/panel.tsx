@@ -23,15 +23,13 @@ export function CapturePanel() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const field = useRef<HTMLInputElement>(null)
-  const isOpen = useRef(false)
 
   useEffect(() => {
     const stopOpen = capture.onOpen((next: CaptureOpening) => {
       setShot(next.shot)
       setKeepsShot(next.shot.previewDataUrl !== '')
       setError('')
-      if (!isOpen.current) {
-        isOpen.current = true
+      if (next.isNewSession) {
         setOrigin({ x: next.buttonCenter.x - PANEL.width / 2, y: next.buttonCenter.y - PANEL.height / 2 })
         setNote('')
         setSong(null)
@@ -55,7 +53,6 @@ export function CapturePanel() {
   }, [])
 
   const close = () => {
-    isOpen.current = false
     setStage('idle')
     capture.close()
   }
@@ -66,7 +63,6 @@ export function CapturePanel() {
     setError('')
     try {
       await capture.submit({ note, use })
-      isOpen.current = false
     } catch (reason) {
       setError(errorText(reason))
       setBusy(false)

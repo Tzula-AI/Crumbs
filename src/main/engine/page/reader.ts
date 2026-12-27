@@ -52,6 +52,7 @@ export class PageReader {
     signal.throwIfAborted()
 
     const picture = bytes && !row.media_ext ? await readPicture(bytes, decodeImage).catch(() => null) : null
+    signal.throwIfAborted()
     if (picture) await media.write(row.id, picture)
     try {
       this.store(row, facts, picture)

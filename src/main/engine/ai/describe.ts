@@ -33,12 +33,7 @@ For a web page (kind link), describe what the page is about, using current_title
 In a screenshot of an app or website, describe the content being looked at rather than the browser or desktop around it.
 Say only what the data shows or what is well known about a named work. If little is known, keep it short and do not guess.`
 
-export async function describe(
-  client: AiClient,
-  row: ItemRow,
-  pictureDataUrl: string,
-  signal: AbortSignal
-): Promise<Description> {
+export async function describe(client: AiClient, row: ItemRow, pictureDataUrl: string): Promise<Description> {
   const facts = {
     kind: row.type,
     current_title: row.title,
@@ -52,7 +47,7 @@ export async function describe(
   if (pictureDataUrl) content.unshift({ type: 'image_url', image_url: { url: pictureDataUrl } })
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reply = await client.chat({ system: instructions, content, maxTokens: 2000 }, signal)
+    const reply = await client.chat({ system: instructions, content, maxTokens: 2000 })
     const description = readDescription(reply)
     if (description) return description
   }

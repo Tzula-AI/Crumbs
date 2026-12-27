@@ -4,7 +4,7 @@ import { BrowserWindow, screen, type NativeImage } from 'electron'
 import type { CaptureOpening, Item, PlayingSong, SaveInput, Shot } from '@shared/types'
 import { centerOf, contains, keepInside, rectAround, type Point } from './geometry'
 import { readFrontPage, readPlayingSong, type FrontPage } from './mac-context'
-import { screenPermission, shootChosenArea, shootScreenUnderPointer } from './screenshot'
+import { mayCaptureScreen, shootChosenArea, shootScreenUnderPointer } from './screenshot'
 import { loadPage, securePreferences } from './windows'
 
 const BUTTON = 72
@@ -14,7 +14,7 @@ const PREVIEW_WIDTH = 320
 const SAVED_LINGER_MS = 900
 const READABLE_BY_AI_BYTES = 3.6 * 1024 * 1024
 
-type State = 'closed' | 'opening' | 'open' | 'saved'
+type State = 'closed' | 'opening' | 'open' | 'saving' | 'saved'
 
 export interface CaptureOptions {
   save(input: SaveInput): Promise<Item>
@@ -32,6 +32,8 @@ export class Capture {
   private page: Promise<FrontPage> = readNothing()
   private song: Promise<PlayingSong | null> = Promise.resolve(null)
   private closeTimer: NodeJS.Timeout | undefined
+  private isNewSession = true
+  private isQuitting = false
 
   constructor(private options: CaptureOptions) {
     this.button = this.floatingWindow(BUTTON, BUTTON, 'button', false)
@@ -39,6 +41,13 @@ export class Capture {
     this.panel.on('blur', () => {
       if (this.state === 'open') this.close()
     })
+    for (const window of [this.button, this.panel]) {
+      window.on('close', (event) => {
+        if (this.isQuitting) return
+        event.preventDefault()
+        if (this.state === 'open') this.close()
+      })
+    }
     this.placeButton(options.loadPosition() ?? this.defaultPosition())
     screen.on('display-removed', () => this.placeButton(this.buttonCenter()))
     screen.on('display-metrics-changed', () => this.placeButton(this.buttonCenter()))
@@ -69,9 +78,15 @@ export class Capture {
   }
 
   close(): void {
+    if (this.state === 'saving' || this.state === 'opening') return
+    this.reset()
+  }
+
+  private reset(): void {
     clearTimeout(this.closeTimer)
     this.state = 'closed'
     this.shot = null
+    this.isNewSession = true
     this.panel.hide()
     this.revealButton()
   }
@@ -82,11 +97,17 @@ export class Capture {
 
   async submit({ note, use }: { note: string; use: 'shot' | 'song' | 'note' }): Promise<Item> {
     if (this.state !== 'open') throw new Error('Nothing to save yet.')
-    const item = await this.options.save(await this.inputFor(note.trim(), use))
-    this.state = 'saved'
-    this.panel.webContents.send('capture:saved')
-    this.closeTimer = setTimeout(() => this.close(), SAVED_LINGER_MS)
-    return item
+    this.state = 'saving'
+    try {
+      const item = await this.options.save(await this.inputFor(note.trim(), use))
+      this.state = 'saved'
+      this.panel.webContents.send('capture:saved')
+      this.closeTimer = setTimeout(() => this.close(), SAVED_LINGER_MS)
+      return item
+    } catch (error) {
+      this.state = 'open'
+      throw error
+    }
   }
 
   moveButtonBy(dx: number, dy: number): void {
@@ -99,7 +120,12 @@ export class Capture {
     this.options.storePosition(this.buttonCenter())
   }
 
+  allowClosing(): void {
+    this.isQuitting = true
+  }
+
   destroy(): void {
+    this.allowClosing()
     clearTimeout(this.closeTimer)
     this.button.destroy()
     this.panel.destroy()
@@ -121,7 +147,7 @@ export class Capture {
   }
 
   private async openWith(shoot: () => Promise<NativeImage | 'cancelled'>, isArea: boolean): Promise<void> {
-    if (this.state === 'opening') return
+    if (this.state === 'opening' || this.state === 'saving') return
     clearTimeout(this.closeTimer)
     const previousShot = this.state === 'open' ? this.shot : null
     const wasOpen = this.state === 'open'
@@ -134,7 +160,7 @@ export class Capture {
     try {
       const picture = await shoot()
       if (picture === 'cancelled') {
-        if (!wasOpen) return this.close()
+        if (!wasOpen) return this.reset()
         this.shot = previousShot
       } else {
         this.shot = picture
@@ -143,9 +169,14 @@ export class Capture {
       shot = { previewDataUrl: this.shot?.resize({ width: PREVIEW_WIDTH }).toDataURL() ?? '', error: null }
     } catch {
       this.shot = null
-      shot = { previewDataUrl: '', error: screenPermission() === 'granted' || screenPermission() === 'not-needed' ? 'failed' : 'permission' }
+      shot = { previewDataUrl: '', error: mayCaptureScreen() ? 'failed' : 'permission' }
     }
-    this.showPanel(shot)
+    try {
+      this.showPanel(shot)
+    } catch (error) {
+      this.reset()
+      throw error
+    }
   }
 
   private showPanel(shot: Shot): void {
@@ -156,8 +187,9 @@ export class Capture {
       : { x: display.workArea.x + display.workArea.width / 2, y: display.workArea.y + display.workArea.height * 0.72 }
     const bounds = keepInside(rectAround(anchor, PANEL.width, PANEL.height), display.workArea)
     this.panel.setBounds(bounds)
-    const opening: CaptureOpening = { shot, buttonCenter: { x: anchor.x - bounds.x, y: anchor.y - bounds.y } }
+    const opening: CaptureOpening = { shot, isNewSession: this.isNewSession, buttonCenter: { x: anchor.x - bounds.x, y: anchor.y - bounds.y } }
     this.panel.webContents.send('capture:opened', opening)
+    this.isNewSession = false
     this.panel.setOpacity(1)
     this.panel.show()
     this.panel.focus()

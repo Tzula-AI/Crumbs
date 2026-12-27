@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { open, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { HexColor } from '@shared/types'
@@ -18,6 +18,12 @@ export interface Picture {
   palette: HexColor[]
 }
 
+export interface StoredPicture {
+  id: string
+  ext: MediaExt
+}
+
+const tooLargeMessage = 'This picture is too large.'
 const uuidPattern = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const tempSuffix = '.partial'
 
@@ -37,7 +43,10 @@ export function sniffPicture(bytes: Uint8Array): MediaExt | null {
 export async function readPicture(bytes: Uint8Array, decodeImage: EngineOptions['decodeImage']): Promise<Picture> {
   const ext = sniffPicture(bytes)
   if (!ext) throw new Error('Only PNG, JPEG, GIF and WebP pictures can be saved.')
-  const decoded = await decodeImage(bytes).catch(() => null)
+  const decoded = await decodeImage(bytes).catch((error: unknown) => {
+    if (error instanceof Error && error.message === tooLargeMessage) throw error
+    return null
+  })
   if (!decoded?.width || !decoded.height) throw new Error('This picture could not be read.')
   return {
     bytes,
@@ -56,9 +65,18 @@ export class MediaStore {
   constructor(dir: string) {
     this.mediaDir = join(dir, 'media')
     this.thumbDir = join(dir, 'thumbs')
+    for (const folder of [this.mediaDir, this.thumbDir]) mkdirSync(folder, { recursive: true })
+  }
+
+  removeStrays(stored: readonly StoredPicture[], libraryStartedAt: number): void {
+    const used = new Set(stored.flatMap(({ id, ext }) => [this.path('item', id, ext), this.path('thumb', id, ext)]))
     for (const folder of [this.mediaDir, this.thumbDir]) {
-      mkdirSync(folder, { recursive: true })
-      for (const name of readdirSync(folder)) if (name.endsWith(tempSuffix)) rmSync(join(folder, name), { force: true })
+      for (const name of readdirSync(folder)) {
+        const path = join(folder, name)
+        const isUnusedPicture = isItemId(name.split('.')[0]) && !used.has(path)
+        const isStray = name.endsWith(tempSuffix) || (isUnusedPicture && statSync(path).mtimeMs >= libraryStartedAt)
+        if (isStray) rmSync(path, { force: true })
+      }
     }
   }
 

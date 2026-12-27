@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AiState, HexColor, Item, ItemPatch, ItemType } from '@shared/types'
 import { transaction } from './database'
-import type { MediaExt, Picture } from './media'
+import type { MediaExt, Picture, StoredPicture } from './media'
 import { normalizeTags } from './text'
 
 export type PageState = 'none' | 'pending' | 'read' | 'failed'
@@ -35,7 +35,7 @@ export interface ItemRow {
 
 export type NewItem = Pick<
   ItemRow,
-  'id' | 'type' | 'title' | 'note' | 'url' | 'source' | 'artist' | 'artwork_url' | 'ai' | 'page'
+  'id' | 'type' | 'title' | 'note' | 'url' | 'source' | 'artist' | 'artwork_url' | 'ai' | 'ai_error' | 'page'
 > & { picture: Picture | null }
 
 type ItemChanges = Partial<Omit<ItemRow, 'seq' | 'id' | 'created_at'>>
@@ -50,11 +50,11 @@ export class Library {
     return transaction(this.db, () => {
       this.db
         .prepare(
-          `INSERT INTO items (id, type, title, note, url, source, artist, artwork_url, ai, page, media_ext, width, height, palette, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO items (id, type, title, note, url, source, artist, artwork_url, ai, ai_error, page, media_ext, width, height, palette, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
-          item.id, item.type, item.title, item.note, item.url, item.source, item.artist, item.artwork_url, item.ai, item.page,
+          item.id, item.type, item.title, item.note, item.url, item.source, item.artist, item.artwork_url, item.ai, item.ai_error, item.page,
           picture?.ext ?? '', picture?.width ?? 0, picture?.height ?? 0, JSON.stringify(picture?.palette ?? []), Date.now()
         )
       const row = this.row(item.id)!
@@ -159,9 +159,18 @@ export class Library {
     })
   }
 
-  setAiAvailable(available: boolean): void {
-    const [from, to] = available ? ['off', 'pending'] : ['pending', 'off']
-    this.db.prepare('UPDATE items SET ai = ? WHERE ai = ?').run(to, from)
+  storedPictures(): StoredPicture[] {
+    return this.db.prepare(`SELECT id, media_ext AS ext FROM items WHERE media_ext <> ''`).all() as unknown as StoredPicture[]
+  }
+
+  startedAt(): number {
+    return (this.db.prepare(`SELECT value FROM settings WHERE name = 'libraryStartedAt'`).get() as { value: number }).value
+  }
+
+  setUnreadAi({ ai, ai_error }: Pick<ItemRow, 'ai' | 'ai_error'>, blockedByError: string): void {
+    this.db
+      .prepare(`UPDATE items SET ai = ?, ai_error = ? WHERE ai IN ('pending', 'off') OR (ai = 'failed' AND ai_error = ?)`)
+      .run(ai, ai_error, blockedByError)
   }
 
   retryFailedAi(): void {
@@ -176,14 +185,14 @@ export class Library {
     )
   }
 
-  nextForAi(busy: number[], embedModel: string): number | null {
+  nextForAi(busy: number[], vectorSpace: string): number | null {
     return this.firstSeq(
       `SELECT seq FROM items LEFT JOIN embeddings ON item_seq = seq
        WHERE binned_at IS NULL AND page <> 'pending' AND seq NOT IN (SELECT value FROM json_each(?))
        AND (ai = 'pending' OR (ai = 'ready' AND
-         (item_seq IS NULL OR model <> ? OR embeddings.text_version <> items.text_version)))
+         (item_seq IS NULL OR space <> ? OR embeddings.text_version <> items.text_version)))
        ORDER BY ai = 'pending' DESC, seq DESC LIMIT 1`,
-      [JSON.stringify(busy), embedModel]
+      [JSON.stringify(busy), vectorSpace]
     )
   }
 

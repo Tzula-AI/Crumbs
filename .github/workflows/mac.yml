@@ -32,6 +32,6 @@ jobs:
         with:
           name: magpie-mac
           path: |
-            dist/*.dmg
+            dist/*.zip
             e2e/shots
           if-no-files-found: warn

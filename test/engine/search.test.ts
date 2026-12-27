@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { HexColor, Query } from '@shared/types'
+import { vectorSpace } from '../../src/main/engine/ai/client'
 import { colorCloseness, dominantColors, hexToLab } from '../../src/main/engine/colors'
 import { fakeAi, fakePng, settled, testSpace, titles, type Rgb, type TestSpace } from './helpers'
 
@@ -171,8 +172,9 @@ function fillLibrary(count: number): void {
      VALUES (?, ?, '', ?, ?, '', '', '', ?)`
   )
   const insertVector = db.prepare(
-    `INSERT INTO embeddings (item_seq, model, text_version, vector) VALUES (?, 'embed', 0, ?)`
+    `INSERT INTO embeddings (item_seq, space, text_version, vector) VALUES (?, ?, 0, ?)`
   )
+  const embeddingSpace = vectorSpace('https://ai.example.com/v1', 'embed')
   db.exec('BEGIN')
   for (let index = 0; index < count; index++) {
     const title = `${word(index)} ${word(index * 7 + 3)} ${index}`
@@ -187,7 +189,7 @@ function fillLibrary(count: number): void {
       index
     )
     insertWords.run(lastInsertRowid, title, summary, word(index), `${summary} `.repeat(20))
-    insertVector.run(lastInsertRowid, new Uint8Array(randomVector(index).buffer))
+    insertVector.run(lastInsertRowid, embeddingSpace, new Uint8Array(randomVector(index).buffer))
   }
   db.exec('COMMIT')
   db.close()

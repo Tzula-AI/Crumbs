@@ -79,7 +79,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
       <h3>AI</h3>
       <Switch label="Write titles, tags and summaries" checked={settings.aiEnabled} onCheckedChange={aiEnabled => save({ aiEnabled })} />
       <p className={styles.plain}>{settings.aiEnabled
-        ? `While this is on, the pictures and notes you save are sent to ${serverName(settings.aiBaseUrl)}.`
+        ? `While this is on, everything in your library is sent to ${serverName(settings.aiBaseUrl)}.`
         : 'While this is off, nothing you save leaves this computer.'}</p>
       <Input label="Key" type="password" value={key} autoComplete="off" spellCheck={false} className={styles.field}
         placeholder={settings.hasKey ? 'A key is saved. Paste a new one to replace it' : 'Paste your key'}

@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:app": "npm run build && node e2e/run.mjs",
-    "mac": "npm run build && electron-builder --mac --publish never"
+    "mac": "scripts/pack-mac.sh"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",

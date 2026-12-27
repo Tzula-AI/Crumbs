@@ -4,17 +4,18 @@ import {
   app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, session, shell, Tray
 } from 'electron'
 import { readFileSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { dataMethods, type Reply } from '@shared/ipc'
 import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { Capture } from './capture'
 import { createEngine } from './engine'
 import type { Engine } from './engine/contract'
 import type { Point } from './geometry'
-import { closeDecoder, decodeImage } from './images'
-import { screenPermission } from './screenshot'
+import { closeDecoder, decodeImage, toPng, warmUpDecoder } from './images'
+import { discardAreaShots, screenPermission } from './screenshot'
 import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
 
+const QUIT_DEADLINE_MS = 8000
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 
 if (process.env['MAGPIE_USER_DATA']) app.setPath('userData', process.env['MAGPIE_USER_DATA'])
@@ -26,6 +27,7 @@ let library: BrowserWindow | null = null
 let tray: Tray | null = null
 let trayMenu: Menu | null = null
 let quitting = false
+const savesInProgress = new Set<Promise<unknown>>()
 
 function showLibrary(): BrowserWindow {
   if (!library || library.isDestroyed()) {
@@ -33,7 +35,7 @@ function showLibrary(): BrowserWindow {
     library.on('close', (event) => {
       if (quitting || process.platform !== 'darwin') return
       event.preventDefault()
-      library?.hide()
+      hideLibrary()
     })
     library.on('closed', () => (library = null))
   } else {
@@ -42,6 +44,12 @@ function showLibrary(): BrowserWindow {
   }
   if (process.platform === 'darwin') app.focus({ steal: true })
   return library
+}
+
+function hideLibrary(): void {
+  if (!library?.isFullScreen()) return library?.hide()
+  library.once('leave-full-screen', () => library?.hide())
+  library.setFullScreen(false)
 }
 
 function navigate(to: { view: 'search' | 'settings' }): void {
@@ -169,9 +177,10 @@ function lockDownPages(): void {
 
 function connectPages(): void {
   for (const name of dataMethods) {
-    if (name !== 'updateSettings') handle(name, (...args) => (engine[name] as (...rest: unknown[]) => unknown)(...args))
+    if (name !== 'updateSettings' && name !== 'save') handle(name, (...args) => (engine[name] as (...rest: unknown[]) => unknown)(...args))
   }
   handle('updateSettings', updateSettings)
+  handle('save', (input: SaveInput) => trackSave(engine.save(input)))
   handle('exportBoard', async (name: string, png: Uint8Array) => {
     const fileName = `${name.replace(/[/\\:*?"<>|]/g, ' ').trim() || 'Board'}.png`
     const options = { defaultPath: join(app.getPath('pictures'), fileName), filters: [{ name: 'PNG picture', extensions: ['png'] }] }
@@ -183,11 +192,12 @@ function connectPages(): void {
   handle('screenPermission', screenPermission)
   handle('openScreenPermissionSettings', () => shell.openExternal(PRIVACY_PANE))
   handle('openUrl', openInBrowser)
-  handle('copyImage', (id: string) => {
+  handle('copyImage', async (id: string) => {
     const file = engine.mediaFile('item', id)
     if (!file) throw new Error('This has no picture.')
-    const png = nativeImage.createFromPath(file.path).toPNG()
-    return clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+    const png = await toPng(await readFile(file.path))
+    if (!png.length) throw new Error('This picture could not be copied.')
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
   })
   ipcMain.on('drag', (event, id: string) => {
     const file = engine.mediaFile('item', id)
@@ -206,8 +216,8 @@ function connectPages(): void {
   })
   on('capture:menu', () => trayMenu?.popup())
   handle('capture:song', () => capture.playingSong())
-  handle('capture:submit', (input: Parameters<Capture['submit']>[0]) => capture.submit(input))
-  handle('capture:drop', (input: SaveInput) => engine.save(input))
+  handle('capture:submit', (input: Parameters<Capture['submit']>[0]) => trackSave(capture.submit(input)))
+  handle('capture:drop', (input: SaveInput) => trackSave(engine.save(input)))
 }
 
 const positionFile = () => join(app.getPath('userData'), 'button.json')
@@ -230,6 +240,8 @@ async function start(): Promise<void> {
       if (library && !library.isDestroyed()) library.webContents.send('library:changed')
     }
   })
+  warmUpDecoder()
+  void discardAreaShots()
   serveMedia()
   lockDownPages()
   connectPages()
@@ -243,21 +255,36 @@ async function start(): Promise<void> {
   showLibrary()
 }
 
+function trackSave<T>(saving: Promise<T>): Promise<T> {
+  savesInProgress.add(saving)
+  const forget = () => void savesInProgress.delete(saving)
+  saving.then(forget, forget)
+  return saving
+}
+
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', showLibrary)
   app.on('activate', showLibrary)
   app.on('window-all-closed', () => {})
-  app.on('before-quit', () => (quitting = true))
-  app.on('will-quit', (event) => {
-    if (!engine) return
+  app.on('before-quit', (event) => {
+    quitting = true
+    if (!savesInProgress.size) {
+      capture?.allowClosing()
+      return void engine?.close()
+    }
     event.preventDefault()
+    const deadline = new Promise((done) => setTimeout(done, QUIT_DEADLINE_MS))
+    void Promise.race([Promise.allSettled([...savesInProgress]), deadline]).then(() => {
+      savesInProgress.clear()
+      app.quit()
+    })
+  })
+  app.on('will-quit', () => {
     globalShortcut.unregisterAll()
-    closeDecoder()
     capture?.destroy()
-    const closing = engine
-    engine = undefined as unknown as Engine
-    void closing.close().finally(() => app.exit())
+    closeDecoder()
+    void discardAreaShots()
   })
   app.whenReady().then(start).catch((error) => {
     dialog.showErrorBox('Magpie could not start', plainMessage(error))

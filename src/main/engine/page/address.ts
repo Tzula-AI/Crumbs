@@ -33,8 +33,21 @@ for (const [network, prefix] of [
   specialV6.addSubnet(network, prefix, 'ipv6')
 }
 
+const translatedV4 = new BlockList()
+translatedV4.addSubnet('64:ff9b::', 96, 'ipv6')
+
 export function isPublicAddress(address: string): boolean {
   if (isIP(address) === 4) return !privateV4.check(address, 'ipv4')
-  if (isIP(address) === 6) return globalV6.check(address, 'ipv6') && !specialV6.check(address, 'ipv6')
-  return false
+  if (isIP(address) !== 6) return false
+  if (translatedV4.check(address, 'ipv6')) return isPublicAddress(innerV4(address))
+  return globalV6.check(address, 'ipv6') && !specialV6.check(address, 'ipv6')
+}
+
+function innerV4(translated: string): string {
+  const normalized = URL.parse(`http://[${translated}]`)?.hostname.slice(1, -1) ?? ''
+  const [high, low] = `0:0:${normalized.slice('64:ff9b::'.length)}`
+    .split(':')
+    .slice(-2)
+    .map((group) => parseInt(group || '0', 16))
+  return [high >> 8, high & 255, low >> 8, low & 255].join('.')
 }

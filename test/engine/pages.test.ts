@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { Engine } from '../../src/main/engine/contract'
+import type { DecodedImage, Engine } from '../../src/main/engine/contract'
 import type { EngineInternals } from '../../src/main/engine/engine'
 import { isPublicAddress } from '../../src/main/engine/page/address'
 import { parseHtml } from '../../src/main/engine/page/html'
@@ -153,6 +153,41 @@ test('saved music keeps its own title and artist when artwork and AI arrive', as
   expect(ai.chats).toHaveLength(1)
 })
 
+test('a link whose preview was cut short by quitting is read again at the next start', async () => {
+  const { fetch } = web({
+    'https://example.com/chair': html('<title>Chair</title><meta property="og:image" content="/chair.png">'),
+    'https://example.com/chair.png': picture(fakePng(200, 400))
+  })
+  const decoding = Promise.withResolvers<void>()
+  const quitting = Promise.withResolvers<DecodedImage>()
+  const decodeUntilQuit = () => {
+    decoding.resolve()
+    return quitting.promise
+  }
+  const first = await space.open({ fetch, decodeImage: decodeUntilQuit }, publicDns)
+  const { id } = await first.save({ kind: 'url', url: 'https://example.com/chair' })
+  await decoding.promise
+  const closing = first.close()
+  quitting.reject(new Error('quitting'))
+  await closing
+
+  const second = await space.open({ fetch }, publicDns)
+  await eventually(async () => (await second.get(id))!.image !== '')
+  expect(await second.get(id)).toMatchObject({ title: 'Chair', width: 200 })
+})
+
+test('a preview picture that is too large leaves the link without it', async () => {
+  const { fetch } = web({
+    'https://example.com/chair': html('<title>Chair</title><meta property="og:image" content="/chair.png">'),
+    'https://example.com/chair.png': picture(fakePng(200, 400))
+  })
+  const decodeImage = () => Promise.reject(new Error('This picture is too large.'))
+  const engine = await space.open({ fetch, decodeImage }, publicDns)
+  const { id } = await engine.save({ kind: 'url', url: 'https://example.com/chair' })
+  await eventually(async () => (await engine.get(id))!.title === 'Chair')
+  expect(await engine.get(id)).toMatchObject({ type: 'link', image: '' })
+})
+
 test('AI keeps the name a page gives itself but replaces a bare site name', async () => {
   vi.stubEnv('MAGPIE_AI_KEY', 'test-key')
   const site = web({
@@ -228,6 +263,13 @@ test.each([
   ['fd00::1', false],
   ['::ffff:10.0.0.1', false],
   ['64:ff9b::a00:1', false],
+  ['64:ff9b::7f00:1', false],
+  ['64:ff9b::1', false],
+  ['64:ff9b::', false],
+  ['64:ff9b::192.168.0.1', false],
+  ['64:ff9b::808:808', true],
+  ['64:ff9b::8.8.8.8', true],
+  ['64:ff9b:1::808:808', false],
   ['2002:7f00:1::', false],
   ['nonsense', false]
 ])('address %s is public: %s', (address, expected) => {

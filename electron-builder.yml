@@ -10,14 +10,12 @@ files:
   - '!node_modules/**'
 mac:
   target:
-    - target: dmg
+    - target: dir
       arch: [arm64, x64]
   category: public.app-category.productivity
   icon: resources/icon.png
-  identity: '-'
+  identity: null
   hardenedRuntime: false
   extendInfo:
     NSAppleEventsUsageDescription: Magpie saves the page or song you are looking at along with your picture.
     NSScreenCaptureUsageDescription: Magpie saves what is on your screen when you ask it to.
-dmg:
-  artifactName: Magpie-${version}-${arch}.dmg

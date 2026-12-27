@@ -58,6 +58,12 @@ const migrations = [
   );
   CREATE INDEX placements_by_item ON placements (item_seq);
   CREATE TABLE settings (name TEXT PRIMARY KEY, value BLOB NOT NULL);
+  `,
+  `
+  DELETE FROM embeddings;
+  ALTER TABLE embeddings RENAME COLUMN model TO space;
+  INSERT INTO settings (name, value)
+    SELECT 'libraryStartedAt', min(coalesce(min(created_at), 9e15), CAST(unixepoch('subsec') * 1000 AS INTEGER)) FROM items;
   `
 ]
 

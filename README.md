@@ -21,6 +21,6 @@ npm run test:app
 npm run mac
 ```
 
-`npm run mac` builds the disk images on a Mac. CI does the same on every push to main.
+`npm run mac` builds the Mac apps on Linux or macOS. Signing on Linux needs [rcodesign](https://github.com/indygreg/apple-platform-rs/releases).
 
 Arc UI components in `src/renderer/src/components/arc` are MIT licensed copies, added with `node scripts/vendor-arc.mjs <name>`.

@@ -6,32 +6,32 @@ export interface Scored {
 }
 
 export class Vectors {
-  private model = ''
+  private space = ''
   private bySeq = new Map<number, Float32Array>()
 
   constructor(private readonly db: DatabaseSync) {}
 
-  save(seq: number, model: string, textVersion: number, vector: Float32Array): void {
+  save(seq: number, space: string, textVersion: number, vector: Float32Array): void {
     this.db
-      .prepare('INSERT OR REPLACE INTO embeddings (item_seq, model, text_version, vector) VALUES (?, ?, ?, ?)')
-      .run(seq, model, textVersion, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength))
-    if (model === this.model) this.bySeq.set(seq, vector)
+      .prepare('INSERT OR REPLACE INTO embeddings (item_seq, space, text_version, vector) VALUES (?, ?, ?, ?)')
+      .run(seq, space, textVersion, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength))
+    if (space === this.space) this.bySeq.set(seq, vector)
   }
 
   forget(seq: number): void {
     this.bySeq.delete(seq)
   }
 
-  get(model: string, seq: number): Float32Array | undefined {
-    return this.load(model).get(seq)
+  get(space: string, seq: number): Float32Array | undefined {
+    return this.load(space).get(seq)
   }
 
-  count(model: string): number {
-    return this.load(model).size
+  count(space: string): number {
+    return this.load(space).size
   }
 
-  closest(model: string, wanted: Float32Array, among: Iterable<number>): Scored[] {
-    const vectors = this.load(model)
+  closest(space: string, wanted: Float32Array, among: Iterable<number>): Scored[] {
+    const vectors = this.load(space)
     const scored: Scored[] = []
     for (const seq of among) {
       const vector = vectors.get(seq)
@@ -40,11 +40,11 @@ export class Vectors {
     return scored.sort((one, other) => other.score - one.score)
   }
 
-  private load(model: string): Map<number, Float32Array> {
-    if (model === this.model) return this.bySeq
-    this.model = model
+  private load(space: string): Map<number, Float32Array> {
+    if (space === this.space) return this.bySeq
+    this.space = space
     this.bySeq = new Map()
-    const rows = this.db.prepare('SELECT item_seq, vector FROM embeddings WHERE model = ?').iterate(model)
+    const rows = this.db.prepare('SELECT item_seq, vector FROM embeddings WHERE space = ?').iterate(space)
     for (const row of rows as Iterable<unknown>) {
       const { item_seq, vector } = row as { item_seq: number; vector: Uint8Array }
       this.bySeq.set(item_seq, new Float32Array(vector.slice().buffer))

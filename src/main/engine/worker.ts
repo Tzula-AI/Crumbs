@@ -16,46 +16,43 @@ interface WorkerOptions {
 }
 
 export class Worker {
-  private readonly running = new Map<number, Promise<void>>()
+  private readonly running = new Map<number, { interruption: AbortController; done: Promise<void> }>()
   private readonly waiting = new Map<number, NodeJS.Timeout>()
   private readonly attempts = new Map<number, number>()
-  private readonly stopping = new AbortController()
+  private isStopped = false
 
   constructor(private readonly options: WorkerOptions) {}
 
   wake(): void {
-    while (!this.stopping.signal.aborted && this.running.size < this.options.concurrency) {
+    while (!this.isStopped && this.running.size < this.options.concurrency) {
       const seq = this.options.nextSeq([...this.running.keys(), ...this.waiting.keys()])
       if (seq === null) return
-      this.running.set(seq, this.attempt(seq))
+      const interruption = new AbortController()
+      this.running.set(seq, { interruption, done: this.attempt(seq, interruption.signal) })
     }
   }
 
-  retryNow(): void {
-    this.cancelWaiting()
+  interrupt(): void {
+    for (const { interruption } of this.running.values()) interruption.abort()
+    for (const timer of this.waiting.values()) clearTimeout(timer)
+    this.waiting.clear()
     this.attempts.clear()
-    this.wake()
   }
 
   async stop(): Promise<void> {
-    this.stopping.abort()
-    this.cancelWaiting()
-    await Promise.all(this.running.values())
+    this.isStopped = true
+    this.interrupt()
+    await Promise.all([...this.running.values()].map(({ done }) => done))
   }
 
-  private cancelWaiting(): void {
-    for (const timer of this.waiting.values()) clearTimeout(timer)
-    this.waiting.clear()
-  }
-
-  private async attempt(seq: number): Promise<void> {
+  private async attempt(seq: number, signal: AbortSignal): Promise<void> {
     await null
     try {
       const isLastTry = (this.attempts.get(seq) ?? 0) >= this.options.backoffMs.length
-      await this.options.run(seq, this.stopping.signal, isLastTry)
+      await this.options.run(seq, signal, isLastTry)
       this.attempts.delete(seq)
     } catch (error) {
-      if (!this.stopping.signal.aborted) this.handleFailure(seq, error)
+      if (!signal.aborted) this.handleFailure(seq, error)
     } finally {
       this.running.delete(seq)
       this.wake()

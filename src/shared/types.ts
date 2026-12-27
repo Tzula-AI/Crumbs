@@ -157,6 +157,7 @@ export interface PlayingSong {
 
 export interface CaptureOpening {
   shot: Shot
+  isNewSession: boolean
   buttonCenter: { x: number; y: number }
 }
 
