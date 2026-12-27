@@ -1,0 +1,9 @@
+.current { width: 16px; height: 16px; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 16%, transparent); }
+.panel { display: grid; gap: var(--space-2); width: 232px; }
+.swatches { display: grid; grid-template-columns: repeat(7, 24px); gap: var(--space-2); justify-content: space-between; }
+.swatch { position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-pill); color: var(--on-picture); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 12%, transparent); transition: transform var(--duration-spring) var(--ease-spring); }
+.swatch[data-light] { color: var(--on-light-picture); }
+.swatch:hover { transform: scale(1.12); }
+.swatch[data-custom]:not([style]) { background: var(--surface-muted); color: var(--text-secondary); }
+.swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .swatch { transition: none; } }

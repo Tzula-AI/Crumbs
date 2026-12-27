@@ -1,0 +1,41 @@
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { BrowserWindow, nativeTheme, shell } from 'electron'
+
+export const securePreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } as const
+
+const devServer = process.env['ELECTRON_RENDERER_URL']
+const rendererRoot = pathToFileURL(join(import.meta.dirname, '../renderer/')).href
+
+export const isOwnPage = (url: string) => url.startsWith(rendererRoot) || (!!devServer && url.startsWith(devServer))
+
+export function openInBrowser(url: string): void {
+  if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+}
+
+export function loadPage(window: BrowserWindow, page: 'library' | 'capture', hash = ''): Promise<void> {
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    openInBrowser(url)
+    return { action: 'deny' }
+  })
+  window.webContents.on('will-navigate', (event) => {
+    if (!isOwnPage(event.url)) event.preventDefault()
+  })
+  return devServer
+    ? window.loadURL(`${devServer}/${page}.html#${hash}`)
+    : window.loadFile(join(import.meta.dirname, `../renderer/${page}.html`), { hash })
+}
+
+export function createLibraryWindow(): BrowserWindow {
+  const mac = process.platform === 'darwin'
+  const window = new BrowserWindow({
+    width: 1280, height: 820, minWidth: 760, minHeight: 520, show: false, title: 'Magpie',
+    ...(mac
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 }, vibrancy: 'sidebar', visualEffectState: 'followWindow', backgroundColor: '#00000000' }
+      : { backgroundColor: nativeTheme.shouldUseDarkColors ? '#171718' : '#fdfdfd', autoHideMenuBar: true }),
+    webPreferences: { ...securePreferences, preload: join(import.meta.dirname, '../preload/index.cjs') }
+  })
+  window.once('ready-to-show', () => window.show())
+  void loadPage(window, 'library')
+  return window
+}

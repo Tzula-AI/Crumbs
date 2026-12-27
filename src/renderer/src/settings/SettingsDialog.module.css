@@ -1,0 +1,11 @@
+.dialog { scrollbar-width: none; }
+:root .dialog { width: min(calc(100% - var(--space-8)), 460px); }
+.body { display: grid; gap: var(--space-10); }
+.group { display: grid; gap: var(--space-3); }
+.group h3 { font-size: var(--text-lg); font-weight: 500; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.plain { color: var(--text-secondary); }
+.problem { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3); border-radius: var(--radius-control); background: color-mix(in oklab, var(--danger) 7%, var(--surface)); }
+.advanced summary { font-weight: 500; cursor: default; }
+.advanced > div { margin-top: var(--space-3); }
+.field { width: 100%; box-sizing: border-box; }

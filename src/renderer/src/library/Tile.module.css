@@ -1,0 +1,38 @@
+.tile { position: absolute; top: 0; left: 0; border-radius: var(--radius-control); contain: layout style; }
+.open { display: flex; flex-direction: column; width: 100%; height: 100%; border-radius: inherit; overflow: hidden; text-align: left; }
+.picture { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+
+.tile[data-kind='music'] .open { gap: var(--space-2); overflow: visible; }
+.artwork { display: grid; place-items: center; width: 100%; flex: none; object-fit: cover; border-radius: var(--radius-control); background: var(--surface-muted); color: var(--text-muted); }
+.song { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding-inline: 2px; }
+.songText { display: grid; flex: 1; min-width: 0; }
+.songTitle, .songArtist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.songTitle { font-weight: 500; line-height: 18px; }
+.songArtist { font-size: var(--text-xs); line-height: 16px; color: var(--text-secondary); }
+
+.tile[data-kind='note'] .open, .tile[data-kind='link'] .open { padding: var(--space-4); background: var(--surface-muted); transition: background-color var(--duration-fast) var(--ease-standard); }
+.note, .linkTitle { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--text-lg); line-height: 22px; }
+.note { font-family: var(--font-display); letter-spacing: -.01em; }
+.link { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-width: 0; }
+.linkTitle { font-weight: 500; }
+.linkSource { font-size: var(--text-xs); line-height: 16px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.caption, .quickButton, .status { background: var(--picture-scrim); color: var(--on-picture); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.caption { position: absolute; left: var(--space-2); bottom: var(--space-2); max-width: calc(100% - var(--space-4)); padding: 5px 10px; border-radius: calc(var(--radius-control) - var(--space-2)); font-size: var(--text-xs); line-height: 16px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.quick { position: absolute; top: var(--space-2); right: var(--space-2); display: flex; gap: var(--space-1); }
+.quickButton { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-pill); transition: background-color var(--duration-fast) var(--ease-standard), transform var(--duration-spring) var(--ease-spring); }
+.quickButton:hover { background: var(--picture-scrim-strong); }
+.quickButton:active { transform: scale(var(--press-scale)); }
+
+.caption, .quickButton { opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), transform var(--duration-spring) var(--ease-spring); }
+.tile:hover :is(.caption, .quickButton), .tile:focus-within :is(.caption, .quickButton) { opacity: 1; }
+.tile:hover:is([data-kind='note'], [data-kind='link']) .open { background: color-mix(in oklab, var(--surface-muted), var(--foreground) 4%); }
+
+.tile[data-selected] { outline: 2px solid var(--foreground); outline-offset: 2px; }
+.tile[data-selected] .quickButton[data-check] { opacity: 1; background: var(--foreground); color: var(--background); backdrop-filter: none; }
+
+.status { position: absolute; top: var(--space-2); left: var(--space-2); display: inline-flex; align-items: center; gap: var(--space-1); height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-pill); font-size: var(--text-xs); font-weight: 500; }
+.status[data-tone='failed'] { background: var(--surface); color: var(--danger); backdrop-filter: none; box-shadow: var(--shadow-resting), 0 0 0 1px color-mix(in oklab, var(--danger) 30%, transparent); }
+.status[data-tone='failed']:hover { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); }
+
+@media (prefers-reduced-motion: reduce) { .caption, .quickButton, .open { transition: none; } }

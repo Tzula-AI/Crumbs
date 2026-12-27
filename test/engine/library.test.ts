@@ -1,0 +1,123 @@
+import { readdirSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { fakePng, testSpace, titles, type TestSpace } from './helpers'
+
+let space: TestSpace
+beforeEach(() => {
+  vi.stubEnv('MAGPIE_AI_KEY', '')
+  space = testSpace()
+})
+afterEach(async () => {
+  await space.cleanUp()
+  vi.unstubAllEnvs()
+})
+
+test('a saved picture keeps its bytes, size, context and place in the library after a restart', async () => {
+  const first = await space.open()
+  const bytes = fakePng(800, 600, [[250, 10, 10]])
+  const saved = await first.save({ kind: 'image', bytes, note: 'red wall', pageUrl: 'https://www.instagram.com/p/1' })
+  expect(saved).toMatchObject({ type: 'image', width: 800, height: 600, note: 'red wall', source: 'Instagram', ai: 'off' })
+  expect(saved.image).toBe(`media://item/${saved.id}`)
+  await first.close()
+
+  const second = await space.open()
+  expect(await second.get(saved.id)).toEqual(saved)
+  expect(second.mediaFile('item', saved.id)).toMatchObject({ mime: 'image/png' })
+  expect(readdirSync(join(space.dir, 'media'))).toEqual([`${saved.id}.png`])
+})
+
+test('a file that is not a supported picture is refused and leaves nothing behind', async () => {
+  const engine = await space.open()
+  await expect(engine.save({ kind: 'image', bytes: new TextEncoder().encode('<svg/>') })).rejects.toThrow('Only PNG')
+  expect(readdirSync(join(space.dir, 'media'))).toEqual([])
+  expect((await engine.query({})).total).toBe(0)
+})
+
+test('picture files are removed when the library can not store the item', async () => {
+  const engine = await space.open()
+  const outside = new DatabaseSync(join(space.dir, 'magpie.db'))
+  outside.exec(`CREATE TRIGGER refuse BEFORE INSERT ON items BEGIN SELECT RAISE(ABORT, 'full'); END`)
+  outside.close()
+  await expect(engine.save({ kind: 'image', bytes: fakePng(10, 10) })).rejects.toThrow()
+  expect(readdirSync(join(space.dir, 'media'))).toEqual([])
+  expect(readdirSync(join(space.dir, 'thumbs'))).toEqual([])
+})
+
+test.each(['../../magpie', '..%2fmagpie.db', '', 'x', '00000000-0000-0000-0000-000000000000/../../magpie.db'])(
+  'media lookup refuses the id %j',
+  async (id) => {
+    const engine = await space.open()
+    expect(engine.mediaFile('item', id)).toBeNull()
+  }
+)
+
+test('binned items vanish from every view and come back where they were', async () => {
+  const engine = await space.open()
+  const cup = await engine.save({ kind: 'text', text: 'Blue cup' })
+  const bowl = await engine.save({ kind: 'text', text: 'Blue bowl' })
+  await engine.update(cup.id, { tags: ['ceramic'] })
+  await engine.update(bowl.id, { tags: ['ceramic'] })
+  const board = await engine.createBoard('Kitchen', [cup.id, bowl.id])
+  const before = await engine.board(board.id)
+
+  await engine.moveToBin([cup.id])
+  expect(await engine.get(cup.id)).toBeNull()
+  expect(await titles(engine.query({}))).toEqual(['Blue bowl'])
+  expect(await titles(engine.query({ text: 'blue' }))).toEqual(['Blue bowl'])
+  expect(await engine.mostUsedTags()).toEqual([{ tag: 'ceramic', count: 1 }])
+  expect(await engine.similar(bowl.id)).toEqual([])
+  expect(await engine.board(board.id)).toMatchObject({ count: 1, placements: [{ itemId: bowl.id }] })
+
+  await engine.restoreFromBin([cup.id])
+  expect(await engine.board(board.id)).toEqual(before)
+})
+
+test('items are purged with their files only after 30 days in the bin', async () => {
+  const engine = await space.open()
+  const old = await engine.save({ kind: 'image', bytes: fakePng(10, 10) })
+  const recent = await engine.save({ kind: 'image', bytes: fakePng(10, 10) })
+  const oldFile = engine.mediaFile('item', old.id)!.path
+  await engine.moveToBin([old.id, recent.id])
+  await engine.close()
+
+  const db = new DatabaseSync(join(space.dir, 'magpie.db'))
+  const daysAgo = (days: number) => Date.now() - days * 86_400_000
+  db.prepare('UPDATE items SET binned_at = ? WHERE id = ?').run(daysAgo(31), old.id)
+  db.prepare('UPDATE items SET binned_at = ? WHERE id = ?').run(daysAgo(29), recent.id)
+  db.close()
+
+  const reopened = await space.open()
+  await reopened.restoreFromBin([old.id, recent.id])
+  expect((await reopened.query({})).items.map((item) => item.id)).toEqual([recent.id])
+  expect(existsSync(oldFile)).toBe(false)
+})
+
+test('one change notice covers a burst of changes', async () => {
+  const onLibraryChange = vi.fn()
+  const engine = await space.open({ onLibraryChange })
+  const board = await engine.createBoard('Ideas')
+  for (let count = 0; count < 20; count++) await engine.renameBoard(board.id, `Ideas ${count}`)
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  expect(onLibraryChange.mock.calls.length).toBeGreaterThanOrEqual(1)
+  expect(onLibraryChange.mock.calls.length).toBeLessThanOrEqual(3)
+})
+
+test('settings survive a restart, never reveal the key and refuse bad values', async () => {
+  const engine = await space.open()
+  expect(await engine.settings()).toMatchObject({ shortcutCapture: 'Alt+Shift+S', theme: 'system', hasKey: false })
+  const updated = await engine.updateSettings({ theme: 'dark', aiKey: 'secret-key-value', shortcutArea: 'Control+Shift+4' })
+  expect(updated).toMatchObject({ theme: 'dark', hasKey: true, shortcutArea: 'Control+Shift+4' })
+  expect(JSON.stringify(updated)).not.toContain('secret-key-value')
+
+  await expect(engine.updateSettings({ shortcutArea: 'S' })).rejects.toThrow('shortcut')
+  await expect(engine.updateSettings({ shortcutArea: 'Alt+Shift+S' })).rejects.toThrow('already in use')
+  await expect(engine.updateSettings({ aiBaseUrl: 'file:///etc' })).rejects.toThrow('web address')
+  await expect(engine.updateSettings({ theme: 'pink' as 'dark' })).rejects.toThrow()
+  await engine.close()
+
+  const reopened = await space.open()
+  expect(await reopened.settings()).toEqual(updated)
+  expect(await reopened.updateSettings({ aiKey: '' })).toMatchObject({ hasKey: false })
+})

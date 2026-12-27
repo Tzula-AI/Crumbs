@@ -1,0 +1,73 @@
+import { useEffect, useRef } from 'react'
+import { ToastStack, ToastStackProvider } from '@/components/arc/toast-stack/toast-stack'
+import { MenuProvider } from '@/ui/menu'
+import { Library } from '@/library/Library'
+import { ItemView } from '@/item/ItemView'
+import { BoardsPage } from '@/boards/BoardsPage'
+import { BoardCanvas } from '@/boards/BoardCanvas'
+import { SettingsDialog } from '@/settings/SettingsDialog'
+import { AppDataProvider, useAppData } from './data'
+import { useIncoming } from './incoming'
+import { LIBRARY_HOME, navigate, useRoute } from './route'
+import { Sidebar } from './Sidebar'
+import styles from './App.module.css'
+
+function useTheme() {
+  const theme = useAppData().settings?.theme ?? 'system'
+  useEffect(() => {
+    const system = matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => { document.documentElement.dataset.theme = theme === 'system' ? (system.matches ? 'dark' : 'light') : theme }
+    apply()
+    system.addEventListener('change', apply)
+    return () => system.removeEventListener('change', apply)
+  }, [theme])
+}
+
+function Shell() {
+  const route = useRoute()
+  const { boards } = useAppData()
+  const search = useRef<HTMLInputElement>(null)
+  const board = route.view === 'board' ? boards.find(entry => entry.id === route.boardId) : undefined
+  const dragging = useIncoming(route.view === 'board' ? route.boardId : '')
+  useTheme()
+
+  useEffect(() => {
+    const focusSearch = () => {
+      navigate({ view: 'library', boardId: '', item: '', settings: false })
+      requestAnimationFrame(() => { search.current?.focus(); search.current?.select() })
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+      if (event.key === 'f' || event.key === 'k') { event.preventDefault(); focusSearch() }
+      if (event.key === ',') { event.preventDefault(); navigate({ settings: true }) }
+    }
+    window.addEventListener('keydown', onKey)
+    const stop = window.magpie.onNavigateRequest(to => {
+      if (to.view === 'search') focusSearch()
+      else if (to.view === 'settings') navigate({ settings: true })
+      else if (to.view === 'item') navigate({ ...LIBRARY_HOME, item: to.id, settings: false })
+    })
+    return () => { window.removeEventListener('keydown', onKey); stop() }
+  }, [])
+
+  return <div className={styles.shell}>
+    <Sidebar route={route} />
+    <main className={styles.main} inert={!!route.item}>
+      {route.view === 'library' && <Library route={route} searchRef={search} />}
+      {route.view === 'boards' && <BoardsPage />}
+      {route.view === 'board' && <BoardCanvas key={route.boardId} boardId={route.boardId} />}
+    </main>
+    {route.item && <ItemView key="item" id={route.item} />}
+    <SettingsDialog open={route.settings} />
+    {dragging && <div className={styles.drop} aria-hidden="true"><p>{board ? `Drop to add to ${board.name}` : 'Drop to save'}</p></div>}
+  </div>
+}
+
+export function App() {
+  return <ToastStackProvider>
+    <AppDataProvider>
+      <MenuProvider><Shell /></MenuProvider>
+      <ToastStack position="bottom-center" />
+    </AppDataProvider>
+  </ToastStackProvider>
+}

@@ -1,0 +1,90 @@
+import { useRef, useState, type DragEvent, type PointerEvent } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { AlertCircle, Check } from 'lucide-react'
+import { readDropped } from './dropped'
+import { MagpieMark } from './mark'
+
+const DRAG_THRESHOLD = 4
+const RESULT_MS = 1100
+const { capture } = window.magpie
+
+type Face = 'mark' | 'saved' | 'failed'
+
+export function CaptureButton() {
+  const [face, setFace] = useState<Face>('mark')
+  const [hovering, setHovering] = useState(false)
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+
+  const down = (event: PointerEvent) => {
+    if (event.button !== 0) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    press.current = { x: event.screenX, y: event.screenY, moved: false }
+  }
+  const move = (event: PointerEvent) => {
+    const from = press.current
+    if (!from) return
+    const dx = event.screenX - from.x
+    const dy = event.screenY - from.y
+    if (!from.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+    press.current = { x: event.screenX, y: event.screenY, moved: true }
+    capture.moveButtonBy(dx, dy)
+  }
+  const up = () => {
+    const from = press.current
+    press.current = null
+    if (!from) return
+    if (from.moved) capture.finishMovingButton()
+    else capture.open()
+  }
+  const drop = async (event: DragEvent) => {
+    event.preventDefault()
+    setHovering(false)
+    try {
+      const dropped = await readDropped(event.dataTransfer)
+      if (!dropped) throw new Error()
+      await capture.dropOnButton(dropped)
+      setFace('saved')
+    } catch {
+      setFace('failed')
+    }
+    setTimeout(() => setFace('mark'), RESULT_MS)
+  }
+
+  return (
+    <motion.button
+      className="orb"
+      aria-label="Save what’s on screen"
+      data-receiving={hovering || undefined}
+      whileHover={{ scale: 1.08 }}
+      whileTap={{ scale: 0.94 }}
+      animate={{ scale: hovering ? 1.22 : 1 }}
+      transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={() => (press.current = null)}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        capture.openMenu()
+      }}
+      onDragEnter={() => setHovering(true)}
+      onDragLeave={() => setHovering(false)}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={drop}
+    >
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={face}
+          className="face"
+          data-face={face}
+          initial={{ scale: 0.4, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0.4, opacity: 0 }}
+          transition={{ type: 'spring', stiffness: 600, damping: 30 }}
+        >
+          {face === 'mark' ? <MagpieMark size={24} /> : face === 'saved' ? <Check size={20} strokeWidth={2.25} /> : <AlertCircle size={20} strokeWidth={2} />}
+        </motion.span>
+      </AnimatePresence>
+    </motion.button>
+  )
+}

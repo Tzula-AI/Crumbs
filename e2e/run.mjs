@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron } from 'playwright'
+
+const shots = join(import.meta.dirname, 'shots')
+await mkdir(shots, { recursive: true })
+const userData = await mkdtemp(join(tmpdir(), 'magpie-e2e-'))
+const packaged = process.env.MAGPIE_APP
+
+const launch = async () => {
+  const app = await _electron.launch({
+    ...(packaged ? { executablePath: packaged, args: [] } : { args: [...(process.platform === 'linux' ? ['--disable-gpu'] : []), join(import.meta.dirname, '..')] }),
+    env: { ...process.env, MAGPIE_USER_DATA: userData }
+  })
+  const page = async (part) => {
+    for (let i = 0; i < 100; i++) {
+      const match = app.windows().find((window) => window.url().includes(part))
+      if (match) return match
+      await new Promise((done) => setTimeout(done, 100))
+    }
+    throw new Error(`No ${part} window`)
+  }
+  return { app, library: await page('library.html'), button: await page('#button'), panel: await page('#panel') }
+}
+
+const until = async (what, check) => {
+  for (let i = 0; i < 100; i++) {
+    const value = await check()
+    if (value) return value
+    await new Promise((done) => setTimeout(done, 100))
+  }
+  throw new Error(`Timed out: ${what}`)
+}
+const step = async (name, run) => {
+  const started = performance.now()
+  await run()
+  console.log(`ok  ${name} (${Math.round(performance.now() - started)} ms)`)
+}
+
+let session = await launch()
+const errors = []
+for (const window of [session.library, session.button, session.panel]) {
+  window.on('pageerror', (error) => errors.push(error.message))
+  window.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+}
+const items = (query = {}) => session.library.evaluate((q) => window.magpie.query(q), query)
+const panelVisible = () => session.app.evaluate(({ BrowserWindow }) =>
+  BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#panel')).isVisible())
+
+try {
+  const mac = process.platform === 'darwin'
+  const permission = await session.library.evaluate(() => window.magpie.screenPermission())
+  console.log(`screen permission: ${permission}`)
+
+  await step('the button opens the field, ready to type', async () => {
+    await session.button.getByRole('button').click()
+    await session.panel.getByRole('textbox', { name: 'Note' }).waitFor()
+    await until('panel shown', panelVisible)
+    await until('field focused', () => session.panel.evaluate(() => document.activeElement?.tagName === 'INPUT'))
+    await session.panel.waitForTimeout(500)
+    await session.panel.screenshot({ path: join(shots, 'panel.png'), omitBackground: true })
+  })
+
+  const hasShot = await session.panel.getByRole('button', { name: 'Remove picture' }).isVisible()
+  if (!mac) assert.ok(hasShot)
+  await step(`Enter saves ${hasShot ? 'the screen with the note' : 'the note'}`, async () => {
+    await session.panel.keyboard.type('warm office light')
+    await session.panel.keyboard.press('Enter')
+    await until('saved', async () => (await items()).total === 1)
+    const [item] = (await items({ text: 'office' })).items
+    assert.equal(item.type, hasShot ? 'image' : 'note')
+    if (hasShot) {
+      assert.equal(item.note, 'warm office light')
+      assert.ok(item.width > 600 && item.colorsByDominance.length > 0)
+      const loaded = await session.library.evaluate(async (url) => (await createImageBitmap(await (await fetch(url)).blob())).width, item.image)
+      assert.equal(loaded, item.width)
+    }
+    await until('panel hidden again', async () => !(await panelVisible()))
+  })
+
+  await step('Escape closes without saving', async () => {
+    await session.button.getByRole('button').click()
+    await until('panel shown', panelVisible)
+    await session.panel.getByRole('textbox', { name: 'Note' }).waitFor()
+    await session.panel.keyboard.press('Escape')
+    await until('panel hidden', async () => !(await panelVisible()))
+    assert.equal((await items()).total, 1)
+  })
+
+  await step('shortcuts are registered', async () => {
+    const registered = await session.app.evaluate(({ globalShortcut }) => ['Alt+Shift+S', 'Alt+Shift+A', 'Alt+Shift+F'].map((key) => globalShortcut.isRegistered(key)))
+    assert.deepEqual(registered, [true, true, true])
+  })
+
+  await step('a board keeps its items after a restart', async () => {
+    const [item] = (await items()).items
+    await session.library.evaluate((id) => window.magpie.createBoard('Studio', [id]), item.id)
+    await session.library.screenshot({ path: join(shots, 'library.png') })
+    await session.app.close()
+    session = await launch()
+    const [board] = await session.library.evaluate(() => window.magpie.boards())
+    assert.deepEqual([board.name, board.count], ['Studio', 1])
+  })
+
+  assert.deepEqual(errors, [])
+  console.log('All app checks passed')
+} finally {
+  await session.app.close().catch(() => {})
+  await rm(userData, { recursive: true, force: true })
+}

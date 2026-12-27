@@ -1,0 +1,28 @@
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+html { background: var(--background); }
+html[data-platform='darwin'] { --font-inter: -apple-system, BlinkMacSystemFont, 'Inter Variable'; background: transparent; }
+html[data-fake-desktop][data-platform='darwin'] { background: var(--neutral-4); }
+html[data-fake-desktop][data-platform='darwin'][data-theme='dark'] { background: var(--neutral-10); }
+body {
+  font: 400 var(--text-sm) / var(--leading-body) var(--font-body);
+  letter-spacing: var(--tracking-body);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  cursor: default;
+}
+h1, h2, h3, p { margin: 0; font-weight: 400; }
+button { font: inherit; letter-spacing: inherit; color: inherit; border: 0; padding: 0; background: none; cursor: default; }
+input, textarea { user-select: text; }
+img { display: block; }
+[data-drag] { -webkit-app-region: drag; }
+[data-drag] :is(button, a, input, textarea, [role='group'], [data-no-drag]) { -webkit-app-region: no-drag; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:root, :root[data-theme='dark'] { --link-accent: var(--foreground); }
+:root {
+  --picture-scrim: oklch(18% 0 0 / .62);
+  --picture-scrim-strong: oklch(18% 0 0 / .82);
+  --on-picture: oklch(100% 0 0);
+  --on-light-picture: oklch(20% 0 0);
+}

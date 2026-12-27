@@ -1,0 +1,37 @@
+name: Mac
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 25
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm rebuild electron --ignore-scripts=false
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run mac
+      - run: node e2e/run.mjs
+        env:
+          MAGPIE_APP: dist/mac-arm64/Magpie.app/Contents/MacOS/Magpie
+      - run: codesign --verify --deep --strict --verbose=2 dist/mac-arm64/Magpie.app
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: magpie-mac
+          path: |
+            dist/*.dmg
+            e2e/shots
+          if-no-files-found: warn

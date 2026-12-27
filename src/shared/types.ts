@@ -143,26 +143,36 @@ export interface MagpieApi {
   capture: CaptureApi
 }
 
-export interface CaptureContext {
+export interface Shot {
   previewDataUrl: string
-  pageUrl: string
-  pageTitle: string
-  source: string
-  music: { title: string; artist: string; url: string; artworkUrl: string } | null
-  screenshotError: 'permission' | 'failed' | null
+  error: 'permission' | 'failed' | null
+}
+
+export interface PlayingSong {
+  title: string
+  artist: string
+  url: string
+  artworkUrl: string
+}
+
+export interface CaptureOpening {
+  shot: Shot
+  buttonCenter: { x: number; y: number }
 }
 
 export interface CaptureApi {
-  takeScreenshot(): Promise<CaptureContext>
-  pickArea(): Promise<{ previewDataUrl: string } | 'cancelled'>
-  submit(input: { note: string; use: 'shot' | 'music' | 'note' }): Promise<Item>
-  cancel(): void
-  setOpen(open: boolean): void
-  dragBy(dx: number, dy: number): void
-  dragEnd(): void
+  open(): void
+  close(): void
+  retakeAsArea(): void
+  playingSong(): Promise<PlayingSong | null>
+  submit(input: { note: string; use: 'shot' | 'song' | 'note' }): Promise<Item>
+  dropOnButton(input: SaveInput): Promise<Item>
+  moveButtonBy(dx: number, dy: number): void
+  finishMovingButton(): void
   openLibrary(): void
   openMenu(): void
-  onShortcut(cb: (mode: 'screen' | 'area') => void): () => void
+  onOpen(cb: (opening: CaptureOpening) => void): () => void
+  onSaved(cb: () => void): () => void
 }
 
 declare global {
