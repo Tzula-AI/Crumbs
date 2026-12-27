@@ -104,14 +104,14 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
 
   useEffect(() => {
     let current = true
-    const load = () => void window.magpie.board(boardId).then(detail => {
+    const load = () => void window.crumbs.board(boardId).then(detail => {
       if (!current) return
       if (!detail) return setLoaded('missing')
       merge(detail)
       setLoaded('ready')
     })
     load()
-    const stop = window.magpie.onLibraryChange(load)
+    const stop = window.crumbs.onLibraryChange(load)
     return () => { current = false; stop() }
   }, [boardId, merge])
 
@@ -128,14 +128,14 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = 0
       const snapshot = latest.current.placements
-      queue.current = queue.current.then(() => window.magpie.setPlacements(boardId, snapshot)).catch(error => toast({ type: 'error', title: 'Could not save the board', description: problemText(error) }))
+      queue.current = queue.current.then(() => window.crumbs.setPlacements(boardId, snapshot)).catch(error => toast({ type: 'error', title: 'Could not save the board', description: problemText(error) }))
     }, 400)
   }, [boardId, toast])
 
   useEffect(() => () => {
     if (!saveTimer.current) return
     window.clearTimeout(saveTimer.current)
-    void window.magpie.setPlacements(boardId, latest.current.placements)
+    void window.crumbs.setPlacements(boardId, latest.current.placements)
   }, [boardId])
 
   const replace = useCallback((next: Placement[]) => {
@@ -145,9 +145,9 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
     const removed = before.filter(p => !has.has(p.itemId)).map(p => p.itemId)
     if (added.length) {
       added.forEach(id => adding.current.add(id))
-      queue.current = queue.current.then(() => window.magpie.addToBoard(boardId, added)).finally(() => added.forEach(id => adding.current.delete(id)))
+      queue.current = queue.current.then(() => window.crumbs.addToBoard(boardId, added)).finally(() => added.forEach(id => adding.current.delete(id)))
     }
-    if (removed.length) queue.current = queue.current.then(() => window.magpie.removeFromBoard(boardId, removed))
+    if (removed.length) queue.current = queue.current.then(() => window.crumbs.removeFromBoard(boardId, removed))
     latest.current.placements = next
     setPlacements(next)
     setSelected(current => new Set([...current].filter(id => has.has(id))))
@@ -345,7 +345,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
     setExporting(true)
     try {
       const png = await drawBoard(latest.current.placements, items.current)
-      if (await window.magpie.exportBoard(name, png) === 'saved') toast({ type: 'success', title: 'Picture saved' })
+      if (await window.crumbs.exportBoard(name, png) === 'saved') toast({ type: 'success', title: 'Picture saved' })
     } catch (error) {
       toast({ type: 'error', title: 'Could not export the board', description: problemText(error) })
     } finally {
@@ -360,7 +360,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   return <>
     <header className={styles.bar} data-drag>
       <InlineEdit as="h1" variant="title" label="Board name" value={name} className={styles.title} validate={next => next.trim() ? null : 'Give the board a name'}
-        onSave={next => window.magpie.renameBoard(boardId, next.trim()).then(() => setName(next.trim()))} />
+        onSave={next => window.crumbs.renameBoard(boardId, next.trim()).then(() => setName(next.trim()))} />
       <span className={styles.tools}>
         <Button variant="secondary" size="sm" disabled={placements.length < 2} onClick={tidyUp}>Tidy up</Button>
         <Button variant="secondary" size="sm" disabled={empty} loading={exporting} onClick={() => void exportPicture()}>Export picture</Button>

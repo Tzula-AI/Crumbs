@@ -30,7 +30,7 @@ const timeoutMs = 10_000
 const maxPageBytes = 4 * 1024 * 1024
 const maxPictureBytes = 30 * 1024 * 1024
 const requestHeaders = {
-  'user-agent': 'Magpie/0.1',
+  'user-agent': 'Crumbs/0.1',
   accept: 'text/html,application/xhtml+xml,application/json,image/png,image/jpeg,image/webp,image/gif;q=0.9,*/*;q=0.5',
   'accept-language': 'en,*;q=0.5',
   'accept-encoding': 'gzip, deflate, br'

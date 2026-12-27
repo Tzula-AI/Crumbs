@@ -1,5 +1,5 @@
-appId: ai.tzula.magpie
-productName: Magpie
+appId: ai.tzula.crumbs
+productName: Crumbs
 directories:
   output: dist
   buildResources: resources
@@ -17,5 +17,5 @@ mac:
   identity: null
   hardenedRuntime: false
   extendInfo:
-    NSAppleEventsUsageDescription: Magpie saves the page or song you are looking at along with your picture.
-    NSScreenCaptureUsageDescription: Magpie saves what is on your screen when you ask it to.
+    NSAppleEventsUsageDescription: Crumbs saves the page or song you are looking at along with your picture.
+    NSScreenCaptureUsageDescription: Crumbs saves what is on your screen when you ask it to.

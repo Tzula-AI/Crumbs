@@ -3,7 +3,7 @@ import { MotionConfig, motion, type Transition } from 'motion/react'
 import { Check, Ellipsis, House, Scan, X } from 'lucide-react'
 import type { CaptureOpening, PlayingSong, Shot } from '@shared/types'
 
-const { capture } = window.magpie
+const { capture } = window.crumbs
 const PANEL = { width: 480, height: 264 }
 const FIELD_WIDTH = 252
 const spring: Transition = { type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }
@@ -91,7 +91,7 @@ export function CapturePanel() {
             {song.artworkUrl ? <img className="artwork" src={song.artworkUrl} alt="" /> : <span className="song-letter">{song.title[0]}</span>}
           </Satellite>
         )}
-        <Satellite x={0} y={66} label="Open Magpie" hidden={saved} onClick={() => capture.openLibrary()}>
+        <Satellite x={0} y={66} label="Open Crumbs" hidden={saved} onClick={() => capture.openLibrary()}>
           <House size={18} strokeWidth={1.75} />
         </Satellite>
         <Satellite x={FIELD_WIDTH / 2 + 34} y={0} label="Close" hidden={saved} onClick={close}>
@@ -132,9 +132,9 @@ export function CapturePanel() {
 
         {!saved && (error || shot.error) && (
           <p className="problem" role="alert">
-            {error || (shot.error === 'permission' ? 'Magpie can’t see your screen.' : 'The screenshot didn’t work.')}
+            {error || (shot.error === 'permission' ? 'Crumbs can’t see your screen.' : 'The screenshot didn’t work.')}
             {!error && shot.error === 'permission' && (
-              <button type="button" onClick={() => void window.magpie.openScreenPermissionSettings()}>Allow access</button>
+              <button type="button" onClick={() => void window.crumbs.openScreenPermissionSettings()}>Allow access</button>
             )}
           </p>
         )}

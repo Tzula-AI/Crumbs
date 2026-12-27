@@ -1,4 +1,4 @@
-import type { Answer, Board, BoardDetail, CaptureApi, HexColor, Item, ItemType, MagpieApi, PermissionState, Placement, Query, SaveInput, Settings } from '@shared/types'
+import type { Answer, Board, BoardDetail, CaptureApi, HexColor, Item, ItemType, CrumbsApi, PermissionState, Placement, Query, SaveInput, Settings } from '@shared/types'
 import * as art from './art'
 
 type Seed = Partial<Item> & { title: string; type: ItemType; picture?: art.Art }
@@ -62,7 +62,7 @@ if (scenario.has('nokey')) items = items.map(item => ({ ...item, ai: 'off', aiEr
 let binned: Item[] = []
 const boardRecords: { id: string; name: string; createdAt: number; placements: Placement[] }[] = []
 const listeners = new Set<() => void>()
-const navigateListeners = new Set<Parameters<MagpieApi['onNavigateRequest']>[0]>()
+const navigateListeners = new Set<Parameters<CrumbsApi['onNavigateRequest']>[0]>()
 let counter = 1000
 
 let settings: Settings = {
@@ -158,8 +158,8 @@ function add(partial: Partial<Item> & { type: ItemType }, boardId?: string): Ite
   return find(item.id)!
 }
 
-const api: MagpieApi = {
-  platform: (params.get('platform') as MagpieApi['platform'] | null) ?? 'darwin',
+const api: CrumbsApi = {
+  platform: (params.get('platform') as CrumbsApi['platform'] | null) ?? 'darwin',
 
   async query(q: Query) {
     let found = items
@@ -279,7 +279,7 @@ const api: MagpieApi = {
     if (record) record.placements = placements.map(p => ({ ...p }))
   },
   async exportBoard(name, png) {
-    Object.assign(window, { __magpieExport: { name, bytes: png.length } })
+    Object.assign(window, { __crumbsExport: { name, bytes: png.length } })
     return 'saved'
   },
 
@@ -296,7 +296,7 @@ const api: MagpieApi = {
   async screenPermission(): Promise<PermissionState> { return scenario.has('denied') ? 'denied' : 'granted' },
   async openScreenPermissionSettings() {},
 
-  async openUrl(url) { Object.assign(window, { __magpieOpened: url }) },
+  async openUrl(url) { Object.assign(window, { __crumbsOpened: url }) },
   async copyImage() {},
   startDrag() {},
 
@@ -311,7 +311,7 @@ const api: MagpieApi = {
   } as CaptureApi
 }
 
-window.magpie = api
+window.crumbs = api
 
 const lights = document.createElement('div')
 lights.setAttribute('aria-hidden', 'true')

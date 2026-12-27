@@ -7,7 +7,7 @@ import { eventually, fakeAi, fakePng, settled, testSpace, type TestSpace } from 
 
 let space: TestSpace
 beforeEach(() => {
-  vi.stubEnv('MAGPIE_AI_KEY', '')
+  vi.stubEnv('CRUMBS_AI_KEY', '')
   space = testSpace()
 })
 afterEach(async () => {
@@ -130,7 +130,7 @@ test('a page that is briefly unreachable is read again instead of losing its art
 })
 
 test('saved music keeps its own title and artist when artwork and AI arrive', async () => {
-  vi.stubEnv('MAGPIE_AI_KEY', 'test-key')
+  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
   const site = web({ 'https://img.example/art.png': picture(fakePng(30, 30)) })
   const ai = fakeAi()
   const engine = await space.open(
@@ -189,7 +189,7 @@ test('a preview picture that is too large leaves the link without it', async () 
 })
 
 test('AI keeps the name a page gives itself but replaces a bare site name', async () => {
-  vi.stubEnv('MAGPIE_AI_KEY', 'test-key')
+  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
   const site = web({
     'https://example.com/named': html('<title>Bent plywood</title>'),
     'https://www.instagram.com/p/1': html('<title>Instagram</title>')

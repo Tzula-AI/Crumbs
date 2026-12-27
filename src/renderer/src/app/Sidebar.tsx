@@ -13,10 +13,10 @@ import type { Route } from './route'
 import { selection } from './selection'
 import styles from './Sidebar.module.css'
 
-const DISMISSED = 'magpie.keyPromptDismissed'
+const DISMISSED = 'crumbs.keyPromptDismissed'
 
 export async function createBoardAndOpen() {
-  const board = await window.magpie.createBoard('New board')
+  const board = await window.crumbs.createBoard('New board')
   navigate({ view: 'board', boardId: board.id, item: '' })
 }
 
@@ -33,13 +33,13 @@ export function Sidebar({ route }: { route: Route }) {
     setOver('')
     const ids = JSON.parse(event.dataTransfer.getData(ITEM_DRAG_TYPE)) as string[]
     selection.clear()
-    void window.magpie.addToBoard(boardId, ids).then(
+    void window.crumbs.addToBoard(boardId, ids).then(
       () => toast({ title: `Added to ${name}`, action: { label: 'Open board', onClick: () => navigate({ view: 'board', boardId, item: '' }) } }),
       error => toast({ type: 'error', title: 'Could not add to the board', description: problemText(error) })
     )
   }
 
-  return <nav className={styles.side} aria-label="Magpie" inert={!!route.item}>
+  return <nav className={styles.side} aria-label="Crumbs" inert={!!route.item}>
     <div className={styles.top} data-drag />
     <button type="button" className={styles.row} aria-current={route.view === 'library' ? 'page' : undefined} onClick={() => navigate(LIBRARY_HOME)}>
       <Icon icon={AllBookmarkIcon} />Library

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { dataMethods, shellMethods, type Reply } from '@shared/ipc'
-import type { CaptureApi, Item, MagpieApi } from '@shared/types'
+import type { CaptureApi, Item, CrumbsApi } from '@shared/types'
 
 async function call(channel: string, ...args: unknown[]): Promise<unknown> {
   const reply: Reply = await ipcRenderer.invoke(channel, ...args)
@@ -37,7 +37,7 @@ const capture: CaptureApi = {
 
 const api = {
   ...remote,
-  platform: process.platform as MagpieApi['platform'],
+  platform: process.platform as CrumbsApi['platform'],
   async saveFiles(files: File[], opts?: { boardId?: string; note?: string }) {
     const saved: Item[] = []
     for (const file of files) {
@@ -51,6 +51,6 @@ const api = {
   onLibraryChange: listen('library:changed'),
   onNavigateRequest: listen('library:navigate'),
   capture
-} as unknown as MagpieApi
+} as unknown as CrumbsApi
 
-contextBridge.exposeInMainWorld('magpie', api)
+contextBridge.exposeInMainWorld('crumbs', api)

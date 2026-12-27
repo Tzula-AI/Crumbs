@@ -69,12 +69,12 @@ const migrations = [
 
 export function openDatabase(dir: string): DatabaseSync {
   mkdirSync(dir, { recursive: true })
-  const db = new DatabaseSync(join(dir, 'magpie.db'))
+  const db = new DatabaseSync(join(dir, 'crumbs.db'))
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;')
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
   if (version > migrations.length) {
     db.close()
-    throw new Error('This library was made by a newer version of Magpie.')
+    throw new Error('This library was made by a newer version of Crumbs.')
   }
   for (let next = version; next < migrations.length; next++) {
     transaction(db, () => {

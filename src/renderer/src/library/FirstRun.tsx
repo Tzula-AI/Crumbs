@@ -9,12 +9,12 @@ import styles from './FirstRun.module.css'
 export function useScreenPermission(): [PermissionState, () => void] {
   const [state, setState] = useState<PermissionState>('unknown')
   useEffect(() => {
-    const check = () => void window.magpie.screenPermission().then(setState)
+    const check = () => void window.crumbs.screenPermission().then(setState)
     check()
     window.addEventListener('focus', check)
     return () => window.removeEventListener('focus', check)
   }, [])
-  return [state, () => void window.magpie.openScreenPermissionSettings()]
+  return [state, () => void window.crumbs.openScreenPermissionSettings()]
 }
 
 export function FirstRun() {
@@ -25,11 +25,11 @@ export function FirstRun() {
   return <section className={styles.first}>
     <h1>Nothing saved yet</h1>
     {denied
-      ? <p className={styles.problem} role="alert">Magpie is not allowed to record the screen. Turn it on in System Settings, then come back.</p>
-      : <p>Press {settings && <Kbd keys={acceleratorToShortcut(settings.shortcutCapture, window.magpie.platform)} platform={window.magpie.platform === 'darwin' ? 'mac' : 'pc'} />} anywhere to save what is on your screen.</p>}
+      ? <p className={styles.problem} role="alert">Crumbs is not allowed to record the screen. Turn it on in System Settings, then come back.</p>
+      : <p>Press {settings && <Kbd keys={acceleratorToShortcut(settings.shortcutCapture, window.crumbs.platform)} platform={window.crumbs.platform === 'darwin' ? 'mac' : 'pc'} />} anywhere to save what is on your screen.</p>}
     {denied
       ? <Button onClick={openPermission}>Open System Settings</Button>
-      : <Button onClick={() => window.magpie.capture.open()}>Capture the screen</Button>}
+      : <Button onClick={() => window.crumbs.capture.open()}>Capture the screen</Button>}
     <p className={styles.also}>You can also drop or paste pictures and links here.</p>
   </section>
 }

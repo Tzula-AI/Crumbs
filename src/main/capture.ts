@@ -226,7 +226,7 @@ export class Capture {
     const window = new BrowserWindow({
       width, height, focusable, show: false, frame: false, transparent: true, hasShadow: false, resizable: false,
       maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true,
-      acceptFirstMouse: true, backgroundColor: '#00000000', title: 'Magpie capture',
+      acceptFirstMouse: true, backgroundColor: '#00000000', title: 'Crumbs capture',
       ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
       webPreferences: { ...securePreferences, preload: join(import.meta.dirname, '../preload/index.cjs'), backgroundThrottling: false }
     })

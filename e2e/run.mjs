@@ -6,13 +6,13 @@ import { _electron } from 'playwright'
 
 const shots = join(import.meta.dirname, 'shots')
 await mkdir(shots, { recursive: true })
-const userData = await mkdtemp(join(tmpdir(), 'magpie-e2e-'))
-const packaged = process.env.MAGPIE_APP
+const userData = await mkdtemp(join(tmpdir(), 'crumbs-e2e-'))
+const packaged = process.env.CRUMBS_APP
 
 const launch = async () => {
   const app = await _electron.launch({
     ...(packaged ? { executablePath: packaged, args: [] } : { args: [...(process.platform === 'linux' ? ['--disable-gpu'] : []), join(import.meta.dirname, '..')] }),
-    env: { ...process.env, MAGPIE_USER_DATA: userData }
+    env: { ...process.env, CRUMBS_USER_DATA: userData }
   })
   const page = async (part) => {
     for (let i = 0; i < 100; i++) {
@@ -45,13 +45,13 @@ for (const window of [session.library, session.button, session.panel]) {
   window.on('pageerror', (error) => errors.push(error.message))
   window.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
 }
-const items = (query = {}) => session.library.evaluate((q) => window.magpie.query(q), query)
+const items = (query = {}) => session.library.evaluate((q) => window.crumbs.query(q), query)
 const panelVisible = () => session.app.evaluate(({ BrowserWindow }) =>
   BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#panel')).isVisible())
 
 try {
   const mac = process.platform === 'darwin'
-  const permission = await session.library.evaluate(() => window.magpie.screenPermission())
+  const permission = await session.library.evaluate(() => window.crumbs.screenPermission())
   console.log(`screen permission: ${permission}`)
 
   await step('the button opens the field, ready to type', async () => {
@@ -106,7 +106,7 @@ try {
       const canvas = new OffscreenCanvas(300, 200)
       canvas.getContext('2d').fillRect(100, 50, 100, 100)
       const blob = await canvas.convertToBlob({ type: 'image/webp' })
-      return (await window.magpie.save({ kind: 'image', bytes: new Uint8Array(await blob.arrayBuffer()) })).id
+      return (await window.crumbs.save({ kind: 'image', bytes: new Uint8Array(await blob.arrayBuffer()) })).id
     })
     const corner = await session.library.evaluate(async (item) => {
       const bitmap = await createImageBitmap(await (await fetch(`media://thumb/${item}`)).blob())
@@ -115,8 +115,8 @@ try {
       return pen.getImageData(2, 2, 1, 1).data[0]
     }, id)
     assert.ok(corner > 245)
-    await session.library.evaluate((item) => window.magpie.copyImage(item), id)
-    await session.library.evaluate((item) => window.magpie.moveToBin([item]), id)
+    await session.library.evaluate((item) => window.crumbs.copyImage(item), id)
+    await session.library.evaluate((item) => window.crumbs.moveToBin([item]), id)
   })
 
   await step('a save still running when the app quits is kept', async () => {
@@ -125,7 +125,7 @@ try {
       const canvas = new OffscreenCanvas(3000, 2000)
       canvas.getContext('2d').fillRect(0, 0, 900, 900)
       void canvas.convertToBlob({ type: 'image/webp' }).then(async (blob) => {
-        void window.magpie.save({ kind: 'image', bytes: new Uint8Array(await blob.arrayBuffer()), note: 'last second' })
+        void window.crumbs.save({ kind: 'image', bytes: new Uint8Array(await blob.arrayBuffer()), note: 'last second' })
         window.saveSent = true
       })
     })
@@ -142,11 +142,11 @@ try {
 
   await step('a board keeps its items after a restart', async () => {
     const [item] = (await items()).items
-    await session.library.evaluate((id) => window.magpie.createBoard('Studio', [id]), item.id)
+    await session.library.evaluate((id) => window.crumbs.createBoard('Studio', [id]), item.id)
     await session.library.screenshot({ path: join(shots, 'library.png') })
     await session.app.close()
     session = await launch()
-    const [board] = await session.library.evaluate(() => window.magpie.boards())
+    const [board] = await session.library.evaluate(() => window.crumbs.boards())
     assert.deepEqual([board.name, board.count], ['Studio', 1])
   })
 

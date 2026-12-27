@@ -30,7 +30,7 @@ function BoardCard({ board }: { board: Board }) {
       {!renaming && <span className={styles.name}>{board.name}</span>}
     </button>
     {renaming && <input className={styles.rename} defaultValue={board.name} aria-label="Board name" autoFocus onFocus={event => event.currentTarget.select()}
-      onBlur={event => { const name = event.currentTarget.value.trim(); setRenaming(false); if (name && name !== board.name) void window.magpie.renameBoard(board.id, name) }}
+      onBlur={event => { const name = event.currentTarget.value.trim(); setRenaming(false); if (name && name !== board.name) void window.crumbs.renameBoard(board.id, name) }}
       onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = board.name; event.currentTarget.blur() } }} />}
     <button type="button" className={styles.more} aria-label={`More for ${board.name}`} onClick={event => menu(event.currentTarget)}><Icon icon={MoreHorizontalIcon} /></button>
   </div>

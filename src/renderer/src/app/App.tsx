@@ -42,7 +42,7 @@ function Shell() {
       if (event.key === ',') { event.preventDefault(); navigate({ settings: true }) }
     }
     window.addEventListener('keydown', onKey)
-    const stop = window.magpie.onNavigateRequest(to => {
+    const stop = window.crumbs.onNavigateRequest(to => {
       if (to.view === 'search') focusSearch()
       else if (to.view === 'settings') navigate({ settings: true })
       else if (to.view === 'item') navigate({ ...LIBRARY_HOME, item: to.id, settings: false })

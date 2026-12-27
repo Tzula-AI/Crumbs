@@ -45,17 +45,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const load = () => {
-      void window.magpie.boards().then(setBoards)
-      void window.magpie.mostUsedTags(14).then(found => setTags(found.map(entry => entry.tag)))
-      void window.magpie.query({ limit: 300 }).then(result => setPalette(libraryPalette(result.items)))
+      void window.crumbs.boards().then(setBoards)
+      void window.crumbs.mostUsedTags(14).then(found => setTags(found.map(entry => entry.tag)))
+      void window.crumbs.query({ limit: 300 }).then(result => setPalette(libraryPalette(result.items)))
     }
     load()
-    void window.magpie.settings().then(setSettings)
-    return window.magpie.onLibraryChange(load)
+    void window.crumbs.settings().then(setSettings)
+    return window.crumbs.onLibraryChange(load)
   }, [])
 
   const saveSettings = useCallback(async (patch: SettingsPatch) => {
-    const next = await window.magpie.updateSettings(patch)
+    const next = await window.crumbs.updateSettings(patch)
     setSettings(next)
     return next
   }, [])
@@ -100,7 +100,7 @@ export function useItems(query: Query | null): ItemsResult {
   const load = useCallback((limit: number) => {
     if (!key) return
     const ticket = ++latest.current
-    void window.magpie.query({ ...(JSON.parse(key) as Query), limit, offset: 0 }).then(result => {
+    void window.crumbs.query({ ...(JSON.parse(key) as Query), limit, offset: 0 }).then(result => {
       if (ticket !== latest.current) return
       setState(previous => ({ key, items: keepIdentity(previous.items, result.items), total: result.total, ready: true }))
     })
@@ -109,7 +109,7 @@ export function useItems(query: Query | null): ItemsResult {
   useEffect(() => {
     wanted.current = PAGE
     load(PAGE)
-    return window.magpie.onLibraryChange(() => load(wanted.current))
+    return window.crumbs.onLibraryChange(() => load(wanted.current))
   }, [load])
 
   const loadMore = useCallback(() => {

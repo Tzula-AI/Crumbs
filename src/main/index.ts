@@ -18,7 +18,7 @@ import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
 const QUIT_DEADLINE_MS = 8000
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 
-if (process.env['MAGPIE_USER_DATA']) app.setPath('userData', process.env['MAGPIE_USER_DATA'])
+if (process.env['CRUMBS_USER_DATA']) app.setPath('userData', process.env['CRUMBS_USER_DATA'])
 protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 
 let engine: Engine
@@ -131,16 +131,16 @@ function buildMenus(settings: Settings): void {
     ...captureItems(settings),
     { type: 'separator' },
     { label: 'Search', accelerator: settings.shortcutSearch, registerAccelerator: false, click: () => navigate({ view: 'search' }) },
-    { label: 'Open Magpie', click: () => void showLibrary() },
+    { label: 'Open Crumbs', click: () => void showLibrary() },
     { type: 'separator' },
     toggleButton,
     { ...openSettings, registerAccelerator: false },
-    { label: 'Quit Magpie', click: () => app.quit() }
+    { label: 'Quit Crumbs', click: () => app.quit() }
   ])
   tray?.setContextMenu(trayMenu)
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin'
-      ? [{ label: 'Magpie', submenu: [{ role: 'about' }, { type: 'separator' }, openSettings, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] } as Electron.MenuItemConstructorOptions]
+      ? [{ label: 'Crumbs', submenu: [{ role: 'about' }, { type: 'separator' }, openSettings, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] } as Electron.MenuItemConstructorOptions]
       : []),
     { label: 'File', submenu: [...captureItems(settings), { type: 'separator' }, { role: 'close' }] },
     { role: 'editMenu' },
@@ -154,7 +154,7 @@ function buildTray(): void {
   icon.addRepresentation({ scaleFactor: 2, buffer: readFileSync(join(import.meta.dirname, '../../resources/trayTemplate@2x.png')) })
   icon.setTemplateImage(true)
   tray = new Tray(icon)
-  tray.setToolTip('Magpie')
+  tray.setToolTip('Crumbs')
 }
 
 function serveMedia(): void {
@@ -287,7 +287,7 @@ else {
     void discardAreaShots()
   })
   app.whenReady().then(start).catch((error) => {
-    dialog.showErrorBox('Magpie could not start', plainMessage(error))
+    dialog.showErrorBox('Crumbs could not start', plainMessage(error))
     app.exit(1)
   })
 }

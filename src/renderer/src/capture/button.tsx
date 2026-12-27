@@ -2,11 +2,11 @@ import { useRef, useState, type DragEvent, type PointerEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertCircle, Check } from 'lucide-react'
 import { readDropped } from './dropped'
-import { MagpieMark } from './mark'
+import { CrumbsMark } from './mark'
 
 const DRAG_THRESHOLD = 4
 const RESULT_MS = 1100
-const { capture } = window.magpie
+const { capture } = window.crumbs
 
 type Face = 'mark' | 'saved' | 'failed'
 
@@ -82,7 +82,7 @@ export function CaptureButton() {
           exit={{ scale: 0.4, opacity: 0 }}
           transition={{ type: 'spring', stiffness: 600, damping: 30 }}
         >
-          {face === 'mark' ? <MagpieMark size={24} /> : face === 'saved' ? <Check size={20} strokeWidth={2.25} /> : <AlertCircle size={20} strokeWidth={2} />}
+          {face === 'mark' ? <CrumbsMark size={24} /> : face === 'saved' ? <Check size={20} strokeWidth={2.25} /> : <AlertCircle size={20} strokeWidth={2} />}
         </motion.span>
       </AnimatePresence>
     </motion.button>

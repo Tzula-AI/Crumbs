@@ -18,7 +18,7 @@ const THEMES = [{ value: 'system', label: 'Match system' }, { value: 'light', la
 const SHORTCUTS = [
   { key: 'shortcutCapture', label: 'Capture the screen', fallback: 'Alt+Shift+S' },
   { key: 'shortcutArea', label: 'Capture an area', fallback: 'Alt+Shift+A' },
-  { key: 'shortcutSearch', label: 'Search Magpie', fallback: 'Alt+Shift+F' }
+  { key: 'shortcutSearch', label: 'Search Crumbs', fallback: 'Alt+Shift+F' }
 ] as const
 
 function serverName(address: string) {
@@ -38,20 +38,20 @@ function SettingsBody({ settings }: { settings: Settings }) {
   const [permission, openPermission] = useScreenPermission()
   const [key, setKey] = useState('')
   const [problem, setProblem] = useState('')
-  const platform = window.magpie.platform
+  const platform = window.crumbs.platform
   const arcPlatform = platform === 'darwin' ? 'mac' : 'other'
   const save = (patch: Parameters<typeof saveSettings>[0]) => void saveSettings(patch).then(() => setProblem(''), error => setProblem(problemText(error)))
 
   async function check() {
     setProblem('')
     if (key.trim()) { await saveSettings({ aiKey: key.trim() }); setKey('') }
-    const result = await window.magpie.checkAiConnection()
+    const result = await window.crumbs.checkAiConnection()
     if (!result.ok) throw new Error(result.error || 'The AI server did not answer. Check the key and the server address.')
   }
 
   return <div className={styles.body}>
     {permission === 'denied' && <div className={styles.problem} role="alert">
-      <p>Magpie is not allowed to record the screen, so captures will be empty. Turn it on in System Settings.</p>
+      <p>Crumbs is not allowed to record the screen, so captures will be empty. Turn it on in System Settings.</p>
       <Button variant="secondary" size="sm" onClick={openPermission}>Open System Settings</Button>
     </div>}
 
@@ -60,7 +60,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
         <SegmentedControl label="Theme" options={THEMES} value={settings.theme} onValueChange={theme => save({ theme: theme as Settings['theme'] })} />
       </div>
       <Switch label="Show the floating button" checked={settings.showButton} onCheckedChange={showButton => save({ showButton })} />
-      <Switch label="Open Magpie at login" checked={settings.openAtLogin} onCheckedChange={openAtLogin => save({ openAtLogin })} />
+      <Switch label="Open Crumbs at login" checked={settings.openAtLogin} onCheckedChange={openAtLogin => save({ openAtLogin })} />
     </section>
 
     <section className={styles.group}>

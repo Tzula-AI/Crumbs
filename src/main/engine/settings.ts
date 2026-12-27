@@ -45,7 +45,7 @@ export class SettingsStore {
   }
 
   key(): Key {
-    const fromEnvironment = process.env.MAGPIE_AI_KEY?.trim()
+    const fromEnvironment = process.env.CRUMBS_AI_KEY?.trim()
     if (fromEnvironment) return { value: fromEnvironment, error: '' }
     this.openedKey ??= this.openStoredKey()
     return this.openedKey

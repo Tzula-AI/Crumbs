@@ -7,14 +7,14 @@ export function useDeleteBoard() {
   const { toast } = useToastStack()
   return useCallback(async (boardId: string, leaveView: boolean) => {
     try {
-      const detail = await window.magpie.board(boardId)
-      await window.magpie.deleteBoardKeepingItems(boardId)
+      const detail = await window.crumbs.board(boardId)
+      await window.crumbs.deleteBoardKeepingItems(boardId)
       if (leaveView) navigate({ view: 'boards', boardId: '', item: '' })
       toast({
         title: 'Board deleted', description: 'Its items are still in your library.',
         action: detail ? {
           label: 'Undo',
-          onClick: () => void window.magpie.createBoard(detail.name, detail.items.map(item => item.id)).then(board => window.magpie.setPlacements(board.id, detail.placements))
+          onClick: () => void window.crumbs.createBoard(detail.name, detail.items.map(item => item.id)).then(board => window.crumbs.setPlacements(board.id, detail.placements))
         } : undefined
       })
     } catch (error) {

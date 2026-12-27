@@ -30,7 +30,7 @@ export async function shootScreenUnderPointer(): Promise<NativeImage> {
   return source.thumbnail
 }
 
-const AREA_FILE = /^magpie-area-[\w-]+\.png$/
+const AREA_FILE = /^crumbs-area-[\w-]+\.png$/
 let choosing: ChildProcess | null = null
 
 export async function discardAreaShots(): Promise<void> {
@@ -44,7 +44,7 @@ export async function shootChosenArea(): Promise<NativeImage | 'cancelled'> {
     await askForPermission()
     throw new Error('No permission')
   }
-  const file = join(tmpdir(), `magpie-area-${randomUUID()}.png`)
+  const file = join(tmpdir(), `crumbs-area-${randomUUID()}.png`)
   const [tool, args] = process.platform === 'darwin'
     ? ['/usr/sbin/screencapture', ['-i', '-x', '-o', file]] as const
     : ['spectacle', ['-r', '-b', '-n', '-o', file]] as const

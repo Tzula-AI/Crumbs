@@ -1,4 +1,4 @@
-# Magpie
+# Crumbs
 
 Save what you see on your Mac and find it again.
 
@@ -8,7 +8,7 @@ Save what you see on your Mac and find it again.
 - Search by words, meaning, type or colour. Press Return to ask a question.
 - Arrange anything on a board and export it as a picture.
 
-Everything is stored in `~/Library/Application Support/Magpie/library`. When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries.
+Everything is stored in `~/Library/Application Support/Crumbs/library`. When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries.
 
 ## Develop
 

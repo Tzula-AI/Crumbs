@@ -31,7 +31,7 @@ export interface TestSpace {
 }
 
 export function testSpace(): TestSpace {
-  const dir = mkdtempSync(join(tmpdir(), 'magpie-engine-'))
+  const dir = mkdtempSync(join(tmpdir(), 'crumbs-engine-'))
   const opened: Engine[] = []
   return {
     dir,

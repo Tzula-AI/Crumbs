@@ -25,7 +25,7 @@ export function useAnswer(question: string, asking: boolean): { state: AnswerSta
     if (!aiReady) return setState({ status: 'off' })
     let current = true
     setState({ status: 'loading' })
-    window.magpie.ask(question).then(
+    window.crumbs.ask(question).then(
       answer => { if (current) setState({ status: 'done', answer }) },
       error => { if (current) setState({ status: 'error', message: problemText(error) }) }
     )

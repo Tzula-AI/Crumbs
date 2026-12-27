@@ -29,7 +29,7 @@ export function loadPage(window: BrowserWindow, page: 'library' | 'capture', has
 export function createLibraryWindow(): BrowserWindow {
   const mac = process.platform === 'darwin'
   const window = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 760, minHeight: 520, show: false, title: 'Magpie',
+    width: 1280, height: 820, minWidth: 760, minHeight: 520, show: false, title: 'Crumbs',
     ...(mac
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 }, vibrancy: 'sidebar', visualEffectState: 'followWindow', backgroundColor: '#00000000' }
       : { backgroundColor: nativeTheme.shouldUseDarkColors ? '#171718' : '#fdfdfd', autoHideMenuBar: true }),

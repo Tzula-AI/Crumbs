@@ -107,7 +107,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     },
 
     save(input) {
-      const saving = closed ? Promise.reject(new Error('Magpie is closing.')) : save(input)
+      const saving = closed ? Promise.reject(new Error('Crumbs is closing.')) : save(input)
       savesInProgress.add(saving)
       void saving.catch(() => undefined).finally(() => savesInProgress.delete(saving))
       return saving

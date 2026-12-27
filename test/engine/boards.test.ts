@@ -4,7 +4,7 @@ import { fakePng, testSpace, type TestSpace } from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
-  vi.stubEnv('MAGPIE_AI_KEY', '')
+  vi.stubEnv('CRUMBS_AI_KEY', '')
   space = testSpace()
 })
 afterEach(async () => {

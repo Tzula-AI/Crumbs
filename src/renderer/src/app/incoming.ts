@@ -10,7 +10,7 @@ let draggingOwnPicture = false
 export function dragPictureOut(id: string) {
   draggingOwnPicture = true
   window.addEventListener('pointermove', () => { draggingOwnPicture = false }, { once: true })
-  window.magpie.startDrag(id)
+  window.crumbs.startDrag(id)
 }
 
 function asUrl(text: string): string | null {
@@ -29,11 +29,11 @@ export function useIncoming(boardId: string) {
 
     function take(data: DataTransfer) {
       const files = [...data.files]
-      if (files.length) return void window.magpie.saveFiles(files, { boardId: board }).catch(failed)
+      if (files.length) return void window.crumbs.saveFiles(files, { boardId: board }).catch(failed)
       const text = data.getData('text/plain').trim()
       const url = asUrl(data.getData('text/uri-list')) ?? asUrl(text)
-      if (url) return void window.magpie.save({ kind: 'url', url, boardId: board }).catch(failed)
-      if (text) void window.magpie.save({ kind: 'text', text, boardId: board }).catch(failed)
+      if (url) return void window.crumbs.save({ kind: 'url', url, boardId: board }).catch(failed)
+      if (text) void window.crumbs.save({ kind: 'text', text, boardId: board }).catch(failed)
     }
 
     const fromOutside = (event: DragEvent) => !draggingOwnPicture && !!event.dataTransfer && !event.dataTransfer.types.includes(ITEM_DRAG_TYPE)

@@ -27,9 +27,9 @@ function useItem(id: string) {
   const [state, setState] = useState<{ id: string; item: Item | null; missing: boolean }>({ id, item: null, missing: false })
   useEffect(() => {
     let current = true
-    const load = () => void window.magpie.get(id).then(item => { if (current) setState({ id, item, missing: !item }) })
+    const load = () => void window.crumbs.get(id).then(item => { if (current) setState({ id, item, missing: !item }) })
     load()
-    const stop = window.magpie.onLibraryChange(load)
+    const stop = window.crumbs.onLibraryChange(load)
     return () => { current = false; stop() }
   }, [id])
   return state
@@ -59,7 +59,7 @@ export function ItemView({ id }: { id: string }) {
   useEffect(() => {
     let current = true
     setSimilar([])
-    void window.magpie.similar(id, 6).then(found => { if (current) setSimilar(found) })
+    void window.crumbs.similar(id, 6).then(found => { if (current) setSimilar(found) })
     return () => { current = false }
   }, [id])
 
@@ -69,7 +69,7 @@ export function ItemView({ id }: { id: string }) {
 
   useEffect(() => {
     if (!note || !item || note.id !== item.id || note.text === item.note) return
-    const timer = setTimeout(() => void window.magpie.update(note.id, { note: note.text }).catch(failed), 500)
+    const timer = setTimeout(() => void window.crumbs.update(note.id, { note: note.text }).catch(failed), 500)
     return () => clearTimeout(timer)
   }, [note, item, failed])
 
@@ -126,7 +126,7 @@ export function ItemView({ id }: { id: string }) {
       else if (event.key === 'ArrowLeft') go(previous)
       else if (event.key === 'ArrowRight') go(next)
       else if (event.key === 'Backspace' || event.key === 'Delete') moveToBin()
-      else if (event.key === 'c' && (event.metaKey || event.ctrlKey) && item?.image && !String(getSelection())) void window.magpie.copyImage(id)
+      else if (event.key === 'c' && (event.metaKey || event.ctrlKey) && item?.image && !String(getSelection())) void window.crumbs.copyImage(id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -153,7 +153,7 @@ export function ItemView({ id }: { id: string }) {
         {item && (item.image
           ? <img ref={picture as React.RefObject<HTMLImageElement>} key={item.id} className={styles.picture} src={item.image} alt={item.title} style={{ '--ratio': ratio, backgroundColor: item.colorsByDominance[0] } as CSSProperties}
             draggable onDragStart={event => { event.preventDefault(); dragPictureOut(item.id) }}
-            onContextMenu={event => { event.preventDefault(); showMenu({ x: event.clientX, y: event.clientY }, [{ label: 'Copy picture', onSelect: () => void window.magpie.copyImage(item.id) }]) }} />
+            onContextMenu={event => { event.preventDefault(); showMenu({ x: event.clientX, y: event.clientY }, [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }]) }} />
           : kind === 'note'
             ? <textarea ref={picture as React.RefObject<HTMLTextAreaElement>} key={item.id} className={styles.words} aria-label="Note" value={note?.id === item.id ? note.text : item.note}
               onChange={event => setNote({ id: item.id, text: event.target.value })} />
@@ -163,11 +163,11 @@ export function ItemView({ id }: { id: string }) {
     <ScrollArea className={styles.panel} viewportClassName={styles.details} fade={24}>
       {item && <>
         <InlineEdit key={item.id} as="h1" variant="title" multiline label="Title" value={item.title} placeholder="Add a title" className={styles.title}
-          onSave={title => window.magpie.update(item.id, { title }).catch(error => { failed(error); throw error })} />
+          onSave={title => window.crumbs.update(item.id, { title }).catch(error => { failed(error); throw error })} />
         {item.artist && <p className={styles.source}>{item.artist}</p>}
 
         <div className={styles.actions}>
-          {item.url && <Button variant="secondary" size="sm" onClick={() => void window.magpie.openUrl(item.url)}>
+          {item.url && <Button variant="secondary" size="sm" onClick={() => void window.crumbs.openUrl(item.url)}>
             {service ? <ServiceLogo service={service} /> : <Icon icon={LinkSquare02Icon} />}{item.source ? `Open ${service ? 'in' : 'on'} ${item.source}` : 'Open original page'}
           </Button>}
           <Button variant="secondary" size="sm" onClick={event => pickBoard([item], event.currentTarget)}><Icon icon={FolderAddIcon} />Add to board</Button>
@@ -175,8 +175,8 @@ export function ItemView({ id }: { id: string }) {
 
         {item.ai === 'failed' && <div className={styles.problem} role="alert">
           <Icon icon={Alert02Icon} />
-          <p>{item.aiError || 'Magpie could not read this.'}</p>
-          <Button variant="secondary" size="sm" onClick={() => void window.magpie.retryAi(item.id)}>Try again</Button>
+          <p>{item.aiError || 'Crumbs could not read this.'}</p>
+          <Button variant="secondary" size="sm" onClick={() => void window.crumbs.retryAi(item.id)}>Try again</Button>
         </div>}
         {item.ai === 'pending' && <p className={styles.reading}>Reading this now. The title, tags and summary appear here when it is done.</p>}
         {item.aiSummary && <p className={styles.summary}>{item.aiSummary}</p>}
@@ -184,7 +184,7 @@ export function ItemView({ id }: { id: string }) {
         {kind !== 'note' && <Textarea label="Note" rows={3} className={styles.note} value={note?.id === item.id ? note.text : item.note} placeholder="Why did you save this?"
           onChange={event => setNote({ id: item.id, text: event.target.value })} />}
 
-        <Tags tags={item.tags} onChange={tags => void window.magpie.update(item.id, { tags }).catch(failed)} />
+        <Tags tags={item.tags} onChange={tags => void window.crumbs.update(item.id, { tags }).catch(failed)} />
 
         {item.colorsByDominance.length > 0 && <Palette colors={item.colorsByDominance} />}
 

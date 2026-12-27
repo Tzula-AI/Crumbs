@@ -17,8 +17,8 @@ export function useBin() {
   return useCallback((ids: string[]) => {
     if (!ids.length) return
     selection.clear()
-    void window.magpie.moveToBin(ids).then(
-      () => toast({ title: ids.length === 1 ? 'Moved to bin' : `Moved ${ids.length} to bin`, action: { label: 'Undo', onClick: () => { void window.magpie.restoreFromBin(ids) } } }),
+    void window.crumbs.moveToBin(ids).then(
+      () => toast({ title: ids.length === 1 ? 'Moved to bin' : `Moved ${ids.length} to bin`, action: { label: 'Undo', onClick: () => { void window.crumbs.restoreFromBin(ids) } } }),
       error => toast({ type: 'error', title: 'Could not move that to the bin', description: problemText(error) })
     )
   }, [toast])
@@ -40,15 +40,15 @@ export function useBoardPicker() {
           label: board.name,
           checked: inBoard,
           onSelect: () => {
-            if (inBoard) void window.magpie.removeFromBoard(board.id, ids).catch(failed)
-            else void window.magpie.addToBoard(board.id, ids).then(() => added(board), failed)
+            if (inBoard) void window.crumbs.removeFromBoard(board.id, ids).catch(failed)
+            else void window.crumbs.addToBoard(board.id, ids).then(() => added(board), failed)
             selection.clear()
           }
         }
       }),
       {
         label: 'New board', icon: Add01Icon, separatorBefore: boards.length > 0,
-        onSelect: () => { void window.magpie.createBoard('New board', ids).then(added, failed); selection.clear() }
+        onSelect: () => { void window.crumbs.createBoard('New board', ids).then(added, failed); selection.clear() }
       }
     ])
   }, [boards, showMenu, toast])

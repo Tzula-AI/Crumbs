@@ -44,15 +44,15 @@ export function useTileActions(extra?: (item: Item) => { label: string; onSelect
       latest.current.showMenu(at, [
         { label: 'Open', onSelect: () => navigate({ item: item.id }) },
         { label: 'Add to board', onSelect: () => latest.current.pickBoard([item], at) },
-        ...(item.image ? [{ label: 'Copy picture', onSelect: () => void window.magpie.copyImage(item.id) }] : []),
-        ...(item.url ? [{ label: 'Open original page', onSelect: () => void window.magpie.openUrl(item.url) }] : []),
+        ...(item.image ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : []),
+        ...(item.url ? [{ label: 'Open original page', onSelect: () => void window.crumbs.openUrl(item.url) }] : []),
         { label: selection.has(item.id) ? 'Deselect' : 'Select', onSelect: () => selection.toggle(item.id) },
         ...(latest.current.extra?.(item) ?? []),
         { label: targets.length > 1 ? `Move ${targets.length} to bin` : 'Move to bin', destructive: true, separatorBefore: true, onSelect: () => latest.current.bin(targets) }
       ])
     },
     addToBoard(items, anchor) { latest.current.pickBoard(items, anchor) },
-    retry(item) { void window.magpie.retryAi(item.id) }
+    retry(item) { void window.crumbs.retryAi(item.id) }
   }), [])
 }
 
@@ -98,7 +98,7 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
   }
 
   const firstRun = !route.ask && !filtered && found.ready && found.total === 0
-  const returnKey = window.magpie.platform === 'darwin' ? 'Return' : 'Enter'
+  const returnKey = window.crumbs.platform === 'darwin' ? 'Return' : 'Enter'
 
   return <TileActionsContext.Provider value={actions}>
     {firstRun ? <div className={styles.blankBar} data-drag /> : <header className={styles.bar} data-drag>

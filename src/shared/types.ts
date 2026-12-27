@@ -101,7 +101,7 @@ export type SettingsPatch = Partial<Omit<Settings, 'hasKey'>> & { aiKey?: string
 
 export type PermissionState = 'granted' | 'denied' | 'unknown' | 'not-needed'
 
-export interface MagpieApi {
+export interface CrumbsApi {
   platform: 'darwin' | 'linux' | 'win32'
 
   query(q: Query): Promise<QueryResult>
@@ -178,6 +178,6 @@ export interface CaptureApi {
 
 declare global {
   interface Window {
-    magpie: MagpieApi
+    crumbs: CrumbsApi
   }
 }

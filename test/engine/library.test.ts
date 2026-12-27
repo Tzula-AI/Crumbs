@@ -7,7 +7,7 @@ import { decodeFakePng, fakePng, testSpace, titles, type TestSpace } from './hel
 
 let space: TestSpace
 beforeEach(() => {
-  vi.stubEnv('MAGPIE_AI_KEY', '')
+  vi.stubEnv('CRUMBS_AI_KEY', '')
   space = testSpace()
 })
 afterEach(async () => {
@@ -38,7 +38,7 @@ test('a file that is not a supported picture is refused and leaves nothing behin
 
 test('picture files are removed when the library can not store the item', async () => {
   const engine = await space.open()
-  const outside = new DatabaseSync(join(space.dir, 'magpie.db'))
+  const outside = new DatabaseSync(join(space.dir, 'crumbs.db'))
   outside.exec(`CREATE TRIGGER refuse BEFORE INSERT ON items BEGIN SELECT RAISE(ABORT, 'full'); END`)
   outside.close()
   await expect(engine.save({ kind: 'image', bytes: fakePng(10, 10) })).rejects.toThrow()
@@ -46,7 +46,7 @@ test('picture files are removed when the library can not store the item', async 
   expect(readdirSync(join(space.dir, 'thumbs'))).toEqual([])
 })
 
-test.each(['../../magpie', '..%2fmagpie.db', '', 'x', '00000000-0000-0000-0000-000000000000/../../magpie.db'])(
+test.each(['../../crumbs', '..%2fcrumbs.db', '', 'x', '00000000-0000-0000-0000-000000000000/../../crumbs.db'])(
   'media lookup refuses the id %j',
   async (id) => {
     const engine = await space.open()
@@ -83,7 +83,7 @@ test('items are purged with their files only after 30 days in the bin', async ()
   await engine.moveToBin([old.id, recent.id])
   await engine.close()
 
-  const db = new DatabaseSync(join(space.dir, 'magpie.db'))
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
   const daysAgo = (days: number) => Date.now() - days * 86_400_000
   db.prepare('UPDATE items SET binned_at = ? WHERE id = ?').run(daysAgo(31), old.id)
   db.prepare('UPDATE items SET binned_at = ? WHERE id = ?').run(daysAgo(29), recent.id)
@@ -120,7 +120,7 @@ test('pictures from before the database was lost are not swept away', async () =
   const file = join(space.dir, 'media', `${id}.png`)
   const anHourAgo = Date.now() / 1000 - 3600
   utimesSync(file, anHourAgo, anHourAgo)
-  for (const suffix of ['', '-wal', '-shm']) rmSync(join(space.dir, `magpie.db${suffix}`), { force: true })
+  for (const suffix of ['', '-wal', '-shm']) rmSync(join(space.dir, `crumbs.db${suffix}`), { force: true })
 
   await space.open()
   expect(existsSync(file)).toBe(true)

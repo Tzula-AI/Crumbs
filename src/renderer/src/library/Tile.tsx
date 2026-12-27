@@ -9,7 +9,7 @@ import { textLines, tileKind } from './layout'
 import type { Box } from './layout'
 import styles from './Tile.module.css'
 
-export const ITEM_DRAG_TYPE = 'application/x-magpie-items'
+export const ITEM_DRAG_TYPE = 'application/x-crumbs-items'
 
 export interface TileActions {
   open(item: Item, picture: Element | null): void

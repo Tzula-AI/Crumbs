@@ -5,10 +5,10 @@ import '@/components/arc/foundation.css'
 import './app/global.css'
 import { App } from './app/App'
 
-if (import.meta.env.DEV && !window.magpie) await import('./dev/fake')
+if (import.meta.env.DEV && !window.crumbs) await import('./dev/fake')
 
 const root = document.documentElement
-root.dataset.platform = window.magpie.platform
+root.dataset.platform = window.crumbs.platform
 root.dataset.accent = 'neutral'
 
 createRoot(document.getElementById('root')!).render(<App />)

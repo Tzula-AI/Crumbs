@@ -69,7 +69,7 @@ export class AiClient {
         headers: {
           authorization: `Bearer ${this.settings.key}`,
           'content-type': 'application/json',
-          'user-agent': 'magpie/0.1'
+          'user-agent': 'crumbs/0.1'
         },
         body: JSON.stringify(body),
         signal: AbortSignal.any([this.lifetime, AbortSignal.timeout(timeoutMs)])

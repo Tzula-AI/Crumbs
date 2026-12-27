@@ -14,7 +14,7 @@ import {
 
 let space: TestSpace
 beforeEach(() => {
-  vi.stubEnv('MAGPIE_AI_KEY', 'test-key')
+  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
   space = testSpace()
 })
 afterEach(async () => {
@@ -150,7 +150,7 @@ test('an item stays described when only the embedding fails, and is embedded aft
 })
 
 test('everything but AI works without a key, and older items are read once a key is added', async () => {
-  vi.stubEnv('MAGPIE_AI_KEY', '')
+  vi.stubEnv('CRUMBS_AI_KEY', '')
   const ai = fakeAi()
   const engine = await space.open({ fetch: ai.fetch })
   await expect(engine.ask('What did I save?')).rejects.toThrow('Add a key')
@@ -173,7 +173,7 @@ test('everything but AI works without a key, and older items are read once a key
 })
 
 test('failed items are tried again when the key changes', async () => {
-  vi.stubEnv('MAGPIE_AI_KEY', '')
+  vi.stubEnv('CRUMBS_AI_KEY', '')
   const inner = fakeAi()
   const engine = await space.open({
     async fetch(url, init) {
@@ -264,7 +264,7 @@ test('changing the server embeds items again without describing them again', asy
 })
 
 test('a saved key that can not be opened is named as the problem and recovers when pasted again', async () => {
-  vi.stubEnv('MAGPIE_AI_KEY', '')
+  vi.stubEnv('CRUMBS_AI_KEY', '')
   const problem = 'The saved key could not be opened. Paste it again in Settings.'
   const { fetch } = fakeAi()
   const first = await space.open({ fetch })
@@ -296,7 +296,7 @@ test('a saved key that can not be opened is named as the problem and recovers wh
 })
 
 test('items recover by themselves when the saved key opens at the next start', async () => {
-  vi.stubEnv('MAGPIE_AI_KEY', '')
+  vi.stubEnv('CRUMBS_AI_KEY', '')
   const secrets = (decrypt: () => string) => ({ encrypt: () => new Uint8Array([1]), decrypt })
   const refuse = () => {
     throw new Error('Keychain refused')

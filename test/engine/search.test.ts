@@ -8,7 +8,7 @@ import { fakeAi, fakePng, settled, testSpace, titles, type Rgb, type TestSpace }
 
 let space: TestSpace
 beforeEach(() => {
-  vi.stubEnv('MAGPIE_AI_KEY', '')
+  vi.stubEnv('CRUMBS_AI_KEY', '')
   space = testSpace()
 })
 afterEach(async () => {
@@ -113,7 +113,7 @@ test.each([0, 400])('%i bytes of fully transparent pixels have no colors', (size
 })
 
 test('word results still come back when the meaning search hangs', async () => {
-  vi.stubEnv('MAGPIE_AI_KEY', 'test-key')
+  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
   let hang = false
   const ai = fakeAi(undefined, () => (hang ? new Promise(() => {}) : [1, 0]))
   const engine = await space.open({ fetch: ai.fetch })
@@ -126,7 +126,7 @@ test('word results still come back when the meaning search hangs', async () => {
 })
 
 test('a library of 5,000 items with vectors answers in under 150 ms', async () => {
-  vi.stubEnv('MAGPIE_AI_KEY', 'test-key')
+  vi.stubEnv('CRUMBS_AI_KEY', 'test-key')
   await (await space.open()).close()
   fillLibrary(5000)
   const wantedItem = 4321
@@ -162,7 +162,7 @@ function randomVector(seed: number): Float32Array {
 function fillLibrary(count: number): void {
   const words = ['oak', 'neon', 'poster', 'serif', 'concrete', 'linen', 'synth', 'garden', 'glass', 'paper', 'mono']
   const word = (index: number) => words[index % words.length]
-  const db = new DatabaseSync(join(space.dir, 'magpie.db'))
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
   const insertItem = db.prepare(
     `INSERT INTO items (id, type, title, note, summary, tags, palette, url, source, artist, artwork_url, created_at, ai, page)
      VALUES (?, 'note', ?, '', ?, ?, ?, '', '', '', '', ?, 'ready', 'none')`

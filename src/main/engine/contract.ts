@@ -1,4 +1,4 @@
-import type { MagpieApi } from '@shared/types'
+import type { CrumbsApi } from '@shared/types'
 
 type DataMethods =
   | 'query' | 'get' | 'similar' | 'ask' | 'mostUsedTags'
@@ -7,7 +7,7 @@ type DataMethods =
   | 'addToBoard' | 'removeFromBoard' | 'setPlacements'
   | 'settings' | 'updateSettings' | 'checkAiConnection'
 
-export interface Engine extends Pick<MagpieApi, DataMethods> {
+export interface Engine extends Pick<CrumbsApi, DataMethods> {
   mediaFile(kind: 'item' | 'thumb', id: string): { path: string; mime: string } | null
   close(): Promise<void>
 }
