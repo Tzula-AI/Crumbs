@@ -10,3 +10,8 @@
 .advanced > div { margin-top: var(--space-3); }
 .field { width: 100%; box-sizing: border-box; }
 .actions { display: flex; align-items: center; gap: var(--space-2); }
+.quiet { display: flex; gap: var(--space-2); margin-left: calc(var(--space-3) * -1); }
+.account { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.account > span { display: grid; min-width: 0; }
+.strong { display: flex; align-items: center; gap: var(--space-2); font-weight: 500; }
+.note { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3); border-radius: var(--radius-control); background: var(--surface-muted); }

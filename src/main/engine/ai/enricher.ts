@@ -2,11 +2,14 @@ import { readFile, stat } from 'node:fs/promises'
 import type { ItemRow, Library } from '../library'
 import { mimeByExt, type MediaStore } from '../media'
 import { siteFromAddress } from '../page/reader'
-import { lockedKeyError, type SettingsStore } from '../settings'
+import { usageLimitError, recoverableErrors, type SettingsStore } from '../settings'
+import type { ChatGptSession } from '../signin/session'
 import type { Vectors } from '../vectors'
 import { Worker } from '../worker'
-import { AiClient, vectorSpace } from './client'
+import { ChatGptClient } from './chatgpt'
+import { KeyClient, vectorSpace, type AiClient, type AiSettings } from './client'
 import { describe, textToEmbed } from './describe'
+import { UsageLimitReached } from './failure'
 import { relatedWords } from './related'
 
 interface EnricherParts {
@@ -15,6 +18,8 @@ interface EnricherParts {
   vectors: Vectors
   settings: SettingsStore
   fetcher: typeof fetch
+  chatGptSession: ChatGptSession
+  limitRetryMs: number
   backoffMs: readonly number[]
   changed(): void
 }
@@ -37,6 +42,7 @@ export class Enricher {
   private readonly relatedWords = new RecentAnswers<string[]>()
   private openClient: AiClient | null = null
   private session = new AbortController()
+  private limitPause: NodeJS.Timeout | null = null
 
   constructor(private readonly parts: EnricherParts) {
     this.worker = new Worker({
@@ -54,11 +60,10 @@ export class Enricher {
   }
 
   clientEvenIfOff(): AiClient | null {
-    const { settings, fetcher } = this.parts
-    const { value: key, error } = settings.key()
+    const { settings } = this.parts
+    const { key, chatGpt, error } = settings.credential()
     if (error || settings.missingForAi()) return null
-    const { aiProvider: provider, aiBaseUrl: baseUrl, aiModel: model, embedModel } = settings.read()
-    this.openClient ??= new AiClient(fetcher, { provider, baseUrl, key, model, embedModel }, this.session.signal)
+    this.openClient ??= this.newClient(key, chatGpt)
     return this.openClient
   }
 
@@ -69,17 +74,24 @@ export class Enricher {
 
   startingAiState(): Pick<ItemRow, 'ai' | 'ai_error'> {
     if (!this.parts.settings.read().aiEnabled || this.parts.settings.missingForAi()) return { ai: 'off', ai_error: '' }
-    const { error } = this.parts.settings.key()
+    const error = this.parts.settings.credential().error || (this.limitPause ? usageLimitError : '')
     return { ai: error ? 'failed' : 'pending', ai_error: error }
   }
 
-  openLockedKeyAgain(): void {
+  tryAgain(): void {
     const { settings, changed } = this.parts
-    if (!settings.key().error) return
-    settings.openKeyAgain()
-    if (settings.key().error) return
+    if (!this.limitPause) {
+      if (!settings.credential().error) return
+      settings.openSecretsAgain()
+      if (settings.credential().error) return
+    }
     this.startOver()
     changed()
+  }
+
+  showWhatBlocksAi(): void {
+    this.parts.library.setUnreadAi(this.startingAiState(), recoverableErrors)
+    this.parts.changed()
   }
 
   wake(): void {
@@ -90,14 +102,17 @@ export class Enricher {
     this.session.abort()
     this.session = new AbortController()
     this.openClient = null
+    clearTimeout(this.limitPause ?? undefined)
+    this.limitPause = null
     this.worker.interrupt()
     this.notEmbeddable.clear()
-    this.parts.library.setUnreadAi(this.startingAiState(), lockedKeyError)
+    this.parts.library.setUnreadAi(this.startingAiState(), recoverableErrors)
     this.worker.wake()
   }
 
   async stop(): Promise<void> {
     this.session.abort()
+    clearTimeout(this.limitPause ?? undefined)
     await this.worker.stop()
   }
 
@@ -111,10 +126,20 @@ export class Enricher {
 
   async wordsRelatedTo(text: string, waitMs: number): Promise<string[] | null> {
     const client = this.client()
-    if (!client || client.settings.embedModel || text.length < 3) return null
+    if (!client || client.settings.embedModel || this.limitPause || text.length < 3) return null
     const { baseUrl, model } = client.settings
     const question = JSON.stringify([baseUrl, model, text.toLowerCase()])
     return this.relatedWords.get(question, waitMs, () => relatedWords(client, text))
+  }
+
+  private newClient(key: string, chatGpt: boolean): AiClient {
+    const { settings, fetcher, chatGptSession } = this.parts
+    const { aiProvider: provider, aiAccess: access, aiBaseUrl: baseUrl, aiModel: model, embedModel } = settings.read()
+    const chosen: AiSettings = { provider, access, baseUrl, model, embedModel }
+    const { signal } = this.session
+    if (!chatGpt) return new KeyClient(fetcher, chosen, key, signal)
+    const mayChangeModel = model === settings.chatGptAccount()?.model
+    return new ChatGptClient(fetcher, chosen, chatGptSession, mayChangeModel, signal)
   }
 
   private async enrich(seq: number): Promise<void> {
@@ -175,7 +200,21 @@ export class Enricher {
     }
   }
 
+  private pauseUntilLimitResets(): void {
+    clearTimeout(this.limitPause ?? undefined)
+    this.limitPause = setTimeout(() => {
+      this.startOver()
+      this.parts.changed()
+    }, this.parts.limitRetryMs)
+    this.limitPause.unref()
+    this.showWhatBlocksAi()
+  }
+
   private giveUp(seq: number, error: unknown): void {
+    if (error instanceof UsageLimitReached) {
+      this.pauseUntilLimitResets()
+      return
+    }
     if (this.parts.library.rowBySeq(seq)?.ai !== 'pending') {
       this.notEmbeddable.add(seq)
       return

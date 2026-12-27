@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Settings } from '@shared/types'
-import { providerPresets, type AiProvider } from '@shared/providers'
+import { providerPresets, type AccountAccess, type AiProvider, type SignInProvider } from '@shared/providers'
 import { ActionButton } from '@/components/arc/action-button/action-button'
 import { Button } from '@/components/arc/button/button'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
@@ -14,6 +14,7 @@ import { useAppData } from '@/app/data'
 import { navigate } from '@/app/route'
 import { acceleratorToShortcut, shortcutToAccelerator } from '@/app/shortcuts'
 import { useScreenPermission } from '@/library/FirstRun'
+import { ProviderLogo, type ProviderMark } from '@/ui/brand'
 import styles from './SettingsDialog.module.css'
 
 const THEMES = [{ value: 'system', label: 'Match system' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]
@@ -40,6 +41,100 @@ function OtherService({ onSave }: { onSave(patch: { aiProvider: 'other'; aiBaseU
     <Input label="Model" value={model} spellCheck={false} autoComplete="off" className={styles.field} onChange={event => setModel(event.target.value)} error={problem || undefined} />
     <div><Button type="submit" disabled={!address.trim() || !model.trim()}>Use this service</Button></div>
   </form>
+}
+
+const PLAN_SEEN = 'crumbs.chatgptPlanSeen'
+const SERVICE_ORDER: ProviderMark[] = ['openai', 'openrouter', 'anthropic']
+
+interface AccountProps {
+  provider: SignInProvider
+  account: AccountAccess
+  name: string
+  onChanged(): Promise<unknown>
+  onUseKey(): void
+}
+
+function Account({ provider, account, name, onChanged, onUseKey }: AccountProps) {
+  const [waiting, setWaiting] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [limit, setLimit] = useState(false)
+  const [planNote, setPlanNote] = useState(false)
+  const attempt = useRef(0)
+  const chatgpt = provider === 'openai'
+
+  useEffect(() => () => { if (attempt.current) void window.crumbs.cancelAiSignIn() }, [])
+
+  useEffect(() => {
+    if (!name) return setLimit(false)
+    let current = true
+    void window.crumbs.checkAiConnection().then(result => {
+      if (!current) return
+      const reached = !result.ok && /limit/i.test(result.error ?? '')
+      setLimit(reached)
+      setProblem(result.ok || reached ? '' : result.error ?? '')
+    })
+    return () => { current = false }
+  }, [name])
+
+  async function signIn() {
+    const mine = ++attempt.current
+    setWaiting(true)
+    setProblem('')
+    try {
+      await window.crumbs.signInToAi(provider)
+      if (mine !== attempt.current) return
+      await onChanged()
+      if (chatgpt && !localStorage.getItem(PLAN_SEEN)) setPlanNote(true)
+    } catch (error) {
+      if (mine === attempt.current) setProblem(problemText(error))
+    } finally {
+      if (mine === attempt.current) { attempt.current = 0; setWaiting(false) }
+    }
+  }
+
+  function cancel() {
+    attempt.current = 0
+    setWaiting(false)
+    void window.crumbs.cancelAiSignIn()
+  }
+
+  const manageUsage = () => void window.crumbs.openUrl(account.usagePage)
+
+  if (waiting) return <>
+    <p>Finish signing in in your browser.</p>
+    <div className={styles.actions}>
+      <Button variant="secondary" size="sm" onClick={() => { attempt.current++; void window.crumbs.cancelAiSignIn().then(signIn, signIn) }}>Open the browser again</Button>
+      <Button variant="ghost" size="sm" onClick={cancel}>Cancel</Button>
+    </div>
+  </>
+
+  if (!name) return <>
+    <div><Button onClick={() => void signIn()}><ProviderLogo provider={provider} />{account.buttonLabel}</Button></div>
+    {problem && <p className={styles.problem} role="alert">{problem}</p>}
+    <div className={styles.quiet}><Button variant="ghost" size="sm" onClick={onUseKey}>Use an API key instead</Button></div>
+  </>
+
+  return <>
+    {planNote && <div className={styles.note}>
+      <p className={styles.strong}><ProviderLogo provider="openai" />You’re using your ChatGPT plan</p>
+      <p>What Crumbs reads uses your ChatGPT plan. You can manage usage in ChatGPT settings.</p>
+      <Button variant="secondary" size="sm" onClick={() => { localStorage.setItem(PLAN_SEEN, '1'); setPlanNote(false) }}>Got it</Button>
+    </div>}
+    {limit && <div className={styles.problem} role="alert">
+      <p className={styles.strong}><ProviderLogo provider={provider} />Usage limit reached</p>
+      <p>Crumbs cannot read new saves until there is room again. Review your plan or the limit for Crumbs in {chatgpt ? 'ChatGPT settings' : 'your account'}.</p>
+      <Button size="sm" onClick={manageUsage}>Manage usage</Button>
+    </div>}
+    {problem && <p className={styles.problem} role="alert">{problem}</p>}
+    <div className={styles.account}>
+      <span><span className={styles.strong}>{name}</span><span className={styles.plain}>{chatgpt ? 'Using ChatGPT plan' : `Using your ${providerPresets[provider].name} account`}</span></span>
+      {!limit && <Button variant="ghost" size="sm" onClick={manageUsage}>Manage usage</Button>}
+    </div>
+    <div className={styles.quiet}>
+      <Button variant="ghost" size="sm" onClick={() => void window.crumbs.signOutOfAi(provider).then(onChanged).catch(error => setProblem(problemText(error)))}>Sign out</Button>
+      <Button variant="ghost" size="sm" onClick={onUseKey}>Use an API key instead</Button>
+    </div>
+  </>
 }
 
 function TextSetting({ label, value, onSave, placeholder }: { label: string; value: string; onSave(next: string): void; placeholder?: string }) {
@@ -69,8 +164,9 @@ function SettingsBody({ settings }: { settings: Settings }) {
 
   const chosen = settings.aiProvider !== 'not-chosen' && !addingOther
   const preset = settings.aiProvider in providerPresets ? providerPresets[settings.aiProvider as keyof typeof providerPresets] : undefined
+  const account = settings.aiAccess === 'account' && (settings.aiProvider === 'openai' || settings.aiProvider === 'openrouter') ? providerPresets[settings.aiProvider].account : undefined
   const services = [
-    ...Object.entries(providerPresets).map(([value, { name }]) => ({ value, label: name })),
+    ...SERVICE_ORDER.map(value => ({ value, label: providerPresets[value].name, icon: <ProviderLogo provider={value} /> })),
     { value: 'other', label: 'Other' },
     ...(settings.hasPrivateAi ? [{ value: 'private', label: 'This computer’s setup' }] : [])
   ]
@@ -79,8 +175,9 @@ function SettingsBody({ settings }: { settings: Settings }) {
     setKey('')
     setProblem('')
     setAddingOther(false)
-    if (aiProvider !== 'other') return save({ aiProvider: aiProvider as AiProvider })
-    void saveSettings({ aiProvider: 'other' }).catch(() => setAddingOther(true))
+    const signIn = aiProvider in providerPresets && !!providerPresets[aiProvider as ProviderMark].account
+    if (aiProvider !== 'other') return save({ aiProvider: aiProvider as AiProvider, aiAccess: signIn ? 'account' : 'key' })
+    void saveSettings({ aiProvider: 'other', aiAccess: 'key' }).catch(() => setAddingOther(true))
   }
 
   return <div className={styles.body}>
@@ -117,6 +214,9 @@ function SettingsBody({ settings }: { settings: Settings }) {
         {addingOther && <OtherService onSave={async patch => { await saveSettings(patch); setAddingOther(false) }} />}
         {chosen && <>
           <p className={styles.plain}>Everything in your library is sent to {serviceName(settings)}.</p>
+          {account && <Account key={settings.aiProvider} provider={settings.aiProvider as SignInProvider} account={account} name={settings.aiAccountName}
+            onChanged={() => saveSettings({})} onUseKey={() => save({ aiAccess: 'key' })} />}
+          {!account && <>
           {settings.aiProvider !== 'private' && <Input label="Key" type="password" value={key} autoComplete="off" spellCheck={false} className={styles.field}
             placeholder={settings.hasKey ? 'A key is saved. Paste a new one to replace it' : 'Paste your key'} onChange={event => setKey(event.target.value)} />}
           {problem && <p className={styles.problem} role="alert">{problem}</p>}
@@ -124,6 +224,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
             <ActionButton label="Check connection" pendingLabel="Checking" successLabel="Connected" onAction={check} onActionError={error => setProblem(problemText(error))} />
             {preset && !settings.hasKey && <Button variant="ghost" onClick={() => void window.crumbs.openUrl(preset.keyPage)}>Get a key</Button>}
           </div>
+          {preset?.account && <div className={styles.quiet}><Button variant="ghost" size="sm" onClick={() => save({ aiAccess: 'account' })}>Sign in instead</Button></div>}
           {settings.aiProvider !== 'private' && <details className={styles.advanced}>
             <summary>Advanced</summary>
             <div className={styles.group}>
@@ -132,6 +233,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
               <TextSetting label="Model for search" value={settings.embedModel} onSave={embedModel => save({ embedModel })} />
             </div>
           </details>}
+          </>}
         </>}
       </>}
     </section>

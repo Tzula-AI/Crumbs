@@ -1,4 +1,5 @@
 import type { Answer, Board, BoardDetail, CaptureApi, HexColor, Item, ItemType, CrumbsApi, PermissionState, Placement, Query, SaveInput, Settings } from '@shared/types'
+import { providerPresets, type SignInProvider } from '@shared/providers'
 import * as art from './art'
 
 type Seed = Partial<Item> & { title: string; type: ItemType; picture?: art.Art }
@@ -65,9 +66,15 @@ const listeners = new Set<() => void>()
 const navigateListeners = new Set<Parameters<CrumbsApi['onNavigateRequest']>[0]>()
 let counter = 1000
 
+const ACCOUNT = 'ilse@example.com'
+const signedIn = new Set<SignInProvider>(scenario.has('signedin') ? ['openai'] : [])
+let stopSignIn: (() => void) | null = null
+
 let settings: Settings = {
-  aiEnabled: !scenario.has('nokey'), aiProvider: scenario.has('nokey') ? 'not-chosen' : 'openai', hasPrivateAi: false, aiBaseUrl: 'https://api.openai.com/v1', aiModel: 'gpt-4o-mini', embedModel: 'text-embedding-3-small',
-  hasKey: !scenario.has('nokey'), shortcutCapture: 'Alt+Shift+S', shortcutArea: 'Alt+Shift+A', shortcutSearch: 'Alt+Shift+F',
+  aiEnabled: !scenario.has('nokey'), aiProvider: scenario.has('nokey') ? 'not-chosen' : 'openai', hasPrivateAi: scenario.has('private'),
+  aiAccess: scenario.has('signedin') || scenario.has('signedout') ? 'account' : 'key', aiAccountName: scenario.has('signedin') ? ACCOUNT : '',
+  aiBaseUrl: providerPresets.openai.baseUrl, aiModel: providerPresets.openai.model, embedModel: providerPresets.openai.embedModel,
+  hasKey: !scenario.has('nokey') && !scenario.has('signedin') && !scenario.has('signedout'), shortcutCapture: 'Alt+Shift+S', shortcutArea: 'Alt+Shift+A', shortcutSearch: 'Alt+Shift+F',
   showButton: true, openAtLogin: false, theme: (params.get('theme') as Settings['theme'] | null) ?? 'system'
 }
 
@@ -128,8 +135,13 @@ if (items.length) {
   makeBoard('Album cover', ['i4', 'i11', 'i24', 'i7'], true)
 }
 
+function aiReady() {
+  if (!settings.aiEnabled) return false
+  return settings.aiProvider === 'private' || (settings.aiAccess === 'account' ? !!settings.aiAccountName : settings.hasKey)
+}
+
 function finishReading(id: string) {
-  if (!settings.hasKey || !settings.aiEnabled) return
+  if (!aiReady()) return
   void wait(2200).then(() => {
     items = items.map(item => item.id === id ? { ...item, ai: 'ready', title: item.title || 'Saved picture', aiSummary: 'A picture you saved just now.', tags: item.tags.length ? item.tags : ['new'] } : item)
     changed()
@@ -145,7 +157,7 @@ async function pictureOf(file: Blob) {
 }
 
 function add(partial: Partial<Item> & { type: ItemType }, boardId?: string): Item {
-  const item = toItem({ title: '', ai: settings.hasKey && settings.aiEnabled ? 'pending' : 'off', ...partial }, 0, `n${++counter}`)
+  const item = toItem({ title: '', ai: aiReady() ? 'pending' : 'off', ...partial }, 0, `n${++counter}`)
   item.createdAt = Date.now()
   items = [item, ...items]
   if (boardId) {
@@ -287,10 +299,30 @@ const api: CrumbsApi = {
   async updateSettings(patch) {
     const { aiKey, ...rest } = patch
     settings = { ...settings, ...rest, hasKey: aiKey === undefined ? settings.hasKey : aiKey.length > 0 }
+    const provider = settings.aiProvider
+    settings.aiAccountName = settings.aiAccess === 'account' && (provider === 'openai' || provider === 'openrouter') && signedIn.has(provider) ? ACCOUNT : ''
+    return settings
+  },
+  async signInToAi(provider) {
+    stopSignIn?.()
+    const { promise, resolve, reject } = Promise.withResolvers<void>()
+    const timer = setTimeout(resolve, 2500)
+    stopSignIn = () => { clearTimeout(timer); reject(new Error('Sign-in was cancelled.')) }
+    await promise.finally(() => { stopSignIn = null })
+    if (scenario.has('signinfail')) throw new Error('Sign-in was cancelled in the browser, so nothing is connected yet.')
+    signedIn.add(provider)
+    settings = { ...settings, aiProvider: provider, aiAccess: 'account', aiAccountName: ACCOUNT }
+    return settings
+  },
+  async cancelAiSignIn() { stopSignIn?.() },
+  async signOutOfAi(provider) {
+    signedIn.delete(provider)
+    if (settings.aiProvider === provider) settings = { ...settings, aiAccountName: '' }
     return settings
   },
   async checkAiConnection() {
     await wait(600)
+    if (settings.aiAccess === 'account' && settings.aiAccountName) return scenario.has('limit') ? { ok: false, error: 'Usage limit reached.' } : { ok: true }
     return settings.hasKey ? { ok: true } : { ok: false, error: 'No key yet. Paste your key above and check again.' }
   },
   async screenPermission(): Promise<PermissionState> { return scenario.has('denied') ? 'denied' : 'granted' },

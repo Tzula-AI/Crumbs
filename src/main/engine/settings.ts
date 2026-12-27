@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { providerPresets } from '@shared/providers'
+import { providerPresets, type SignInProvider } from '@shared/providers'
 import type { Settings, SettingsPatch } from '@shared/types'
 import type { EngineOptions, PrivateAi } from './contract'
 import { transaction } from './database'
@@ -7,26 +7,55 @@ import { transaction } from './database'
 type AiChoice = Settings['aiProvider']
 type AiAddress = Pick<Settings, 'aiBaseUrl' | 'aiModel' | 'embedModel'>
 type AiModels = Partial<Omit<AiAddress, 'aiBaseUrl'>>
-type Preferences = Omit<Settings, 'hasKey' | 'hasPrivateAi' | 'aiProvider' | keyof AiAddress>
+type AiAccess = Settings['aiAccess']
+type Preferences = Omit<
+  Settings,
+  'hasKey' | 'hasPrivateAi' | 'aiProvider' | 'aiAccess' | 'aiAccountName' | keyof AiAddress
+>
 
 interface StoredSettings extends Preferences {
   aiProvider: AiChoice
+  chosenAccess: Partial<Record<AiChoice, AiAccess>>
   changedModels: AiModels
   other: AiAddress
 }
 
-interface Key {
-  value: string
+export interface Credential {
+  key: string
+  chatGpt: boolean
   error: string
 }
 
-export const lockedKeyError = 'The saved key could not be opened. Paste it again in Settings.'
+export interface ChatGptAccount {
+  clientId: string
+  email: string
+  accessToken: string
+  refreshToken: string
+  expiresAt: number
+  model: string
+}
 
-const noKey: Key = { value: '', error: '' }
+export interface ChatGptRegistration {
+  clientId: string
+  subject: string
+  needsConsent: boolean
+}
+
+interface OpenRouterAccount {
+  key: string
+}
+
+const lockedKeyError = 'The saved key could not be opened. Paste it again in Settings.'
+const lockedAccountError = 'The saved sign-in could not be opened. Sign in again in Settings.'
+export const signInAgainError = 'Sign in to ChatGPT again.'
+export const usageLimitError = 'Your ChatGPT usage limit is reached. Manage it in ChatGPT.'
+export const recoverableErrors = [lockedKeyError, lockedAccountError, signInAgainError, usageLimitError]
+
 const noAddress: AiAddress = { aiBaseUrl: '', aiModel: '', embedModel: '' }
 const defaults: StoredSettings = {
   aiEnabled: true,
   aiProvider: 'not-chosen',
+  chosenAccess: {},
   changedModels: {},
   other: noAddress,
   shortcutCapture: 'Alt+Shift+S',
@@ -42,10 +71,11 @@ const modifierPattern =
 const keyPattern =
   /^([A-Z0-9]|F([1-9]|1\d|2[0-4])|[)!@#$%^&*(:;<,>.?/~`{}[\]|\\"'=_-]|Plus|Space|Tab|Backspace|Delete|Insert|Return|Enter|Up|Down|Left|Right|Home|End|PageUp|PageDown|Escape|Esc|num[0-9]|numdec|numadd|numsub|nummult|numdiv)$/i
 const keylessHosts = ['localhost', '127.0.0.1']
+const registrationName = 'registration:openai'
 const shortcutNames = ['shortcutCapture', 'shortcutArea', 'shortcutSearch'] as const
 
 export class SettingsStore {
-  private openedKey: Key | null = null
+  private readonly openedSecrets = new Map<string, string | null>()
 
   constructor(
     private readonly db: DatabaseSync,
@@ -54,59 +84,117 @@ export class SettingsStore {
   ) {}
 
   read(): Settings {
-    const { changedModels, other, ...preferences } = this.stored()
-    const { value, error } = this.key()
+    const { changedModels, other, chosenAccess, ...preferences } = this.stored()
+    const { aiProvider } = preferences
+    const aiAccess = this.accessFor(aiProvider, chosenAccess)
     return {
       ...preferences,
-      ...this.addressOf(preferences.aiProvider, changedModels, other),
+      ...this.addressOf(aiProvider, aiAccess, changedModels, other),
+      aiAccess,
+      aiAccountName: this.accountName(aiProvider),
       hasPrivateAi: this.privateAi !== undefined,
-      hasKey: value !== '' || error !== ''
+      hasKey: this.hasKey(aiProvider)
     }
   }
 
-  key(): Key {
-    this.openedKey ??= this.openKey(this.stored().aiProvider)
-    return this.openedKey
+  credential(): Credential {
+    const { aiProvider, chosenAccess } = this.stored()
+    if (this.accessFor(aiProvider, chosenAccess) === 'account') return this.accountCredential(aiProvider)
+    if (aiProvider === 'private') return { key: this.privateAi!.key, chatGpt: false, error: '' }
+    if (!this.hasKey(aiProvider)) return { key: '', chatGpt: false, error: '' }
+    const key = keyFromEnvironment()
+    if (key) return { key, chatGpt: false, error: '' }
+    const savedKey = this.openSecret(keyName(aiProvider))
+    return { key: savedKey ?? '', chatGpt: false, error: savedKey === '' ? lockedKeyError : '' }
   }
 
   missingForAi(): string {
-    const { aiProvider, aiBaseUrl, hasKey } = this.read()
+    const { aiProvider, aiAccess, aiBaseUrl, hasKey } = this.read()
     if (aiProvider === 'not-chosen') return 'Choose an AI service first.'
-    const needsKey = !keylessHosts.includes(new URL(aiBaseUrl).hostname)
-    return needsKey && !hasKey ? 'Add a key first.' : ''
+    const isReady = aiAccess === 'account' || hasKey || keylessHosts.includes(new URL(aiBaseUrl).hostname)
+    if (isReady) return ''
+    return canSignIn(aiProvider) ? 'Sign in or add a key first.' : 'Add a key first.'
   }
 
-  openKeyAgain(): void {
-    this.openedKey = null
+  openSecretsAgain(): void {
+    this.openedSecrets.clear()
+  }
+
+  chatGptAccount(): ChatGptAccount | null {
+    return this.openJson<ChatGptAccount>(accountName('openai'))
+  }
+
+  useAccount(provider: SignInProvider, account: ChatGptAccount | OpenRouterAccount): void {
+    const current = this.stored()
+    transaction(this.db, () => {
+      this.saveSecret(accountName(provider), JSON.stringify(account))
+      this.savePreferences({
+        ...current,
+        aiProvider: provider,
+        chosenAccess: { ...current.chosenAccess, [provider]: 'account' },
+        changedModels: {}
+      })
+    })
+  }
+
+  replaceChatGptAccount(usedRefreshToken: string, account: ChatGptAccount): void {
+    if (this.chatGptAccount()?.refreshToken !== usedRefreshToken) return
+    this.saveSecret(accountName('openai'), JSON.stringify(account))
+  }
+
+  forgetAccount(provider: SignInProvider): void {
+    this.forgetSecret(accountName(provider))
+    const current = this.stored()
+    if (current.aiProvider === provider) this.savePreferences({ ...current, changedModels: {} })
+  }
+
+  registration(): ChatGptRegistration | null {
+    return this.openJson<ChatGptRegistration>(registrationName)
+  }
+
+  saveRegistration(registration: ChatGptRegistration | null): void {
+    if (registration) this.saveSecret(registrationName, JSON.stringify(registration))
+    else this.forgetSecret(registrationName)
+  }
+
+  agentHostId(create: () => string): string {
+    const known = this.db.prepare(`SELECT value FROM settings WHERE name = 'agentHostId'`).get() as { value: string } | undefined
+    if (known) return known.value
+    const id = create()
+    this.write('agentHostId', id)
+    return id
   }
 
   update(patch: SettingsPatch): Settings {
     const current = this.stored()
     const aiProvider = this.validProvider(patch.aiProvider ?? current.aiProvider)
     const next: StoredSettings = { ...current, ...validPreferences(patch), aiProvider }
-    if (aiProvider !== current.aiProvider) next.changedModels = {}
-    this.changeAddress(next, patch)
-
-    const shortcuts = shortcutNames.map((name) => next[name].toLowerCase())
-    if (new Set(shortcuts).size < shortcuts.length) throw new Error('This shortcut is already in use.')
 
     const newKey = typeof patch.aiKey === 'string' ? patch.aiKey.trim() : null
     if (newKey && aiProvider === 'not-chosen') throw new Error('Choose an AI service first.')
     if (newKey && aiProvider === 'private') throw new Error('The private setup already has its key.')
-    const sealedKey = newKey ? this.secrets.encrypt(validKey(newKey)) : null
-    const hasMoved = originOf(next.other.aiBaseUrl) !== originOf(current.other.aiBaseUrl)
+    const checkedKey = newKey && validKey(newKey)
 
+    const accessBefore = this.accessFor(aiProvider, current.chosenAccess)
+    const access = this.validAccess(patch.aiAccess, aiProvider, accessBefore, Boolean(newKey))
+    if (patch.aiAccess !== undefined) next.chosenAccess = { ...current.chosenAccess, [aiProvider]: access }
+    if (aiProvider !== current.aiProvider || access !== accessBefore) next.changedModels = {}
+    this.changeAddress(next, access, patch)
+
+    const shortcuts = shortcutNames.map((name) => next[name].toLowerCase())
+    if (new Set(shortcuts).size < shortcuts.length) throw new Error('This shortcut is already in use.')
+
+    const hasMoved = originOf(next.other.aiBaseUrl) !== originOf(current.other.aiBaseUrl)
     transaction(this.db, () => {
-      this.write('preferences', JSON.stringify(next))
-      if (hasMoved) this.forgetKey('other')
-      if (sealedKey) this.write(keyName(aiProvider), sealedKey)
-      else if (newKey === '') this.forgetKey(aiProvider)
+      this.savePreferences(next)
+      if (hasMoved) this.forgetSecret(keyName('other'))
+      if (checkedKey) this.saveSecret(keyName(aiProvider), checkedKey)
+      else if (newKey === '') this.forgetSecret(keyName(aiProvider))
     })
-    this.openedKey = null
     return this.read()
   }
 
-  private changeAddress(next: StoredSettings, patch: SettingsPatch): void {
+  private changeAddress(next: StoredSettings, access: AiAccess, patch: SettingsPatch): void {
     const { aiProvider } = next
     const models = validModels(patch)
     if (aiProvider === 'other') {
@@ -116,19 +204,63 @@ export class SettingsStore {
       if (!next.other.aiModel) throw new Error('Enter a model name.')
       return
     }
-    const { aiBaseUrl } = this.addressOf(aiProvider, {}, noAddress)
+    const { aiBaseUrl } = this.addressOf(aiProvider, access, {}, noAddress)
     if (patch.aiBaseUrl !== undefined && patch.aiBaseUrl !== aiBaseUrl) {
       throw new Error('The address of this service can not be changed.')
     }
     if (aiProvider === 'anthropic' && models.embedModel) throw new Error('Anthropic has no embedding models.')
+    if (aiProvider === 'openai' && access === 'account' && models.embedModel) {
+      throw new Error('ChatGPT accounts have no embedding models.')
+    }
     if (aiProvider !== 'not-chosen') next.changedModels = { ...next.changedModels, ...models }
   }
 
-  private addressOf(provider: AiChoice, changedModels: AiModels, other: AiAddress): AiAddress {
+  private addressOf(provider: AiChoice, access: AiAccess, changedModels: AiModels, other: AiAddress): AiAddress {
     if (provider === 'not-chosen') return noAddress
     if (provider === 'other') return other
-    const source = provider === 'private' ? this.privateAi! : providerPresets[provider]
-    return { aiBaseUrl: source.baseUrl, aiModel: source.model, embedModel: source.embedModel, ...changedModels }
+    if (provider === 'private') {
+      const { baseUrl: aiBaseUrl, model: aiModel, embedModel } = this.privateAi!
+      return { aiBaseUrl, aiModel, embedModel, ...changedModels }
+    }
+    const preset = providerPresets[provider]
+    const { model, embedModel } = (access === 'account' && preset.account) || preset
+    const accountModel = provider === 'openai' && access === 'account' ? this.chatGptAccount()?.model : undefined
+    return { aiBaseUrl: preset.baseUrl, aiModel: accountModel || model, embedModel, ...changedModels }
+  }
+
+  private accessFor(provider: AiChoice, chosenAccess: StoredSettings['chosenAccess']): AiAccess {
+    if (!canSignIn(provider) || !this.hasSecret(accountName(provider))) return 'key'
+    return chosenAccess[provider] === 'key' && this.hasKey(provider) ? 'key' : 'account'
+  }
+
+  private validAccess(wanted: AiAccess | undefined, provider: AiChoice, current: AiAccess, addsKey: boolean): AiAccess {
+    if (wanted === undefined || wanted === current) return current
+    if (wanted === 'key') {
+      if (!addsKey && !this.hasKey(provider)) throw new Error('Add a key first.')
+      return wanted
+    }
+    if (wanted !== 'account') throw new Error('This setting could not be saved.')
+    if (!canSignIn(provider)) throw new Error(noSignIn(provider))
+    if (!this.hasSecret(accountName(provider))) throw new Error('Sign in first.')
+    return wanted
+  }
+
+  private accountName(provider: AiChoice): string {
+    if (!canSignIn(provider) || !this.hasSecret(accountName(provider))) return ''
+    if (provider === 'openrouter') return 'OpenRouter account'
+    return this.chatGptAccount()?.email || 'ChatGPT account'
+  }
+
+  private accountCredential(provider: AiChoice): Credential {
+    const chatGpt = provider === 'openai'
+    if (this.openSecret(accountName(provider)) === '') return { key: '', chatGpt, error: lockedAccountError }
+    if (chatGpt) return { key: '', chatGpt, error: this.chatGptAccount()?.refreshToken ? '' : signInAgainError }
+    return { key: this.openJson<OpenRouterAccount>(accountName(provider))?.key ?? '', chatGpt, error: '' }
+  }
+
+  private hasKey(provider: AiChoice): boolean {
+    if (provider === 'not-chosen') return false
+    return provider === 'private' || keyFromEnvironment() !== '' || this.hasSecret(keyName(provider))
   }
 
   private validProvider(provider: AiChoice): AiChoice {
@@ -138,20 +270,30 @@ export class SettingsStore {
     return provider
   }
 
-  private openKey(provider: AiChoice): Key {
-    if (provider === 'not-chosen') return noKey
-    if (provider === 'private') return { value: this.privateAi!.key, error: '' }
-    const fromEnvironment = process.env.CRUMBS_AI_KEY?.trim()
-    if (fromEnvironment) return { value: fromEnvironment, error: '' }
-    const row = this.db.prepare('SELECT value FROM settings WHERE name = ?').get(keyName(provider)) as
-      | { value: Uint8Array }
-      | undefined
-    if (!row) return noKey
+  private hasSecret(name: string): boolean {
+    return this.db.prepare('SELECT 1 FROM settings WHERE name = ?').get(name) !== undefined
+  }
+
+  private openSecret(name: string): string | null {
+    const known = this.openedSecrets.get(name)
+    if (known !== undefined) return known
+    const row = this.db.prepare('SELECT value FROM settings WHERE name = ?').get(name) as { value: Uint8Array } | undefined
+    const secret = row ? this.unseal(row.value) : null
+    this.openedSecrets.set(name, secret)
+    return secret
+  }
+
+  private openJson<T>(name: string): T | null {
+    const value = this.openSecret(name)
+    return value ? (JSON.parse(value) as T) : null
+  }
+
+  private unseal(sealed: Uint8Array): string {
     try {
-      const value = this.secrets.decrypt(row.value)
-      if (value) return { value, error: '' }
-    } catch {}
-    return { value: '', error: lockedKeyError }
+      return this.secrets.decrypt(sealed)
+    } catch {
+      return ''
+    }
   }
 
   private stored(): StoredSettings {
@@ -165,9 +307,37 @@ export class SettingsStore {
     this.db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)').run(name, value)
   }
 
-  private forgetKey(provider: AiChoice): void {
-    this.db.prepare('DELETE FROM settings WHERE name = ?').run(keyName(provider))
+  private savePreferences(preferences: StoredSettings): void {
+    this.write('preferences', JSON.stringify(preferences))
   }
+
+  private saveSecret(name: string, value: string): void {
+    this.write(name, this.secrets.encrypt(value))
+    this.openedSecrets.delete(name)
+  }
+
+  private forgetSecret(name: string): void {
+    this.db.prepare('DELETE FROM settings WHERE name = ?').run(name)
+    this.openedSecrets.delete(name)
+  }
+}
+
+export function canSignIn(provider: AiChoice): provider is SignInProvider {
+  return Object.hasOwn(providerPresets, provider) && providerPresets[provider as SignInProvider].account !== undefined
+}
+
+export function noSignIn(provider: AiChoice): string {
+  return provider === 'anthropic'
+    ? 'Anthropic does not allow signing in from other apps. Use a key.'
+    : 'This service has no sign-in. Use a key.'
+}
+
+function keyFromEnvironment(): string {
+  return process.env.CRUMBS_AI_KEY?.trim() ?? ''
+}
+
+function accountName(provider: AiChoice): string {
+  return `account:${provider}`
 }
 
 function keyName(provider: AiChoice): string {

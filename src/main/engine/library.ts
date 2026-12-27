@@ -167,10 +167,10 @@ export class Library {
     return (this.db.prepare(`SELECT value FROM settings WHERE name = 'libraryStartedAt'`).get() as { value: number }).value
   }
 
-  setUnreadAi({ ai, ai_error }: Pick<ItemRow, 'ai' | 'ai_error'>, blockedByError: string): void {
+  setUnreadAi({ ai, ai_error }: Pick<ItemRow, 'ai' | 'ai_error'>, blockedByErrors: readonly string[]): void {
     this.db
-      .prepare(`UPDATE items SET ai = ?, ai_error = ? WHERE ai IN ('pending', 'off') OR (ai = 'failed' AND ai_error = ?)`)
-      .run(ai, ai_error, blockedByError)
+      .prepare(`UPDATE items SET ai = ?, ai_error = ? WHERE ai IN ('pending', 'off') OR (ai = 'failed' AND ai_error IN (SELECT value FROM json_each(?)))`)
+      .run(ai, ai_error, JSON.stringify(blockedByErrors))
   }
 
   retryFailedAi(): void {

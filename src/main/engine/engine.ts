@@ -11,18 +11,24 @@ import { directNetwork, fetchNetwork, type PageNetwork } from './page/network'
 import { PageReader } from './page/reader'
 import { saveItem } from './save'
 import { Search } from './search'
-import { SettingsStore } from './settings'
+import { canSignIn, noSignIn, SettingsStore } from './settings'
+import { ChatGptSession } from './signin/session'
+import { SignIn } from './signin/signin'
 import { Vectors } from './vectors'
 
 export interface EngineInternals {
   network?: Partial<PageNetwork>
   aiBackoffMs?: readonly number[]
   pageBackoffMs?: readonly number[]
+  signInLimitMs?: number
+  limitRetryMs?: number
 }
 
 const minMsBetweenChanges = 100
 const purgeEveryMs = 6 * 60 * 60 * 1000
-const aiSettingNames = ['aiEnabled', 'aiProvider', 'aiBaseUrl', 'aiModel', 'embedModel'] as const
+const signInLimitMs = 10 * 60 * 1000
+const limitRetryMs = 30 * 60 * 1000
+const aiSettingNames = ['aiEnabled', 'aiProvider', 'aiAccess', 'aiBaseUrl', 'aiModel', 'embedModel'] as const
 
 export async function openEngine(options: EngineOptions, internals: EngineInternals = {}): Promise<Engine> {
   const db = openDatabase(options.dir)
@@ -34,12 +40,22 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   const network = { ...(options.fetch ? fetchNetwork(options.fetch) : directNetwork), ...internals.network }
 
   const changes = coalesced(options.onLibraryChange)
-  const enricher = new Enricher({
+  const fetcher = options.fetch ?? fetch
+  const chatGptSession = new ChatGptSession(fetcher, settings, () => enricher.showWhatBlocksAi())
+  const signIn = new SignIn({
+    fetcher,
+    settings,
+    openInBrowser: options.openInBrowser,
+    limitMs: internals.signInLimitMs ?? signInLimitMs
+  })
+  const enricher: Enricher = new Enricher({
     library,
     media,
     vectors,
     settings,
-    fetcher: options.fetch ?? fetch,
+    fetcher,
+    chatGptSession,
+    limitRetryMs: internals.limitRetryMs ?? limitRetryMs,
     backoffMs: internals.aiBackoffMs ?? [2_000, 8_000, 30_000, 90_000],
     changed: changes.report
   })
@@ -56,7 +72,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     }
   })
   const search = new Search(db, library, vectors, enricher)
-  const savesInProgress = new Set<Promise<unknown>>()
+  const workInProgress = new Set<Promise<unknown>>()
 
   const purge = async () => {
     for (const { id, ext } of library.removeExpired()) if (ext) await media.remove(id, ext)
@@ -83,9 +99,24 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   let closed: Promise<void> | null = null
   const close = async () => {
     clearInterval(purging)
-    await Promise.all([pages.stop(), enricher.stop(), Promise.allSettled(savesInProgress)])
+    signIn.cancel()
+    await Promise.all([pages.stop(), enricher.stop(), Promise.allSettled(workInProgress)])
+    await chatGptSession.idle()
     changes.stop()
     db.close()
+  }
+
+  const untilClosed = <T>(work: () => Promise<T>): Promise<T> => {
+    const working = closed ? Promise.reject(new Error('Crumbs is closing.')) : work()
+    workInProgress.add(working)
+    void working.catch(() => undefined).finally(() => workInProgress.delete(working))
+    return working
+  }
+  const useNewAiSettings = () => {
+    if (enricher.client()) library.retryFailedAi()
+    enricher.startOver()
+    changes.report()
+    return settings.read()
   }
 
   enricher.startOver()
@@ -101,18 +132,13 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       const missing = settings.missingForAi()
       if (missing) throw new Error(missing)
       if (!settings.read().aiEnabled) throw new Error('Turn on AI in Settings to ask questions.')
-      const { error } = settings.key()
+      const { error } = settings.credential()
       if (error) throw new Error(error)
       if (!question.trim()) throw new Error('Type a question first.')
       return ask(enricher.client()!, search, question.trim().slice(0, 1000))
     },
 
-    save(input) {
-      const saving = closed ? Promise.reject(new Error('Crumbs is closing.')) : save(input)
-      savesInProgress.add(saving)
-      void saving.catch(() => undefined).finally(() => savesInProgress.delete(saving))
-      return saving
-    },
+    save: (input) => untilClosed(() => save(input)),
     async update(id, patch) {
       library.edit(id, patch)
       changes.report()
@@ -130,7 +156,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       enricher.wake()
     },
     async retryAi(id) {
-      enricher.openLockedKeyAgain()
+      enricher.tryAgain()
       const row = library.visibleRow(id)
       const readAgain = row.page === 'failed' || (row.page === 'read' && !row.media_ext)
       library.change(row.seq, {
@@ -175,16 +201,32 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       const before = settings.read()
       const updated = settings.update(patch)
       if (patch.aiKey !== undefined || aiSettingNames.some((name) => updated[name] !== before[name])) {
-        if (enricher.client()) library.retryFailedAi()
-        enricher.startOver()
-        changes.report()
+        useNewAiSettings()
       }
       return updated
     },
+    signInToAi(provider) {
+      if (!canSignIn(provider)) return Promise.reject(new Error(noSignIn(provider)))
+      return untilClosed(async () => {
+        await signIn.start(provider)
+        return useNewAiSettings()
+      })
+    },
+    cancelAiSignIn: async () => signIn.cancel(),
+    signOutOfAi: (provider) =>
+      untilClosed(async () => {
+        if (!canSignIn(provider)) throw new Error(noSignIn(provider))
+        await chatGptSession.idle()
+        const account = provider === 'openai' ? settings.chatGptAccount() : null
+        settings.forgetAccount(provider)
+        const updated = useNewAiSettings()
+        if (account) await chatGptSession.revoke(account)
+        return updated
+      }),
     async checkAiConnection() {
-      enricher.openLockedKeyAgain()
+      enricher.tryAgain()
       const client = enricher.clientEvenIfOff()
-      if (!client) return { ok: false, error: settings.key().error || settings.missingForAi() }
+      if (!client) return { ok: false, error: settings.credential().error || settings.missingForAi() }
       try {
         await checkConnection(client)
         return { ok: true }

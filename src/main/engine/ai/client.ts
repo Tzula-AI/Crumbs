@@ -1,13 +1,20 @@
 import type { Settings } from '@shared/types'
 import { TemporaryError } from '../worker'
-import { failureFor, fieldRefused } from './failure'
+import { failureFor, fieldRefused, refusalOf } from './failure'
 
 export interface AiSettings {
   provider: Settings['aiProvider']
+  access: Settings['aiAccess']
   baseUrl: string
-  key: string
   model: string
   embedModel: string
+}
+
+export interface AiClient {
+  readonly settings: AiSettings
+  readonly lifetime: AbortSignal
+  chat(request: ChatRequest): Promise<string>
+  embed(text: string): Promise<Float32Array>
 }
 
 export function vectorSpace(baseUrl: string, embedModel: string): string {
@@ -26,13 +33,14 @@ const chatTimeoutMs = 90_000
 const embedTimeoutMs = 20_000
 const maxThinkingTokens = 4000
 
-export class AiClient {
+export class KeyClient implements AiClient {
   private limitField: 'max_tokens' | 'max_completion_tokens'
   private sendsEffort: boolean
 
   constructor(
     private readonly fetcher: typeof fetch,
     readonly settings: AiSettings,
+    private readonly key: string,
     readonly lifetime: AbortSignal
   ) {
     const isOpenAi = settings.provider === 'openai'
@@ -75,32 +83,13 @@ export class AiClient {
     bodyFor: () => { model: string; [field: string]: unknown },
     timeoutMs: number
   ): Promise<unknown> {
-    this.requireAlive()
-    const { key, baseUrl } = this.settings
     const body = bodyFor()
-    let response: Response
-    let text: string
-    try {
-      response = await this.fetcher(baseUrl + path, {
-        method: 'POST',
-        headers: {
-          ...(key && { authorization: `Bearer ${key}` }),
-          'content-type': 'application/json',
-          'user-agent': 'crumbs/0.1'
-        },
-        body: JSON.stringify(body),
-        redirect: 'manual',
-        signal: AbortSignal.any([this.lifetime, AbortSignal.timeout(timeoutMs)])
-      })
-      text = await response.text()
-    } catch {
-      this.requireAlive()
-      throw new TemporaryError('The AI service could not be reached.')
-    }
-    this.requireAlive()
+    const response = await sendToAi(this.fetcher, this.settings.baseUrl + path, this.key, body, this.lifetime, timeoutMs)
+    const text = await readBody(response, this.lifetime)
     if (!response.ok) {
-      if (this.adaptTo(fieldRefused(response, text), body)) return this.post(path, bodyFor, timeoutMs)
-      throw failureFor(response, text, body.model)
+      const refusal = refusalOf(response, text)
+      if (this.adaptTo(fieldRefused(refusal), body)) return this.post(path, bodyFor, timeoutMs)
+      throw failureFor(refusal, { ...this.settings, model: body.model })
     }
     try {
       return JSON.parse(text)
@@ -115,10 +104,48 @@ export class AiClient {
     else this.sendsEffort = false
     return true
   }
+}
 
-  private requireAlive(): void {
-    if (this.lifetime.aborted) throw new Error('The AI settings changed. Try again.')
+export async function sendToAi(
+  fetcher: typeof fetch,
+  url: string,
+  key: string,
+  body: unknown,
+  lifetime: AbortSignal,
+  timeoutMs: number
+): Promise<Response> {
+  requireAlive(lifetime)
+  try {
+    return await fetcher(url, {
+      method: 'POST',
+      headers: {
+        ...(key && { authorization: `Bearer ${key}` }),
+        'content-type': 'application/json',
+        'user-agent': 'crumbs/0.1'
+      },
+      body: JSON.stringify(body),
+      redirect: 'manual',
+      signal: AbortSignal.any([lifetime, AbortSignal.timeout(timeoutMs)])
+    })
+  } catch {
+    requireAlive(lifetime)
+    throw unreachable()
   }
+}
+
+export async function readBody(response: Response, lifetime: AbortSignal): Promise<string> {
+  const text = await response.text().catch(() => null)
+  requireAlive(lifetime)
+  if (text === null) throw unreachable()
+  return text
+}
+
+export function requireAlive(lifetime: AbortSignal): void {
+  if (lifetime.aborted) throw new Error('The AI settings changed. Try again.')
+}
+
+export function unreachable(): TemporaryError {
+  return new TemporaryError('The AI service could not be reached.')
 }
 
 function unitVector(numbers: unknown[]): Float32Array | null {

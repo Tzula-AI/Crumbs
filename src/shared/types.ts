@@ -1,4 +1,4 @@
-import type { AiProvider } from './providers'
+import type { AiProvider, SignInProvider } from './providers'
 
 export type ItemType = 'image' | 'link' | 'music' | 'note'
 
@@ -89,6 +89,8 @@ export interface Settings {
   aiEnabled: boolean
   aiProvider: AiProvider | 'not-chosen'
   hasPrivateAi: boolean
+  aiAccess: 'account' | 'key'
+  aiAccountName: string
   aiBaseUrl: string
   aiModel: string
   embedModel: string
@@ -101,7 +103,7 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark'
 }
 
-export type SettingsPatch = Partial<Omit<Settings, 'hasKey' | 'hasPrivateAi'>> & { aiKey?: string }
+export type SettingsPatch = Partial<Omit<Settings, 'hasKey' | 'hasPrivateAi' | 'aiAccountName'>> & { aiKey?: string }
 
 export type PermissionState = 'granted' | 'denied' | 'unknown' | 'not-needed'
 
@@ -133,6 +135,9 @@ export interface CrumbsApi {
 
   settings(): Promise<Settings>
   updateSettings(patch: SettingsPatch): Promise<Settings>
+  signInToAi(provider: SignInProvider): Promise<Settings>
+  cancelAiSignIn(): Promise<void>
+  signOutOfAi(provider: SignInProvider): Promise<Settings>
   checkAiConnection(): Promise<{ ok: boolean; error?: string }>
   screenPermission(): Promise<PermissionState>
   openScreenPermissionSettings(): Promise<void>

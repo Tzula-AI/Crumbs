@@ -59,6 +59,7 @@ export function testSpace(defaults: Partial<EngineOptions> = {}): TestSpace {
             decrypt: (sealed) => [...new TextDecoder().decode(sealed)].reverse().join('')
           },
           onLibraryChange: () => undefined,
+          openInBrowser: () => undefined,
           fetch: offline,
           ...defaults,
           ...overrides

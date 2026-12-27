@@ -6,6 +6,7 @@ import {
 import { readFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dataMethods, type Reply } from '@shared/ipc'
+import type { SignInProvider } from '@shared/providers'
 import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { Capture } from './capture'
 import { createEngine } from './engine'
@@ -178,9 +179,14 @@ function lockDownPages(): void {
 
 function connectPages(): void {
   for (const name of dataMethods) {
-    if (name !== 'updateSettings' && name !== 'save') handle(name, (...args) => (engine[name] as (...rest: unknown[]) => unknown)(...args))
+    if (!['updateSettings', 'save', 'signInToAi'].includes(name)) handle(name, (...args) => (engine[name] as (...rest: unknown[]) => unknown)(...args))
   }
   handle('updateSettings', updateSettings)
+  handle('signInToAi', async (provider: SignInProvider) => {
+    const settings = await engine.signInToAi(provider)
+    showLibrary()
+    return settings
+  })
   handle('save', (input: SaveInput) => trackSave(engine.save(input)))
   handle('exportBoard', async (name: string, png: Uint8Array) => {
     const fileName = `${name.replace(/[/\\:*?"<>|]/g, ' ').trim() || 'Board'}.png`
@@ -242,6 +248,7 @@ async function start(): Promise<void> {
     dir: join(app.getPath('userData'), 'library'),
     privateAi: readPrivateAi(app.getPath('userData')),
     decodeImage,
+    openInBrowser,
     secrets: { encrypt: sealKey, decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed)) },
     onLibraryChange: () => {
       if (library && !library.isDestroyed()) library.webContents.send('library:changed')

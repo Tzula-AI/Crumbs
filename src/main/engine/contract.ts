@@ -6,6 +6,7 @@ type DataMethods =
   | 'boards' | 'board' | 'createBoard' | 'renameBoard' | 'deleteBoardKeepingItems'
   | 'addToBoard' | 'removeFromBoard' | 'setPlacements'
   | 'settings' | 'updateSettings' | 'checkAiConnection'
+  | 'signInToAi' | 'cancelAiSignIn' | 'signOutOfAi'
 
 export interface Engine extends Pick<CrumbsApi, DataMethods> {
   mediaFile(kind: 'item' | 'thumb', id: string): { path: string; mime: string } | null
@@ -31,6 +32,7 @@ export interface EngineOptions {
   decodeImage(bytes: Uint8Array): Promise<DecodedImage>
   secrets: { encrypt(plain: string): Uint8Array; decrypt(sealed: Uint8Array): string }
   onLibraryChange(): void
+  openInBrowser(url: string): void
   privateAi?: PrivateAi
   fetch?: typeof fetch
 }
