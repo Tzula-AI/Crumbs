@@ -20,8 +20,9 @@ export interface ConnectOptions extends Omit<InstallOptions, 'dir' | 'extensionF
   extensionChanged(status: ExtensionStatus): void
 }
 
-const isSupported = process.platform === 'linux' || process.platform === 'darwin'
-const inShell = (path: string) => (/^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`)
+const isSupported = ['linux', 'darwin', 'win32'].includes(process.platform)
+const isWindows = process.platform === 'win32'
+const inShell = (path: string) => isWindows ? `cmd /c "${path}"` : (/^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`)
 
 export class Connect {
   readonly browsers: Browsers
@@ -56,6 +57,7 @@ export class Connect {
     if (this.store.current.isExtensionOn) this.installation.addExtension()
     else if (this.access !== 'off') this.installation.refreshBridge()
     await this.server.start()
+    this.installation.announceOpen()
     await this.followHttp()
   }
 
@@ -73,7 +75,7 @@ export class Connect {
   }
 
   async setExtensionOn(isOn: boolean): Promise<ExtensionStatus> {
-    if (!isSupported) throw new Error('The browser extension works on macOS and Linux.')
+    if (!isSupported) throw new Error('The browser extension works on Mac, Windows and Linux.')
     if (isOn) this.installation.addExtension()
     else this.installation.removeExtension()
     await this.store.change({ isExtensionOn: isOn })
@@ -87,7 +89,7 @@ export class Connect {
     return {
       claudeCommand: `claude mcp add --scope user crumbs -- ${inShell(command)}`,
       codexCommand: `codex mcp add crumbs -- ${inShell(command)}`,
-      config: JSON.stringify({ mcpServers: { crumbs: { command, args: [] } } }, null, 2),
+      config: JSON.stringify({ mcpServers: { crumbs: isWindows ? { command: 'cmd', args: ['/c', command] } : { command, args: [] } } }, null, 2),
       http: { isOn: isHttpOn, address: `http://127.0.0.1:${httpPort}${MCP_PATH}`, hasToken: tokenHash !== '', problem: this.httpProblem }
     }
   }

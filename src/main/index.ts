@@ -30,6 +30,7 @@ const LAST_STEP_MS = 1500
 const PAGE_SAVE_LIMIT_MS = 2000
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 
+if (process.platform === 'win32') app.setAppUserModelId('ai.tzula.crumbs')
 if (process.env['CRUMBS_USER_DATA']) app.setPath('userData', process.env['CRUMBS_USER_DATA'])
 app.commandLine.appendSwitch('process-per-site')
 protocol.registerSchemesAsPrivileged([
@@ -196,11 +197,17 @@ function smallPictureOf(id: string): NativeImage {
   return nativeImage.createEmpty()
 }
 
-function buildTray(): void {
+function trayIcon(): NativeImage {
+  if (process.platform === 'win32') return nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')).resize({ width: 32, quality: 'best' })
   const icon = nativeImage.createFromPath(join(import.meta.dirname, '../../resources/trayTemplate.png'))
   icon.addRepresentation({ scaleFactor: 2, buffer: readFileSync(join(import.meta.dirname, '../../resources/trayTemplate@2x.png')) })
   icon.setTemplateImage(true)
-  tray = new Tray(icon)
+  return icon
+}
+
+function buildTray(): void {
+  tray = new Tray(trayIcon())
+  if (process.platform === 'win32') tray.on('click', () => void showLibrary())
   tray.setToolTip('Crumbs')
 }
 

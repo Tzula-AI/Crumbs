@@ -10,6 +10,7 @@ export interface Guest {
   left?(): void
 }
 
+const isPipe = process.platform === 'win32'
 const HELLO_DEADLINE_MS = 5000
 const MOST_WAITING_BYTES = 32 * 1024 * 1024
 
@@ -20,7 +21,7 @@ export class BridgeServer {
   constructor(private readonly path: string, private readonly welcome: (hello: Hello, leave: () => void) => Guest) {}
 
   async start(): Promise<void> {
-    rmSync(this.path, { force: true })
+    if (!isPipe) rmSync(this.path, { force: true })
     const server = createServer((socket) => this.meet(socket))
     await new Promise<void>((done, fail) => {
       server.once('error', fail)
@@ -29,7 +30,7 @@ export class BridgeServer {
         done()
       })
     })
-    chmodSync(this.path, 0o600)
+    if (!isPipe) chmodSync(this.path, 0o600)
     this.server = server
   }
 

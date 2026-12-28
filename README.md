@@ -1,6 +1,8 @@
 # Crumbs
 
-Save what you see, hear or copy on your computer and find it again. Runs on Linux (X11) and Mac.
+Save what you see, hear or copy on your computer and find it again. Runs on Mac, Windows and Linux (X11).
+
+Downloads are on the [releases page](https://github.com/Tzula-AI/crumbs/releases).
 
 - Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area.
 - Drop files, pictures, text and links on the floating button or into the window, or paste them.
@@ -28,7 +30,7 @@ Save what you see, hear or copy on your computer and find it again. Runs on Linu
 - Search by words, meaning, type or colour. Press Return to ask a question.
 - Arrange anything on a board and export it as a picture.
 
-Everything is stored in `~/.config/Crumbs/library` on Linux and `~/Library/Application Support/Crumbs/library` on a Mac. When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries.
+Everything is stored in `~/.config/Crumbs/library` on Linux, `~/Library/Application Support/Crumbs/library` on a Mac and `%APPDATA%\Crumbs\library` on Windows. When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries.
 
 ## Develop
 
@@ -40,6 +42,7 @@ npm test
 npm run test:app
 npm run mac
 npm run linux
+npm run windows
 npm run check
 npm run hooks
 ```
@@ -56,6 +59,8 @@ The rules:
 - New packages have one exact version, at least 7 days old, with a known licence and no install script.
 
 `npm run linux` makes `dist/linux-unpacked` and a `.tar.gz` of it. `scripts/install-linux.sh` installs that folder in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
+
+`npm run windows` builds the Windows installer, on Linux with Docker or Wine. `node e2e/windows.mjs` checks it on Windows.
 
 `npm run mac` builds the Mac apps on Linux or macOS. Signing on Linux needs [rcodesign](https://github.com/indygreg/apple-platform-rs/releases).
 

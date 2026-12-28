@@ -33,10 +33,16 @@ const step = async (name, run) => {
 
 const launch = async () => {
   const args = process.platform === 'linux' ? ['--disable-gpu', '--password-store=basic', ...(process.env.CRUMBS_NO_SANDBOX ? ['--no-sandbox'] : [])] : []
-  const app = await _electron.launch({
+  const options = {
     ...(packaged ? { executablePath: packaged, args } : { args: [...args, appDir] }),
     env: { ...(desktop?.env ?? process.env), CRUMBS_USER_DATA: userData }
-  })
+  }
+  const app = process.platform === 'win32'
+    ? await _electron.launch({ ...options, timeout: 20_000 }).catch(() => {
+      console.log('    the test tool did not attach, starting again')
+      return _electron.launch(options)
+    })
+    : await _electron.launch(options)
   const page = async (part) => {
     const window = await until(`${part} window`, () => app.windows().find((candidate) => candidate.url().includes(part)))
     window.on('pageerror', (error) => errors.push(`${part}: ${error.message}`))
@@ -560,5 +566,5 @@ try {
   }
   await session.app.close().catch(() => {})
   await desktop?.close()
-  await rm(userData, { recursive: true, force: true })
+  await rm(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch((error) => console.log(`    left behind: ${error.message}`))
 }

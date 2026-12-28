@@ -22,6 +22,16 @@ mac:
     NSAppleEventsUsageDescription: Crumbs saves the page or song you are looking at along with your picture.
     NSScreenCaptureUsageDescription: Crumbs saves what is on your screen when you ask it to.
     NSAudioCaptureUsageDescription: Crumbs records what your Mac is playing when you ask it to record a video or a sound.
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: resources/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: Crumbs-${version}-windows-x64.${ext}
+  differentialPackage: false
 linux:
   target:
     - target: dir

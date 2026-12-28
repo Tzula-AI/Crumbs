@@ -18,6 +18,7 @@
     "test:extension": "npm run build && node e2e/extension.mjs",
     "mac": "scripts/pack-mac.sh",
     "linux": "scripts/pack-linux.sh",
+    "windows": "scripts/pack-windows.sh",
     "check:source": "node scripts/check-source.mjs",
     "check:unused": "fallow dead-code --quiet --format compact",
     "check:changes": "fallow audit --quiet --format compact --base origin/main && node scripts/check-tests-kept.mjs origin/main",
