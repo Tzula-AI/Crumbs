@@ -1,0 +1,6 @@
+export { dominantColors } from '../../src/main/engine/colors'
+export { modelFiles, modelSpace } from '../../src/main/local/manifest'
+export { buildCorpus } from './corpus'
+export { answersIn, timesAt } from './library'
+export { pack, unpack } from './packed'
+export { scoreOf, tableOf } from './score'

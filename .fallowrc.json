@@ -12,6 +12,7 @@
     "scripts/*.mjs",
     "e2e/*.mjs",
     "design/demo/*.mjs",
+    "test/eval/tools.ts",
     "src/renderer/vite.dev.config.ts"
   ],
   "ignorePatterns": [
