@@ -1,14 +1,20 @@
 import { useEffect } from 'react'
 import type { Item } from '@shared/types'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { Cancel01Icon } from '@hugeicons/core-free-icons'
+import type { IconSvgElement } from '@hugeicons/react'
+import { Cancel01Icon, Delete02Icon, FolderAddIcon, LayerAddIcon, Message01Icon, RemoveIcon, SentIcon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
+import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { motionTokensV2 as motionTokens } from '@/components/arc/lib/motion-tokens'
-import { useBin, useBoardPicker, useStylePicker } from '@/app/actions'
+import { useAgentPicker, useBin, useBoardPicker, useStylePicker } from '@/app/actions'
 import { selection, useSelectedCount } from '@/app/selection'
 import { askAbout } from '@/chat/ask'
 import styles from './SelectionBar.module.css'
+
+function Action({ label, icon, onPress }: { label: string; icon: IconSvgElement; onPress(button: Element): void }) {
+  return <Tooltip content={label}><Button variant="ghost" size="sm" iconOnly aria-label={label} onClick={event => onPress(event.currentTarget)}><Icon icon={icon} /></Button></Tooltip>
+}
 
 export function SelectionBar({ items, styleId }: { items: Item[]; styleId?: string }) {
   const count = useSelectedCount()
@@ -16,6 +22,7 @@ export function SelectionBar({ items, styleId }: { items: Item[]; styleId?: stri
   const bin = useBin()
   const pickBoard = useBoardPicker()
   const pickStyle = useStylePicker()
+  const pickAgent = useAgentPicker()
   const chosen = () => items.filter(item => selection.has(item.id))
 
   useEffect(() => {
@@ -30,13 +37,14 @@ export function SelectionBar({ items, styleId }: { items: Item[]; styleId?: stri
       initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, transition: { duration: reduced ? 0 : motionTokens.duration.exit } }} transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}>
       <span className={styles.count}>{count} selected</span>
-      <Button variant="secondary" size="sm" onClick={event => pickBoard(chosen(), event.currentTarget)}>Add to board</Button>
+      <Action label="Add to board" icon={FolderAddIcon} onPress={button => pickBoard(chosen(), button)} />
       {styleId
-        ? <Button variant="ghost" size="sm" onClick={() => { const ids = selection.ids(); selection.clear(); void window.crumbs.removeFromStyle(styleId, ids) }}>Remove from style</Button>
-        : <Button variant="ghost" size="sm" onClick={event => pickStyle(chosen(), event.currentTarget)}>Add to style</Button>}
-      <Button variant="ghost" size="sm" onClick={() => askAbout({ items: chosen() })}>Ask about this</Button>
-      <Button variant="ghost" size="sm" onClick={() => bin(selection.ids())}>Move to bin</Button>
-      <Button variant="ghost" size="sm" iconOnly aria-label="Clear selection" onClick={() => selection.clear()}><Icon icon={Cancel01Icon} /></Button>
+        ? <Action label="Remove from style" icon={RemoveIcon} onPress={() => { const ids = selection.ids(); selection.clear(); void window.crumbs.removeFromStyle(styleId, ids) }} />
+        : <Action label="Add to style" icon={LayerAddIcon} onPress={button => pickStyle(chosen(), button)} />}
+      <Action label="Ask about this" icon={Message01Icon} onPress={() => askAbout({ items: chosen() })} />
+      <Action label="Send to agent" icon={SentIcon} onPress={button => void pickAgent(selection.ids(), button)} />
+      <Action label="Move to bin" icon={Delete02Icon} onPress={() => bin(selection.ids())} />
+      <Action label="Clear selection" icon={Cancel01Icon} onPress={() => selection.clear()} />
     </motion.div>}
   </AnimatePresence>
 }

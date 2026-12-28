@@ -6,6 +6,7 @@
 .steps { display: flex; gap: var(--space-1); }
 .frame { flex: 1; min-height: 0; display: grid; place-items: center; margin: 0 var(--space-8) var(--space-8); container-type: size; }
 .picture { width: min(100cqw, 100cqh * var(--ratio), var(--widest, 100cqw)); aspect-ratio: var(--ratio); object-fit: contain; border-radius: var(--radius-control); will-change: transform; }
+img.picture { cursor: zoom-in; }
 .words { width: min(100%, 24em); max-width: 24em; overflow-wrap: anywhere; font: 400 var(--text-4xl) / 1.25 var(--font-display); letter-spacing: var(--tracking-display); text-wrap: balance; user-select: text; cursor: text; }
 
 .panel { position: relative; min-height: 0; border-left: 1px solid var(--border); transition: opacity var(--duration-standard) var(--ease-enter), transform var(--duration-spring) var(--ease-spring); }

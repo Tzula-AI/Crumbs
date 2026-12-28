@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties } from 'react'
 import type { Item, Page } from '@shared/types'
 import { animate, useReducedMotion } from 'motion/react'
-import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, Copy01Icon, Delete02Icon, FolderAddIcon, LinkSquare02Icon, Message01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, Copy01Icon, Delete02Icon, FolderAddIcon, FullScreenIcon, LinkSquare02Icon, Message01Icon, MoreHorizontalIcon, SentIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
 import { InlineEdit } from '@/components/arc/inline-edit/inline-edit'
@@ -13,7 +13,7 @@ import { Switch } from '@/components/arc/switch/switch'
 import { Textarea } from '@/components/arc/textarea/textarea'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
-import { problemText, useBin, useBoardPicker } from '@/app/actions'
+import { problemText, useAgentPicker, useBin, useBoardPicker } from '@/app/actions'
 import { itemSequence, morph } from '@/app/morph'
 import { useAppData } from '@/app/data'
 import { navigate, styleRoute } from '@/app/route'
@@ -25,6 +25,7 @@ import { Waveform } from '@/ui/Waveform'
 import { useMenu } from '@/ui/menu'
 import { fadesInto } from '@/library/layout'
 import { ComponentDetail } from './ComponentDetail'
+import { FullView } from './FullView'
 import { Palette } from './Palette'
 import { SoundPlayer, VideoPlayer } from './Players'
 import { Tags } from './Tags'
@@ -43,9 +44,26 @@ function useItem(id: string) {
   return state
 }
 
+function CopyButton({ copy }: { copy(): Promise<void> }) {
+  const [copied, setCopied] = useState(false)
+  const { toast } = useToastStack()
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), COPIED_SHOWN_MS)
+    return () => clearTimeout(timer)
+  }, [copied])
+  return <Tooltip content={copied ? 'Copied' : 'Copy'}>
+    <Button variant="ghost" size="sm" iconOnly aria-label={copied ? 'Copied' : 'Copy'} onClick={() => void copy().then(() => setCopied(true), error => toast({ type: 'error', title: 'Could not copy that', description: problemText(error) }))}>
+      <Icon icon={copied ? Tick02Icon : Copy01Icon} />
+    </Button>
+  </Tooltip>
+}
+
 function tileOf(id: string) {
   return document.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)
 }
+
+const COPIED_SHOWN_MS = 1600
 
 export function ItemView({ id }: { id: string }) {
   const { item, missing } = useItem(id)
@@ -53,9 +71,11 @@ export function ItemView({ id }: { id: string }) {
   const { toast } = useToastStack()
   const bin = useBin()
   const pickBoard = useBoardPicker()
+  const pickAgent = useAgentPicker()
   const showMenu = useMenu()
   const { styles: looks } = useAppData()
   const [pageIndex, setPageIndex] = useState(0)
+  const [isFull, setIsFull] = useState(false)
   const root = useRef<HTMLElement>(null)
   const picture = useRef<HTMLElement>(null)
   const back = useRef<HTMLButtonElement>(null)
@@ -64,10 +84,12 @@ export function ItemView({ id }: { id: string }) {
   const [similar, setSimilar] = useState<Item[]>([])
   const [note, setNote] = useState<{ id: string; text: string } | null>(null)
   const [noteSave] = useState(() => new DelayedSave(500))
+  const isPicture = !!item?.image && item.type !== 'sound' && !(item.type === 'video' && item.media)
   const previous = itemSequence.neighbour(id, -1), next = itemSequence.neighbour(id, 1)
   const failed = useCallback((error: unknown) => toast({ type: 'error', title: 'Could not save your change', description: problemText(error) }), [toast])
 
   useEffect(() => { setPageIndex(0) }, [id])
+  useEffect(() => { if (item && !isPicture) setIsFull(false) }, [item, isPicture])
 
   useEffect(() => {
     let current = true
@@ -121,6 +143,9 @@ export function ItemView({ id }: { id: string }) {
     setTimeout(done, 240)
   }, [id, reduced])
 
+
+  const words = item?.type === 'note' ? item.note : item?.type === 'link' ? item.url : ''
+
   const go = useCallback((to: string | null) => { if (to) navigate({ item: to }, 'replace') }, [])
 
   const moveToBin = useCallback(() => {
@@ -137,7 +162,12 @@ export function ItemView({ id }: { id: string }) {
         if (event.key === 'Escape') (event.target as HTMLElement).blur()
         return
       }
+      if (document.fullscreenElement) {
+        if (event.key === 'Escape') void document.exitFullscreen()
+        return
+      }
       if (event.key === 'Escape') close()
+      else if (event.key === 'f' && isPicture && !event.metaKey && !event.ctrlKey) setIsFull(true)
       else if (event.key === 'ArrowLeft') go(previous)
       else if (event.key === 'ArrowRight') go(next)
       else if (event.key === 'Backspace' || event.key === 'Delete') moveToBin()
@@ -145,7 +175,7 @@ export function ItemView({ id }: { id: string }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [close, go, id, item?.image, moveToBin, next, previous])
+  }, [close, go, id, isPicture, item?.image, moveToBin, next, previous])
 
   useEffect(() => { if (missing) navigate({ item: '' }, 'replace') }, [missing])
 
@@ -169,10 +199,12 @@ export function ItemView({ id }: { id: string }) {
       <header className={styles.top} data-drag>
         <Button ref={back} variant="ghost" size="sm" onClick={close}><Icon icon={ArrowLeft01Icon} />Back</Button>
         <span className={styles.steps}>
+          {isPicture && <Tooltip content="Full size"><Button variant="ghost" size="sm" iconOnly aria-label="Full size" onClick={() => setIsFull(true)}><Icon icon={FullScreenIcon} /></Button></Tooltip>}
+          {item && (isPicture || words) && <CopyButton key={item.id} copy={() => isPicture ? window.crumbs.copyImage(item.id) : navigator.clipboard.writeText(words)} />}
           {item && item.type !== 'file' && (item.media || item.image) && <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [
             { label: 'Open', onSelect: () => openFile(item) },
             { label: 'Show in folder', onSelect: () => showInFolder(item) },
-            ...(item.image ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : [])
+            ...(item.image && !isPicture ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : [])
           ])}><Icon icon={MoreHorizontalIcon} /></Button></Tooltip>}
           <Tooltip content="Move to bin"><Button variant="ghost" size="sm" iconOnly aria-label="Move to bin" onClick={moveToBin}><Icon icon={Delete02Icon} /></Button></Tooltip>
           <Tooltip content="Previous"><Button variant="ghost" size="sm" iconOnly aria-label="Previous" disabled={!previous} onClick={() => go(previous)}><Icon icon={ArrowLeft01Icon} /></Button></Tooltip>
@@ -187,7 +219,7 @@ export function ItemView({ id }: { id: string }) {
             : item.image
               ? <img ref={picture as React.RefObject<HTMLImageElement>} key={item.id} className={styles.picture} src={page?.image ?? item.image} alt={item.title} data-fades={fadesInto(item.colorsByDominance[0])}
                 style={{ '--ratio': ratio, '--widest': `${(page?.width ?? item.width) * 2}px`, backgroundColor: item.colorsByDominance[0] } as CSSProperties}
-                draggable onDragStart={event => { event.preventDefault(); dragPictureOut(item.id) }} onContextMenu={copyPicture(item)} />
+                onClick={() => setIsFull(true)} draggable onDragStart={event => { event.preventDefault(); dragPictureOut(item.id) }} onContextMenu={copyPicture(item)} />
               : item.type === 'note'
                 ? <textarea ref={picture as React.RefObject<HTMLTextAreaElement>} key={item.id} className={styles.words} aria-label="Note" value={note?.id === item.id ? note.text : item.note}
                   onChange={event => writeNote(event.target.value)} />
@@ -218,6 +250,7 @@ export function ItemView({ id }: { id: string }) {
           </Button>}
           <Button variant="secondary" size="sm" onClick={event => pickBoard([item], event.currentTarget)}><Icon icon={FolderAddIcon} />Add to board</Button>
           {!item.isPrivate && <Button variant="secondary" size="sm" onClick={() => askAbout({ items: [item] })}><Icon icon={Message01Icon} />Ask about this</Button>}
+          {!item.isPrivate && <Button variant="secondary" size="sm" onClick={event => void pickAgent([item.id], event.currentTarget)}><Icon icon={SentIcon} />Send to agent</Button>}
           {item.type === 'file' && item.mime.startsWith('text/') && item.media && <Button variant="secondary" size="sm"
             onClick={() => void fetch(item.media).then(reply => reply.text()).then(text => navigator.clipboard.writeText(text)).then(() => toast({ title: 'Copied' }), error => toast({ type: 'error', title: 'Could not copy this file', description: problemText(error) }))}>
             <Icon icon={Copy01Icon} />Copy text
@@ -274,5 +307,6 @@ export function ItemView({ id }: { id: string }) {
 
       </>}
     </ScrollArea>
+    {isFull && isPicture && item && <FullView image={page?.image ?? item.image} title={item.title} onClose={() => setIsFull(false)} onStep={by => go(by > 0 ? next : previous)} />}
   </section>
 }

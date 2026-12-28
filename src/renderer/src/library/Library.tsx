@@ -8,7 +8,7 @@ import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import { ScrollArea } from '@/components/arc/scroll-area/scroll-area'
 import { SearchField } from '@/components/arc/search-field/search-field'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
-import { useBin, useBoardPicker, useStylePicker } from '@/app/actions'
+import { useAgentPicker, useBin, useBoardPicker, useStylePicker } from '@/app/actions'
 import { useAppData, useItems } from '@/app/data'
 import { itemSequence, morph } from '@/app/morph'
 import { chatRoute, navigate } from '@/app/route'
@@ -33,9 +33,10 @@ export function useTileActions(items: Item[], extra?: (item: Item) => { label: s
   const showMenu = useMenu()
   const pickBoard = useBoardPicker()
   const pickStyle = useStylePicker()
+  const pickAgent = useAgentPicker()
   const bin = useBin()
-  const latest = useRef({ items, showMenu, pickBoard, pickStyle, bin, extra })
-  latest.current = { items, showMenu, pickBoard, pickStyle, bin, extra }
+  const latest = useRef({ items, showMenu, pickBoard, pickStyle, pickAgent, bin, extra })
+  latest.current = { items, showMenu, pickBoard, pickStyle, pickAgent, bin, extra }
 
   return useMemo<TileActions>(() => ({
     mode: 'open',
@@ -50,6 +51,7 @@ export function useTileActions(items: Item[], extra?: (item: Item) => { label: s
         { label: 'Open', onSelect: () => navigate({ item: item.id }) },
         { label: 'Add to board', onSelect: () => latest.current.pickBoard(chosen, at) },
         { label: 'Add to style', onSelect: () => latest.current.pickStyle(chosen, at) },
+        ...(chosen.some(({ isPrivate }) => !isPrivate) ? [{ label: 'Send to agent', onSelect: () => void latest.current.pickAgent(targets, at) }] : []),
         ...(item.image ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : []),
         ...(item.type === 'file' ? [{ label: 'Show in folder', onSelect: () => void window.crumbs.showInFolder(item.id) }] : []),
         ...(item.url ? [{ label: 'Open original page', onSelect: () => void window.crumbs.openUrl(item.url) }] : []),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -207,6 +207,23 @@ try {
     await closeNote()
     const item = await newest()
     assert.deepEqual([await countOf(), item.width, item.height], [before + 1, 180, 150])
+  })
+
+  await captureStep('a moving picture is seen as a video and one click records it', async () => {
+    const before = await countOf()
+    await openOverlay()
+    await pointAt(660, 490)
+    await session.overlay.locator('.part-label span[data-on]', { hasText: 'Video' }).waitFor()
+    screenShot('moving-picture')
+    await click(660, 491)
+    await session.dock.getByRole('button', { name: 'Stop' }).waitFor()
+    await sleep(1200)
+    await session.dock.getByRole('button', { name: 'Stop' }).click()
+    await until('clip saved', async () => (await countOf()) === before + 1)
+    await closeNote()
+    const item = await newest()
+    assert.equal(item.type, 'video')
+    assert.ok(Math.abs(item.width - 480) <= 4 && Math.abs(item.height - 270) <= 4, `${item.width}x${item.height}`)
   })
 
   await captureStep('E freezes what was on the screen', async () => {
@@ -440,6 +457,20 @@ try {
     await until('a note', async () => (await countOf()) === before + 5)
     const kinds = (await items({ limit: 5 })).items.map(({ type }) => type).sort()
     assert.deepEqual(kinds, ['file', 'image', 'link', 'note', 'sound'])
+  })
+
+  await step('sent to an agent, saves arrive as files with their details', async () => {
+    await session.app.evaluate(({ app, shell }) => {
+      app.getApplicationNameForProtocol = (link) => (link === 'codex://' ? 'Codex' : '')
+      shell.openExternal = async (link) => { globalThis.sentLink = link }
+    })
+    const item = await newest()
+    const sent = await session.library.evaluate(async (id) => [await window.crumbs.agentApps(), await window.crumbs.sendToAgent('codex', [id])], item.id)
+    assert.deepEqual(sent, [['codex'], { sent: 1, keptPrivate: 0 }])
+    const link = new URL(await session.app.evaluate(() => globalThis.sentLink))
+    const folder = link.searchParams.get('path')
+    assert.ok(link.href.startsWith('codex://new?') && link.searchParams.get('prompt').includes(folder), link.href)
+    assert.ok((await readFile(join(folder, 'crumbs.md'), 'utf8')).startsWith('# Saved in Crumbs'))
   })
 
   await step('a transparent picture gets a light thumbnail and copies', async () => {

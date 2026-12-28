@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent, Ref } from 'react'
 import type { Item } from '@shared/types'
-import { VolumeHighIcon, VolumeMute01Icon } from '@hugeicons/core-free-icons'
+import { FullScreenIcon, VolumeHighIcon, VolumeMute01Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { sound, useSound } from '@/app/sound'
 import { clock, playedFraction, secondsAt } from '@/ui/format'
@@ -13,9 +13,9 @@ import styles from './Players.module.css'
 
 const KEY_STEP = 0.05
 
-function usePlayerKeys(toggle: () => void, mute?: () => void) {
-  const latest = useRef({ toggle, mute })
-  latest.current = { toggle, mute }
+function usePlayerKeys(toggle: () => void, mute?: () => void, fill?: () => void) {
+  const latest = useRef({ toggle, mute, fill })
+  latest.current = { toggle, mute, fill }
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       const target = event.target as HTMLElement
@@ -23,6 +23,7 @@ function usePlayerKeys(toggle: () => void, mute?: () => void) {
       if (event.key === ' ' && target.closest('button, [role="slider"], [role="switch"], summary')) return
       if (event.key === ' ' || event.key === 'k') { event.preventDefault(); latest.current.toggle() }
       else if (event.key === 'm' && latest.current.mute) latest.current.mute()
+      else if (event.key === 'f' && latest.current.fill) latest.current.fill()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -86,11 +87,19 @@ export function VideoPlayer({ item, ratio, ref }: { item: Item; ratio: number; r
     node.currentTime = secondsAt(fraction, node.duration, item.durationMs)
     setProgress(Math.min(1, Math.max(0, fraction)))
   }
-  usePlayerKeys(toggle, () => setMuted(now => !now))
+  const fill = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else {
+      const player = video.current?.parentElement
+      player?.focus()
+      void player?.requestFullscreen().catch(() => undefined)
+    }
+  }
+  usePlayerKeys(toggle, () => setMuted(now => !now), fill)
 
-  return <div ref={ref} className={`${view.picture} ${styles.player}`} style={{ '--ratio': ratio, backgroundColor: item.colorsByDominance[0] } as CSSProperties}>
+  return <div ref={ref} tabIndex={-1} className={`${view.picture} ${styles.player}`} style={{ '--ratio': ratio, backgroundColor: item.colorsByDominance[0] } as CSSProperties}>
     <video ref={video} src={item.media} poster={item.image || undefined} muted={muted} loop playsInline autoPlay disablePictureInPicture aria-label={item.title}
-      onClick={toggle} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => setBroken(true)}
+      onClick={toggle} onDoubleClick={fill} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => setBroken(true)}
       onLoadedMetadata={event => { if (Number.isFinite(event.currentTarget.duration)) setSeconds(event.currentTarget.duration) }} />
     {broken
       ? <p className={styles.broken} role="alert">This video can not be played here. Drag it out of Crumbs to open it in another app.</p>
@@ -98,6 +107,7 @@ export function VideoPlayer({ item, ratio, ref }: { item: Item; ratio: number; r
         <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}><Icon icon={playing ? PauseGlyph : PlayGlyph} /></button>
         <Scrub className={styles.scrub} progress={progress} totalMs={totalMs} onSeek={seek} onToggle={toggle}><span><span style={{ width: `${progress * 100}%` }} /></span></Scrub>
         <button type="button" aria-label={muted ? 'Turn sound on' : 'Turn sound off'} aria-pressed={!muted} onClick={() => setMuted(now => !now)}><Icon icon={muted ? VolumeMute01Icon : VolumeHighIcon} /></button>
+        <button type="button" aria-label="Full screen" onClick={fill}><Icon icon={FullScreenIcon} /></button>
       </div>}
   </div>
 }

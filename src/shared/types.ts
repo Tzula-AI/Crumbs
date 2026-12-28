@@ -1,3 +1,4 @@
+import type { AgentApp, AgentTarget, SentToAgent } from './agents'
 import type { CaptureApi } from './capture'
 import type { AiProvider, SignInProvider } from './providers'
 
@@ -305,6 +306,8 @@ export interface CrumbsApi {
   openFile(id: string): Promise<'opened' | 'shown-in-folder'>
   showInFolder(id: string): Promise<void>
   startDrag(id: string): void
+  agentApps(): Promise<AgentApp[]>
+  sendToAgent(target: AgentTarget, itemIds: string[]): Promise<SentToAgent>
 
   shortcutProblems(): Promise<ShortcutName[]>
   onShortcutProblemsChange(cb: (problems: ShortcutName[]) => void): () => void

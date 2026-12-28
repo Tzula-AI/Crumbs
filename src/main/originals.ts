@@ -2,7 +2,7 @@ import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { Item } from '@shared/types'
 
-const KEPT_FOR_MS = 7 * 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
 const LONGEST_NAME = 120
 const OPENS_SAFELY = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'tif', 'tiff', 'heic', 'ico', 'psd', 'ai', 'fig', 'sketch', 'xd',
@@ -31,8 +31,8 @@ export async function copyWithOriginalName(folder: string, item: Item, storedPat
   return copy
 }
 
-export async function removeOldCopies(folder: string): Promise<void> {
-  const oldest = Date.now() - KEPT_FOR_MS
+export async function removeOldCopies(folder: string, keptForDays = 7): Promise<void> {
+  const oldest = Date.now() - keptForDays * DAY_MS
   for (const name of await readdir(folder).catch(() => [])) {
     const place = join(folder, name)
     const { mtimeMs } = await stat(place).catch(() => ({ mtimeMs: 0 }))

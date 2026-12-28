@@ -9,7 +9,7 @@ import { DelayedSave } from '@/app/unsaved'
 import { InlineEdit } from '@/components/arc/inline-edit/inline-edit'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
-import { problemText } from '@/app/actions'
+import { problemText, useAgentPicker } from '@/app/actions'
 import { itemSequence, morph } from '@/app/morph'
 import { navigate, placeRoute } from '@/app/route'
 import selectionStyles from '@/library/SelectionBar.module.css'
@@ -39,6 +39,7 @@ const MAX_PLAYING = 12
 export function BoardCanvas({ boardId }: { boardId: string }) {
   const { toast } = useToastStack()
   const showMenu = useMenu()
+  const pickAgent = useAgentPicker()
   const deleteBoard = useDeleteBoard()
   const surface = useRef<HTMLDivElement>(null)
   const world = useRef<HTMLDivElement>(null)
@@ -385,7 +386,8 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         <Button variant="secondary" size="sm" disabled={empty} onClick={() => askAbout({ about: { kind: 'board', id: boardId, name } })}>Ask about this</Button>
         <Button variant="secondary" size="sm" disabled={placements.length < 2} onClick={tidyUp}>Tidy up</Button>
         <Button variant="secondary" size="sm" disabled={empty} loading={exporting} onClick={() => void exportPicture()}>Export picture</Button>
-        <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [
+        <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={({ currentTarget: more }) => showMenu(more, [
+          ...(empty ? [] : [{ label: 'Send to agent', onSelect: () => void pickAgent(placements.map(({ itemId }) => itemId), more) }]),
           { label: 'Delete board', destructive: true, onSelect: () => void deleteBoard(boardId, true) }
         ])}><Icon icon={MoreHorizontalIcon} /></Button></Tooltip>
       </span>

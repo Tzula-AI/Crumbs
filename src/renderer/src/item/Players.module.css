@@ -1,5 +1,8 @@
-.player { position: relative; overflow: hidden; }
+.player { position: relative; overflow: hidden; outline: 0; }
 .player video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.player:fullscreen { width: 100vw; height: 100vh; border-radius: 0; background: #000 !important; }
+.player:fullscreen video { object-fit: contain; }
+.player:fullscreen .controls { left: 50%; right: auto; width: min(720px, calc(100vw - 48px)); transform: translateX(-50%); }
 .controls { position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); display: flex; align-items: center; gap: var(--space-3); height: 44px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--picture-scrim); color: var(--on-picture); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .controls button { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-pill); }
 .controls button:hover { background: var(--picture-scrim-strong); }

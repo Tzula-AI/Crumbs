@@ -23,11 +23,14 @@ import { byteRange } from './media-range'
 import { copyWithOriginalName, opensSafely, removeOldCopies } from './originals'
 import { shortcutNames, Shortcuts } from './shortcuts'
 import { screenPermission } from './screenshot'
+import { AgentPost } from './send-to-agent'
+import type { AgentTarget } from '@shared/agents'
 import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
 
 const QUIT_DEADLINE_MS = 8000
 const LAST_STEP_MS = 1500
 const PAGE_SAVE_LIMIT_MS = 2000
+const SENT_KEPT_FOR_DAYS = 30
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 
 if (process.platform === 'win32') app.setAppUserModelId('ai.tzula.crumbs')
@@ -215,6 +218,7 @@ const surfacePages = () => session.fromPartition('surfaces')
 const dockPages = () => session.fromPartition('dock')
 const ownPages = () => [session.defaultSession, surfacePages(), dockPages()]
 const copiesFolder = () => join(app.getPath('userData'), 'opened')
+const sentFolder = () => join(app.getPath('userData'), 'sent-to-agents')
 
 async function originalOf(id: string): Promise<string> {
   const item = await engine.get(id)
@@ -250,7 +254,7 @@ function serveMedia(): void {
 
 function lockDownPages(): void {
   for (const pages of ownPages()) pages.setPermissionRequestHandler((contents, permission, respond) =>
-    respond(isOwnPage(contents.getURL()) && (permission === 'clipboard-sanitized-write' || (capture.isRecorder(contents) && (permission === 'media' || permission === 'display-capture')))))
+    respond(isOwnPage(contents.getURL()) && (permission === 'clipboard-sanitized-write' || (permission === 'fullscreen' && contents === library?.webContents) || (capture.isRecorder(contents) && (permission === 'media' || permission === 'display-capture')))))
 }
 
 function connectPages(): void {
@@ -281,6 +285,14 @@ function connectPages(): void {
     return 'shown-in-folder'
   })
   handle('showInFolder', async (id: string) => shell.showItemInFolder(await originalOf(id)))
+  const agents = new AgentPost({
+    engine, folder: sentFolder(),
+    isInstalled: (scheme) => app.getApplicationNameForProtocol(scheme) !== '',
+    open: (link) => shell.openExternal(link),
+    copy: (text) => clipboard.writeText(text)
+  })
+  handle('agentApps', () => agents.apps())
+  handle('sendToAgent', (target: AgentTarget, ids: string[]) => agents.send(target, ids))
   handle('folder:list', async (path: string) => {
     const files = await filesInFolder(path)
     for (const file of files ?? []) filesToRead.add(file)
@@ -396,6 +408,7 @@ async function start(): Promise<void> {
   applySettings(settings)
   app.on('browser-window-focus', () => shortcuts.retryMissing())
   void removeOldCopies(copiesFolder())
+  void removeOldCopies(sentFolder(), SENT_KEPT_FOR_DAYS)
   await connect.start().catch((error) => console.error('Browsers and agents can not connect:', plainMessage(error)))
   showLibrary()
   const taken = shortcuts.problems.map((name) => settings[name]).join()
