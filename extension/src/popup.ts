@@ -1,5 +1,6 @@
 import { icon, make, type IconName } from './make'
 import { askBackground, plainMessage } from './messages'
+import { EVERY_PAGE } from './safari'
 
 interface Status {
   state: 'missing' | 'off' | 'closed' | 'ready'
@@ -32,7 +33,7 @@ function recordArea(): void {
 }
 
 function showMenu({ canReadPages }: Status): void {
-  const allow = () => void chrome.permissions.request({ origins: ['<all_urls>'] }).then((isAllowed) => isAllowed && void show())
+  const allow = () => void chrome.permissions.request(EVERY_PAGE).then((isAllowed) => isAllowed && void show())
   main.replaceChildren(make('div', { class: 'menu', role: 'menu', 'aria-label': 'Crumbs' },
     item('page', 'Save this page', savePage),
     item('record', 'Record an area', recordArea),

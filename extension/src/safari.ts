@@ -2,6 +2,7 @@ import { NOT_OPEN } from '@shared/bridge'
 import { isProof, prove, type SafariPlace } from '@shared/safari'
 
 export const isSafari = location.protocol === 'safari-web-extension:'
+export const EVERY_PAGE: ChromeOrigins = { origins: isSafari ? ['http://*/*', 'https://*/*'] : ['<all_urls>'] }
 
 const nextMessage = (socket: WebSocket) => new Promise<Record<string, unknown>>((done, fail) => {
   socket.addEventListener('message', ({ data }) => done(JSON.parse(String(data)) as Record<string, unknown>), { once: true })

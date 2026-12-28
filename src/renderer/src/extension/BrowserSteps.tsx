@@ -22,7 +22,7 @@ function stepsFor({ name, kind, isLasting }: BrowserFound): StepWords[] {
     { words: <>In Safari, open Settings, then Advanced, and turn on Show features for web developers.</> },
     { words: <>Open Developer in the same window and press <Pressed>Add Temporary Extension</Pressed>. Safari may ask for your password.</> },
     { words: <>Press <Kbd keys="mod+shift+g" platform="mac" size="sm" />, paste this folder, press <Kbd keys="enter" platform="mac" size="sm" />, then press <Pressed>Select</Pressed>.</>, shows: 'path' },
-    { words: <>Press the Crumbs button in the Safari toolbar and allow it on every website.</> }
+    { words: <>Open Extensions in the same window, choose Crumbs and press <Pressed>Always Allow on Every Website</Pressed>.</> }
   ]
   const open: StepWords = { words: <>Open this address in {name}.</>, shows: 'address' }
   if (kind === 'chromium') return [open, { words: <>Turn on Developer mode.</> }, { words: <>Press <Pressed>Load unpacked</Pressed> and choose this folder.</>, shows: 'path' }]
