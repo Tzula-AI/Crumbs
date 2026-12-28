@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+node scripts/check-secrets.mjs --staged
 npm run --silent check:source
 npm run --silent typecheck
 npm run --silent check:unused
