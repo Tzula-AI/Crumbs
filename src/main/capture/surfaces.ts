@@ -31,6 +31,7 @@ export class Surface {
   private hiding: NodeJS.Timeout | undefined
   private resting: NodeJS.Timeout | undefined
   private isShown = false
+  private look = ''
 
   constructor(private readonly name: SurfaceName, private readonly options: SurfaceOptions) {
     if (!options.closesAtRest) this.openedPage = this.openPage()
@@ -86,6 +87,7 @@ export class Surface {
       page.isLoaded = false
       await loadPage(window, 'capture', this.name).catch(() => {})
       page.isLoaded = true
+      if (this.look) window.webContents.send('surface:look', this.look)
     }
     window.webContents.on('render-process-gone', () => {
       if (mayClose() || window.isDestroyed()) return
@@ -154,6 +156,11 @@ export class Surface {
     void page.loading.then(() => {
       if (!page.window.isDestroyed()) page.window.webContents.send(channel, value)
     })
+  }
+
+  markAs(look: string): void {
+    this.look = look
+    if (this.openedPage?.isLoaded) this.send('surface:look', look)
   }
 
   owns(contents: Electron.WebContents): boolean {

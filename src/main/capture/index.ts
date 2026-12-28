@@ -10,6 +10,7 @@ import { pageOfWindow, readFrontPage, readPlayingSong, type FrontPage } from '..
 import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround, toPixels } from '../geometry'
 import { askForScreenPermission, mayCaptureScreen, screenSource, shootDisplay } from '../screenshot'
 import { DetectedParts } from './detected-source'
+import { addGlass } from './glass'
 import { lookOf } from './looks'
 import type { CaptureMemory } from './memory'
 import { Parts, type PartSource } from './parts'
@@ -130,6 +131,7 @@ export class Capture {
       onCrash: () => this.recoverFrom(name)
     })
     this.button = surface('button', BUTTON, BUTTON)
+    if (addGlass(this.button.window)) this.button.markAs('glass')
     this.overlay = surface('overlay', this.display.bounds.width, this.display.bounds.height)
     this.dock = surface('dock', DOCK.width, DOCK.height)
     this.overlay.window.on('blur', () => void this.leaveWhenFocusMoved())

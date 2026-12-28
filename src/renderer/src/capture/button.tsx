@@ -84,7 +84,6 @@ export function CaptureButton() {
         <motion.span
           key={face}
           className="face"
-          data-face={face}
           initial={{ scale: 0.4, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.4, opacity: 0 }}

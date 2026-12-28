@@ -114,6 +114,7 @@ const api = {
   capture
 } as unknown as CrumbsApi
 
+ipcRenderer.on('surface:look', (_event, look: string) => { document.documentElement.dataset.look = look })
 ipcRenderer.on('media:read', (_event, { request, bytes, mime, name }: { request: string; bytes: Uint8Array<ArrayBuffer>; mime: string; name: string }) => {
   void readFile(new File([bytes], name, { type: mime })).then((input) => ipcRenderer.send('media:facts', request, input))
 })
