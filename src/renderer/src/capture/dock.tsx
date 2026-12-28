@@ -52,13 +52,13 @@ function View({ showing, recording, onRecorded }: { showing: Showing; recording:
   switch (showing.view) {
     case 'note': return <NoteField saved={showing.saved} message={showing.message} recording={recording} />
     case 'saved': return <Saved />
-    case 'removed': return <Brief ms={TICK_MS}><div className="pill removed" data-solid="" role="status">Removed</div></Brief>
+    case 'removed': return <Brief ms={TICK_MS}><div className="pill removed" data-solid="" data-glass="drawn native" role="status">Removed</div></Brief>
     case 'pages': return <Pages thumbs={showing.thumbs} />
     case 'recording': return <RecorderControl isSoundOnly={showing.isSoundOnly} isInsideRegion={showing.isInsideRegion} onRecorded={onRecorded} />
     case 'problem':
       if (showing.problem === 'permission') return <NoPermission />
       if (showing.problem === 'shortcut') return <TakenShortcut accelerator={showing.accelerator} />
-      return <Brief ms={PROBLEM_MS}><div className="pill problem" data-solid="" role="alert">{showing.message}</div></Brief>
+      return <Brief ms={PROBLEM_MS}><div className="pill problem" data-solid="" data-glass="drawn native" role="alert">{showing.message}</div></Brief>
   }
 }
 
@@ -113,7 +113,7 @@ function Brief({ ms, children }: { ms: number; children: ReactNode }) {
 function Saved() {
   return (
     <Brief ms={TICK_MS}>
-      <motion.div className="pill saved" data-solid="" role="status" initial={{ scale: 0.7 }} animate={{ scale: 1 }} transition={spring}>
+      <motion.div className="pill saved" data-solid="" data-glass="drawn native" role="status" initial={{ scale: 0.7 }} animate={{ scale: 1 }} transition={spring}>
         <button type="button" aria-label="Saved. Open in Crumbs" title="Open in Crumbs" onClick={() => dock.openSavedItem()}><Check size={20} strokeWidth={2.25} /></button>
       </motion.div>
     </Brief>
@@ -123,7 +123,7 @@ function Saved() {
 function NoPermission() {
   return (
     <div className="dock">
-      <div className="pill problem" data-solid="" role="alert">
+      <div className="pill problem" data-solid="" data-glass="drawn native" role="alert">
         Crumbs can’t see your screen.
         <Button size="sm" onClick={() => { void crumbs.openScreenPermissionSettings(); dock.dismiss() }}>Allow access</Button>
       </div>
@@ -134,7 +134,7 @@ function NoPermission() {
 function TakenShortcut({ accelerator }: { accelerator: string }) {
   return (
     <Brief ms={SHORTCUT_PROBLEM_MS}>
-      <div className="pill problem" data-solid="" role="alert">
+      <div className="pill problem" data-solid="" data-glass="drawn native" role="alert">
         Another app uses {formatShortcut(acceleratorToShortcut(accelerator, crumbs.platform), crumbs.platform === 'darwin' ? 'mac' : 'other').text}
         <Button size="sm" onClick={() => { dock.openSettings(); dock.dismiss() }}>Change shortcut</Button>
       </div>
@@ -152,7 +152,7 @@ function Pages({ thumbs }: { thumbs: string[] }) {
   }, [])
   return (
     <div className="dock">
-      <div className="pill pages" data-solid="" role="group" aria-label="Pages">
+      <div className="pill pages" data-solid="" data-glass="drawn native" role="group" aria-label="Pages">
         {thumbs.map((thumb, index) => <img key={index} className="thumb" src={thumb} alt="" />)}
         <Button size="sm" onClick={() => dock.finishPages()}>Done</Button>
       </div>
@@ -212,13 +212,13 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
       {isPicking && <BoardPicker chosen={board} onChoose={(choice) => { setBoard(choice); setPicking(false) }} onClose={() => setPicking(false)} />}
       {words && !isPicking && <Words words={words} />}
       {offersExtension && !words && !message && !isPicking && (
-        <p className="pill message offer" data-solid="">
+        <p className="pill message offer" data-solid="" data-glass="drawn native">
           The browser extension saves the original file.
           <Button size="sm" onClick={() => dock.openSettings()}>Set it up</Button>
         </p>
       )}
-      {message && !isPicking && <p className="pill message" data-solid="" role="status">{message}</p>}
-      <motion.div className="pill field" data-solid="" initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring}>
+      {message && !isPicking && <p className="pill message" data-solid="" data-glass="drawn native" role="status">{message}</p>}
+      <motion.div className="pill field" data-solid="" data-glass="drawn native" initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring}>
         <Thumb saved={saved} recording={recording} />
         <input ref={input} value={note} maxLength={4000} aria-label="Note" placeholder="Add a note" onChange={(event) => setNote(event.target.value)} onKeyDown={onKey} />
         <button ref={lock} type="button" className="pin lock" aria-label="Keep private" aria-pressed={isPrivate} title="Keep private" onClick={() => setPrivate(!isPrivate)} onKeyDown={onLockKey}>
@@ -236,17 +236,17 @@ function Words({ words }: { words: ReadWords }) {
   const [isCopied, setCopied] = useState(false)
   switch (words.state) {
     case 'off': return (
-      <p className="pill message offer" data-solid="">
+      <p className="pill message offer" data-solid="" data-glass="drawn native">
         Find by meaning can read this text.
         <Button size="sm" onClick={() => dock.openSettings()}>Turn on</Button>
       </p>
     )
-    case 'downloading': return <p className="pill message" data-solid="" role="status">Find by meaning is still downloading</p>
-    case 'reading': return <p className="pill message" data-solid="" role="status">Reading the text</p>
-    case 'none': return <p className="pill message" data-solid="" role="status">No text found</p>
-    case 'failed': return <p className="pill message" data-solid="" role="status">The text could not be read</p>
+    case 'downloading': return <p className="pill message" data-solid="" data-glass="drawn native" role="status">Find by meaning is still downloading</p>
+    case 'reading': return <p className="pill message" data-solid="" data-glass="drawn native" role="status">Reading the text</p>
+    case 'none': return <p className="pill message" data-solid="" data-glass="drawn native" role="status">No text found</p>
+    case 'failed': return <p className="pill message" data-solid="" data-glass="drawn native" role="status">The text could not be read</p>
     case 'read': return (
-      <section className="read-words" data-solid="" aria-label="Text in the picture">
+      <section className="read-words" data-solid="" data-glass="drawn native" aria-label="Text in the picture">
         <p>{words.words}</p>
         <div onMouseDown={(event) => event.preventDefault()}>
           <Button size="sm" variant="secondary" onClick={() => void navigator.clipboard.writeText(words.words).then(() => setCopied(true))}>{isCopied ? 'Copied' : 'Copy'}</Button>
@@ -302,7 +302,7 @@ function BoardPicker({ chosen, onChoose, onClose }: { chosen: Board | null; onCh
 
   const row = (index: number) => ({ ref: index === active ? activeRow : undefined, 'data-active': index === active || undefined, onPointerMove: () => setActive(index) })
   return (
-    <motion.div className="boards" data-solid="" role="menu" aria-label="Boards" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring}>
+    <motion.div className="boards" data-solid="" data-glass="drawn native" role="menu" aria-label="Boards" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring}>
       <input ref={input} value={filter} aria-label={isNaming ? 'Board name' : 'Find a board'} placeholder={isNaming ? 'Board name' : 'Find a board'} maxLength={120}
         onChange={(event) => { setFilter(event.target.value); setActive(0); setProblem('') }} onKeyDown={onKey} />
       {problem && <p role="alert">{problem}</p>}
@@ -449,7 +449,7 @@ function RecorderControl({ isSoundOnly, isInsideRegion, onRecorded }: { isSoundO
   const round = 2 * Math.PI * 7
   return (
     <div className="dock" data-place="middle">
-      <div className="pill recorder" data-solid="" role="group" aria-label={isSoundOnly ? 'Recording sound' : 'Recording'}>
+      <div className="pill recorder" data-solid="" data-glass="drawn native" role="group" aria-label={isSoundOnly ? 'Recording sound' : 'Recording'}>
         {isInsideRegion ? <span className="hint">Press {stopKeys} to stop</span> : (
           <>
             <time title="Stops by itself at 1:00">

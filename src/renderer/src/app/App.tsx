@@ -20,6 +20,7 @@ import { LIBRARY_HOME, navigate, useRoute } from './route'
 import { Sidebar } from './Sidebar'
 import { sound } from './sound'
 import { saveUnfinished } from './unsaved'
+import { GlassBend } from '@/ui/GlassBend'
 import styles from './App.module.css'
 
 function useTheme() {
@@ -91,7 +92,8 @@ export function App() {
   return <ToastStackProvider>
     <AppDataProvider>
       <MenuProvider><Shell /></MenuProvider>
-      <ToastStack position="bottom-center" />
+      <ToastStack position="bottom-center" className="glass-toasts" />
+      <GlassBend />
     </AppDataProvider>
   </ToastStackProvider>
 }

@@ -51,7 +51,7 @@ function Review({ suggestion }: { suggestion: StyleSuggestion }) {
   return <TileActionsContext.Provider value={REVIEWING}>
     <header className={board.bar} data-drag>
       <InlineEdit as="h1" variant="title" label="Style name" value={name} className={board.title} validate={next => next.trim() ? null : 'Give the style a name'} onSave={next => setName(next.trim())} />
-      <span className={board.tools}>
+      <span className={board.tools} data-glass="bar">
         <Button variant="ghost" size="sm" onClick={() => decline(suggestion, 'never')}>Don’t suggest this</Button>
         <Button variant="ghost" size="sm" onClick={() => decline(suggestion, 'later')}>Not now</Button>
         <Button size="sm" disabled={!kept} loading={creating} onClick={() => void create()}>Create style</Button>

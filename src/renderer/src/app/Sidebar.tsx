@@ -50,7 +50,7 @@ export function Sidebar({ route }: { route: Route }) {
     <span className={styles.name}>{entry.name}</span>
   </button>
 
-  return <nav className={styles.side} aria-label="Crumbs" inert={!!route.item}>
+  return <nav className={styles.side} data-glass="" aria-label="Crumbs" inert={!!route.item}>
     <div className={styles.top} data-drag />
     {place(route.view === 'library', LIBRARY_HOME, <><Icon icon={AllBookmarkIcon} />Library</>)}
     {place(route.view === 'chat', chatRoute(), <><Icon icon={Message01Icon} />Chat</>)}

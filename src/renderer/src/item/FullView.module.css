@@ -5,11 +5,11 @@
 .area img[data-grows] { cursor: zoom-in; }
 .area[data-actual] img[data-grows] { cursor: grab; }
 .area[data-actual] img[data-grows]:active { cursor: grabbing; }
-.bar { position: absolute; left: 50%; bottom: var(--space-6); display: flex; align-items: center; gap: var(--space-1); height: 44px; padding: 0 6px 0 var(--space-4); border-radius: var(--radius-pill); background: var(--picture-scrim); color: var(--on-picture); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(-50%); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.bar { position: absolute; left: 50%; bottom: var(--space-6); display: flex; align-items: center; gap: var(--space-1); height: 44px; padding: 0 6px 0 var(--space-4); border-radius: var(--radius-pill); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(-50%); }
 .bar span { margin-right: var(--space-2); }
 .bar button { height: 32px; padding: 0 var(--space-3); border-radius: var(--radius-pill); font-weight: 500; }
 .bar .close { display: grid; place-items: center; width: 32px; padding: 0; }
-.bar button:hover { background: var(--picture-scrim-strong); }
-.bar button:focus-visible { outline: 2px solid var(--on-picture); outline-offset: -2px; }
+.bar button:hover { background: var(--glass-press); }
+.bar button:focus-visible { outline: 2px solid var(--glass-ink); outline-offset: -2px; }
 @keyframes arrive { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .view { animation: none; } }

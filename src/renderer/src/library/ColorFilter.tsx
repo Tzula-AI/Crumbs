@@ -23,7 +23,7 @@ export function ColorFilter({ value, onChange }: { value: HexColor | ''; onChang
   return <Popover open={open} onOpenChange={setOpen}>
     <Tooltip content={value ? 'Change colour' : 'Search by colour'} hidden={quietTip}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" iconOnly aria-label={value ? `Colour ${value}` : 'Search by colour'} onPointerLeave={() => setQuietTip(false)} onBlur={() => setQuietTip(false)}>
+        <Button variant="ghost" size="sm" iconOnly data-glass="bar" aria-label={value ? `Colour ${value}` : 'Search by colour'} onPointerLeave={() => setQuietTip(false)} onBlur={() => setQuietTip(false)}>
           {value ? <span className={styles.current} style={{ backgroundColor: value }} /> : <Icon icon={PaintBoardIcon} />}
         </Button>
       </PopoverTrigger>

@@ -3,14 +3,14 @@
 .player:fullscreen { width: 100vw; height: 100vh; border-radius: 0; background: #000 !important; }
 .player:fullscreen video { object-fit: contain; }
 .player:fullscreen .controls { left: 50%; right: auto; width: min(720px, calc(100vw - 48px)); transform: translateX(-50%); }
-.controls { position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); display: flex; align-items: center; gap: var(--space-3); height: 44px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--picture-scrim); color: var(--on-picture); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.controls { position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); display: flex; align-items: center; gap: var(--space-3); height: 44px; padding: 0 var(--space-2); border-radius: var(--radius-pill); }
 .controls button { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-pill); }
-.controls button:hover { background: var(--picture-scrim-strong); }
-.controls :is(button, .scrub):focus-visible { outline: 2px solid var(--on-picture); outline-offset: 1px; }
+.controls button:hover { background: var(--glass-press); }
+.controls :is(button, .scrub):focus-visible { outline: 2px solid var(--glass-ink); outline-offset: 1px; }
 .scrub { flex: 1; display: grid; align-items: center; height: 32px; border-radius: var(--radius-pill); cursor: ew-resize; touch-action: none; }
-.scrub > span { display: block; height: 4px; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--on-picture) 30%, transparent); overflow: hidden; pointer-events: none; }
-.scrub > span > span { display: block; height: 100%; border-radius: inherit; background: var(--on-picture); }
-.broken { position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--picture-scrim-strong); color: var(--on-picture); }
+.scrub > span { display: block; height: 4px; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--glass-ink) 30%, transparent); overflow: hidden; pointer-events: none; }
+.scrub > span > span { display: block; height: 100%; border-radius: inherit; background: var(--glass-ink); }
+.broken { position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); }
 
 .soundStage { display: grid; gap: var(--space-6); width: min(100%, 760px); }
 .soundScrub { height: min(240px, 50cqh); box-sizing: border-box; padding: var(--space-10); border-radius: var(--radius-control); background: var(--surface-muted); color: var(--foreground); cursor: ew-resize; touch-action: none; }
