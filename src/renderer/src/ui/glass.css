@@ -1,0 +1,57 @@
+:root {
+  --glass-fill: oklch(100% 0 0 / .72);
+  --glass-fill-drawn: oklch(98% 0 0 / .82);
+  --glass-solid: oklch(100% 0 0);
+  --glass-backdrop: blur(12px) saturate(1.6) contrast(.82) brightness(1.1) url(#glass-bend);
+  --glass-ink: oklch(18% 0 0);
+  --glass-ink-soft: oklch(30% 0 0);
+  --glass-press: oklch(0% 0 0 / .07);
+  --glass-danger: oklch(38% .16 25);
+  --glass-success: oklch(34% .11 150);
+  --glass-sheen: linear-gradient(oklch(100% 0 0 / .5), oklch(100% 0 0 / 0) 46%, oklch(100% 0 0 / .14));
+  --glass-rim: inset 0 1px 0 oklch(100% 0 0 / .95), inset 0 -1px 0 oklch(100% 0 0 / .55), inset 0 0 0 1px oklch(100% 0 0 / .4), inset 0 0 8px oklch(100% 0 0 / .22);
+  --glass-cast: 0 0 0 .5px oklch(0% 0 0 / .16), 0 1px 2px oklch(0% 0 0 / .07), 0 10px 24px -10px oklch(0% 0 0 / .26);
+}
+:root[data-theme='dark'], [data-glass~='dark'] {
+  --glass-fill: oklch(22% .004 270 / .85);
+  --glass-fill-drawn: oklch(22% .004 270 / .93);
+  --glass-solid: oklch(21.5% .002 286);
+  --glass-backdrop: blur(12px) saturate(1.5) brightness(.45) url(#glass-bend);
+  --glass-ink: oklch(96% 0 0);
+  --glass-ink-soft: oklch(84% 0 0);
+  --glass-press: oklch(100% 0 0 / .08);
+  --glass-danger: oklch(86% .1 23);
+  --glass-success: oklch(86% .15 150);
+  --glass-sheen: linear-gradient(oklch(100% 0 0 / .07), oklch(100% 0 0 / 0) 46%, oklch(100% 0 0 / .03));
+  --glass-rim: inset 0 1px 0 oklch(100% 0 0 / .3), inset 0 -1px 0 oklch(100% 0 0 / .12), inset 0 0 0 1px oklch(100% 0 0 / .1), inset 0 0 9px oklch(100% 0 0 / .07);
+  --glass-cast: 0 0 0 .5px oklch(0% 0 0 / .45), 0 1px 2px oklch(0% 0 0 / .3), 0 10px 24px -10px oklch(0% 0 0 / .6);
+}
+
+:root:root :is([data-glass]:not(.orb), [data-radix-popper-content-wrapper] > *, .glass-toasts li > div) {
+  --foreground: var(--glass-ink);
+  --text-secondary: var(--glass-ink-soft);
+  --text-muted: var(--glass-ink-soft);
+  --surface-muted: var(--glass-press);
+  --border-subtle: var(--glass-press);
+  --danger: var(--glass-danger);
+  --success: var(--glass-success);
+  border-color: transparent;
+  background: var(--glass-sheen), var(--glass-fill);
+  color: var(--glass-ink);
+  box-shadow: var(--glass-rim), var(--glass-cast);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
+}
+:root:root [data-glass~='bar'] { --surface: transparent; --border: transparent; }
+:root:root [data-glass][data-glass~='drawn'] { background: var(--glass-sheen), var(--glass-fill-drawn); -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root:root :is([data-glass]:not(.orb), [data-radix-popper-content-wrapper] > *, .glass-toasts li > div) {
+    background: var(--glass-solid);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--glass-ink) 45%, transparent), var(--glass-cast);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+:root:root[data-look='glass'] [data-glass~='native'] { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }

@@ -58,7 +58,7 @@ export function BinPage() {
   return <TileActionsContext.Provider value={PICKING}>
     <header className={page.bar} data-drag>
       <h1>Bin</h1>
-      <Button variant="secondary" size="sm" disabled={!found.items.length} onClick={() => setAsking('empty')}>Empty bin</Button>
+      <Button variant="secondary" size="sm" data-glass="bar" disabled={!found.items.length} onClick={() => setAsking('empty')}>Empty bin</Button>
     </header>
     <ScrollArea className={lib.scroll} viewportClassName={lib.viewport} viewportRef={setViewport} fade={0} label="Bin">
       {!found.ready && <MasonrySkeleton />}

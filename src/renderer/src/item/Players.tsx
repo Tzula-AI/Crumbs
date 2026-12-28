@@ -102,8 +102,8 @@ export function VideoPlayer({ item, ratio, ref }: { item: Item; ratio: number; r
       onClick={toggle} onDoubleClick={fill} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => setBroken(true)}
       onLoadedMetadata={event => { if (Number.isFinite(event.currentTarget.duration)) setSeconds(event.currentTarget.duration) }} />
     {broken
-      ? <p className={styles.broken} role="alert">This video can not be played here. Drag it out of Crumbs to open it in another app.</p>
-      : <div className={styles.controls}>
+      ? <p className={styles.broken} data-glass="dark" role="alert">This video can not be played here. Drag it out of Crumbs to open it in another app.</p>
+      : <div className={styles.controls} data-glass="dark">
         <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}><Icon icon={playing ? PauseGlyph : PlayGlyph} /></button>
         <Scrub className={styles.scrub} progress={progress} totalMs={totalMs} onSeek={seek} onToggle={toggle}><span><span style={{ width: `${progress * 100}%` }} /></span></Scrub>
         <button type="button" aria-label={muted ? 'Turn sound on' : 'Turn sound off'} aria-pressed={!muted} onClick={() => setMuted(now => !now)}><Icon icon={muted ? VolumeMute01Icon : VolumeHighIcon} /></button>

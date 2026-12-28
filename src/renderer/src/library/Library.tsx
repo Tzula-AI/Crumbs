@@ -119,17 +119,17 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
 
   return <TileActionsContext.Provider value={actions}>
     {firstRun ? <div className={styles.blankBar} data-drag /> : <header className={styles.bar} data-drag>
-      <div className={styles.search} data-no-drag>
+      <div className={styles.search} data-glass="bar" data-no-drag>
         <SearchField ref={searchRef} label="Search" value={draft} onValueChange={setDraft} placeholder={`Search, or ask a question and press ${returnKey}`}
           onKeyDown={event => {
             if (event.key === 'Enter') ask()
             if (event.key === 'Escape') { event.preventDefault(); if (draft) setDraft(''); else event.currentTarget.blur() }
           }} />
       </div>
-      <SegmentedControl label="Kind" options={FILTERS} value={route.kind} onValueChange={kind => navigate({ kind }, 'replace')} />
+      <div className={styles.kind} data-glass="bar"><SegmentedControl label="Kind" options={FILTERS} value={route.kind} onValueChange={kind => navigate({ kind }, 'replace')} /></div>
       <ColorFilter value={route.color} onChange={color => navigate({ color }, 'replace')} />
     </header>}
-    {!firstRun && tags.length > 0 && <div className={styles.tags} role="group" aria-label="Tags">
+    {!firstRun && tags.length > 0 && <div className={styles.tags} data-glass="bar" role="group" aria-label="Tags">
       {tags.map(tag => <button key={tag} type="button" className={styles.tag} aria-pressed={route.tag === tag} onClick={() => navigate({ tag: route.tag === tag ? '' : tag }, 'replace')}>{tag}</button>)}
     </div>}
     <ScrollArea className={styles.scroll} viewportClassName={styles.viewport} viewportRef={setViewport} fade={0} label="Saved items">

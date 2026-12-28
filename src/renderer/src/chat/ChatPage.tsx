@@ -99,7 +99,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
     <header className={styles.bar} data-drag>
       {chat ? <InlineEdit key={chat.id} as="h1" variant="title" label="Chat name" value={chat.title} className={styles.title} validate={next => next.trim() ? null : 'Give the chat a name'}
         onSave={next => chats.rename(chat.id, next.trim())} /> : <h1 className="sr-only">Chat</h1>}
-      {chatId && <span className={styles.tools}>
+      {chatId && <span className={styles.tools} data-glass="bar">
         <Button variant="secondary" size="sm" onClick={() => navigate(chatRoute())}><Icon icon={PencilEdit02Icon} />New chat</Button>
         {earlier.length > 0 && <Popover open={listOpen} onOpenChange={setListOpen}>
           <Tooltip content="Earlier chats" hidden={listOpen}><PopoverTrigger asChild><Button variant="ghost" size="sm" iconOnly aria-label="Earlier chats"><Icon icon={Clock01Icon} /></Button></PopoverTrigger></Tooltip>
