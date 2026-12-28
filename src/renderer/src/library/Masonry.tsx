@@ -100,7 +100,7 @@ export function Masonry({ items, viewport, label, onEndReached, onRemove, dragSe
     const tile = (event.target as HTMLElement).closest<HTMLElement>('[data-index]')
     if (!tile || !event.shiftKey) return
     event.stopPropagation()
-    selection.extendTo(tile.dataset.id!, items.map(item => item.id))
+    selection.toggle(tile.dataset.id!)
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {

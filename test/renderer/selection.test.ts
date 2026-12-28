@@ -18,12 +18,7 @@ test('dragging near an edge scrolls, faster further out, and stays still in the 
   expect(scrollStep(5000, 0, 800)).toBe(scrollStep(900, 0, 800))
 })
 
-test('a range reaches from the last pick in either direction and keeps what was selected', () => {
-  const order = ['a', 'b', 'c', 'd', 'e']
-  selection.extendTo('d', order)
-  expect(selection.ids()).toEqual(['d'])
-  selection.extendTo('b', order)
-  expect(selection.ids().sort()).toEqual(['b', 'c', 'd'])
-  selection.extendTo('e', order)
-  expect(selection.ids().sort()).toEqual(['b', 'c', 'd', 'e'])
+test('picking one at a time adds only that one and leaves the rest as they were', () => {
+  for (const id of ['a', 'e', 'c', 'e']) selection.toggle(id)
+  expect(selection.ids()).toEqual(['a', 'c'])
 })

@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
 let selected: ReadonlySet<string> = new Set()
-let lastPicked = ''
 const listeners = new Set<() => void>()
 
 function publish(next: ReadonlySet<string>) {
@@ -20,14 +19,7 @@ export const selection = {
   toggle(id: string) {
     const next = new Set(selected)
     if (!next.delete(id)) next.add(id)
-    lastPicked = id
     publish(next)
-  },
-  extendTo(id: string, order: string[]) {
-    const from = selected.has(lastPicked) ? order.indexOf(lastPicked) : -1
-    const to = order.indexOf(id)
-    if (from < 0 || to < 0) return selection.toggle(id)
-    publish(new Set([...selected, ...order.slice(Math.min(from, to), Math.max(from, to) + 1)]))
   },
   set(ids: Iterable<string>) {
     const next = new Set(ids)
