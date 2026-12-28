@@ -7,7 +7,6 @@ img { -webkit-user-drag: none; }
 .orb::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.25px; background: conic-gradient(from -45deg, oklch(100% 0 0 / .95), oklch(100% 0 0 / .3) 22%, oklch(100% 0 0 / .14) 38%, oklch(100% 0 0 / .8) 50%, oklch(100% 0 0 / .26) 66%, oklch(100% 0 0 / .14) 84%, oklch(100% 0 0 / .95)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); pointer-events: none; }
 .orb::after { content: ''; position: absolute; inset: 1px; border-radius: inherit; box-shadow: inset 0 0 7px oklch(100% 0 0 / .26), inset 0 -5px 8px -5px oklch(100% 0 0 / .5), inset 0 5px 8px -5px oklch(100% 0 0 / .6); pointer-events: none; }
 :root[data-look='glass'] .orb { background: none; box-shadow: none; }
-:root[data-look='glass'] .orb:is(::before, ::after) { content: none; }
 .orb.resting { inset: auto; }
 .face { position: relative; display: grid; place-items: center; }
 .orb svg { filter: drop-shadow(0 .5px 1.5px oklch(0% 0 0 / .5)); }

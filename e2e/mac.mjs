@@ -51,6 +51,18 @@ try {
     return look
   })
 
+  const tryOut = async (name, run) => {
+    await app.evaluate(({ BrowserWindow }, code) => new Function('window', code)(BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes('#button'))), run)
+    await sleep(700)
+    shoot(name)
+  }
+  await sleep(1500)
+  shoot('orb-1-launch')
+  await tryOut('orb-2-invalidate', 'window.webContents.invalidate()')
+  await tryOut('orb-3-opacity', 'window.setOpacity(0); setTimeout(() => window.setOpacity(1), 100)')
+  await tryOut('orb-4-hide', 'window.hide(); setTimeout(() => window.showInactive(), 100)')
+  await tryOut('orb-5-bounds', 'const b = window.getBounds(); window.setBounds({ ...b, width: b.width + 1 }); window.setBounds(b)')
+
   const note = join(place, 'Another app.txt')
   await writeFile(note, 'This window belongs to another app.\n'.repeat(12))
   execFileSync('open', ['-a', 'TextEdit', note])
