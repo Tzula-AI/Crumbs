@@ -8,7 +8,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises'
 import { connectMethods, dataMethods, type Reply } from '@shared/ipc'
 import type { SignInProvider } from '@shared/providers'
 import { updateMethods } from '@shared/updates'
-import type { NoteDraft, OverlayChoice, PickMode, Point, Recorded, Rect } from '@shared/capture'
+import type { GlassArea, NoteDraft, OverlayChoice, PickMode, Point, Recorded, Rect } from '@shared/capture'
 import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { Capture } from './capture'
 import { sniffPicture } from './engine/media'
@@ -326,6 +326,7 @@ function connectPages(): void {
     event.sender.startDrag({ file: file.path, icon: icon.resize({ width: 96 }) })
   })
 
+  ipcMain.on('surface:glass', ({ sender, senderFrame }, areas: GlassArea[]) => { if (senderFrame && isOwnPage(senderFrame.url) && Array.isArray(areas)) capture.setGlass(sender, areas) })
   on('capture:open', () => void capture.open())
   on('capture:problem', (message: string) => capture.tellProblem(message))
   on('capture:finish-pages', () => capture.finishPages())

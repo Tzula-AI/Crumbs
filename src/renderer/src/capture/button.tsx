@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertCircle, Check } from 'lucide-react'
 import { readDropped } from './dropped'
@@ -10,10 +10,13 @@ const { capture, saveFiles } = window.crumbs
 
 type Face = 'mark' | 'saved' | 'failed'
 
+const ORB = { x: 14, y: 14, width: 44, height: 44, radius: 22 }
+
 export function CaptureButton() {
   const [face, setFace] = useState<Face>('mark')
   const [hovering, setHovering] = useState(false)
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  useEffect(() => { capture.setGlass([ORB]) }, [])
 
   const down = (event: PointerEvent) => {
     if (event.button !== 0) return

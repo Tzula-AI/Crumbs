@@ -1,11 +1,9 @@
-<p align="center">
+<h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/mark-on-dark.svg">
-    <img src="docs/mark.svg" width="64" height="64" alt="">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
+    <img src="docs/banner-light.png" width="100%" alt="Crumbs">
   </picture>
-</p>
-
-<h1 align="center">Crumbs</h1>
+</h1>
 
 <p align="center">Save what you see, hear or copy on your computer and find it again.</p>
 

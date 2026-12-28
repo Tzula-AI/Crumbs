@@ -41,6 +41,7 @@ async function withFolderFiles(files: File[]): Promise<File[]> {
 
 const capture: CaptureApi = {
   open: tell('capture:open'),
+  setGlass: tell('surface:glass'),
   showProblem: tell('capture:problem'),
   overlay: {
     onOpen: listen('overlay:open'),

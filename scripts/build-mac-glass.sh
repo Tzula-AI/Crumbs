@@ -10,7 +10,7 @@ stub() {
 stub libSystem /usr/lib/libSystem.B.dylib dyld_stub_binder
 stub libobjc /usr/lib/libobjc.A.dylib '_objc_getClass, _sel_registerName, _objc_msgSend, _objc_msgSend_stret'
 for arch in arm64 x86_64; do
-  clang -target "$arch-apple-macos12" -ffreestanding -fvisibility=hidden -Os -Wall -Werror -Wno-incompatible-library-redeclaration -c native/button.c -o "$work/$arch.o"
+  clang -target "$arch-apple-macos12" -ffreestanding -fvisibility=hidden -Os -Wall -Werror -Wno-incompatible-library-redeclaration -c native/glass.c -o "$work/$arch.o"
   ld64.lld -arch "$arch" -platform_version macos 12.0 26.0 -bundle -undefined dynamic_lookup -L"$work" -lSystem -lobjc "$work/$arch.o" -o "resources/mac/${arch/x86_64/x64}.node"
   "$sign" sign "resources/mac/${arch/x86_64/x64}.node"
 done
