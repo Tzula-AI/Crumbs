@@ -12,11 +12,18 @@ type Field = keyof Edit
 
 type Added = { what: 'added'; group: ChatSubject; isNew: boolean; itemIds: string[] }
 type Removed = { what: 'removed'; group: ChatSubject; itemIds: string[]; placements: Placement[] }
-type Renamed = { what: 'renamed'; group: ChatSubject; before: string }
+type Renamed = { what: 'renamed'; group: ChatSubject; before: string; askedAs?: string }
 type Edited = { what: 'edited'; edits: { itemId: string; before: Edit; after: Edit }[] }
 type Change = Added | Removed | Renamed | Edited
 
 export type ChangeRecord = Change & { id: string; isUndone: boolean }
+
+export interface PastCall {
+  id: string
+  name: string
+  input: Record<string, unknown>
+  done: string
+}
 
 interface ChangesParts {
   library: Library
@@ -64,7 +71,7 @@ export class LibraryChanges {
     const before = groups.nameOf(group.id)!
     groups.rename(group.id, name)
     const now = groups.nameOf(group.id)!
-    return now === before ? null : this.record({ what: 'renamed', group: { ...group, name: now }, before })
+    return now === before ? null : this.record({ what: 'renamed', group: { ...group, name: now }, before, askedAs: group.name })
   }
 
   edit(itemIds: readonly string[], { title, note }: Pick<Edit, 'title' | 'note'>, tags: { added: string[]; removed: string[] }): ChangeRecord | null {
@@ -101,16 +108,20 @@ export class LibraryChanges {
     return { id, isUndone, group, text: sentence(change.what === 'renamed' || !group ? change : { ...change, group }) }
   }
 
+  pastCalls(changes: readonly ChangeRecord[], nameOf: (itemId: string) => string): PastCall[] {
+    return this.mayBeTold(changes).map((change) => ({ id: change.id, ...callFor(change, nameOf), done: told(change) }))
+  }
+
   toldToAi(changes: readonly ChangeRecord[]): string[] {
+    return this.mayBeTold(changes).map(told)
+  }
+
+  private mayBeTold(changes: readonly ChangeRecord[]): ChangeRecord[] {
     const { library, overview } = this.parts
     const known = new Set([...overview.boards(), ...overview.styles()].map(({ id }) => id))
-    const mayBeTold = (change: Change) => {
+    return changes.filter((change) => {
       if (change.what === 'renamed') return known.has(change.group.id)
       return library.mayAllLeave(change.what === 'edited' ? change.edits.map(({ itemId }) => itemId) : change.itemIds)
-    }
-    return changes.filter(mayBeTold).map((change) => {
-      const told = change.what === 'renamed' ? `Renamed a ${change.group.kind} to ${change.group.name}` : sentence(change)
-      return change.isUndone ? `${told} (the person undid this)` : told
     })
   }
 
@@ -152,6 +163,24 @@ export class LibraryChanges {
 
 function only(wanted: readonly Field[], from: Edit): Edit {
   return Object.fromEntries(wanted.map((field) => [field, from[field]]))
+}
+
+function told(change: ChangeRecord): string {
+  const text = change.what === 'renamed' ? `Renamed a ${change.group.kind} to ${change.group.name}` : sentence(change)
+  return change.isUndone ? `${text} (the person undid this)` : text
+}
+
+function callFor(change: Change, nameOf: (itemId: string) => string): Pick<PastCall, 'name' | 'input'> {
+  if (change.what === 'edited') {
+    const { before, after } = change.edits[0]
+    const added = after.tags?.filter((tag) => !before.tags!.includes(tag))
+    const removed = before.tags?.filter((tag) => !after.tags!.includes(tag))
+    const items = change.edits.map(({ itemId }) => nameOf(itemId))
+    return { name: 'edit_items', input: { items, title: after.title, note: after.note, add_tags: added, remove_tags: removed } }
+  }
+  const { kind, name } = change.group
+  if (change.what === 'renamed') return { name: 'rename_group', input: { kind, name: change.askedAs ?? name, new_name: name } }
+  return { name: change.what === 'added' ? 'add_to_group' : 'remove_from_group', input: { kind, name, items: change.itemIds.map(nameOf) } }
 }
 
 function sentence(change: Change): string {

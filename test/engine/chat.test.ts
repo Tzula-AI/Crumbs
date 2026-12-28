@@ -596,7 +596,12 @@ test('asked to group things, the answer makes the board, says so, and undo takes
   reply = () => streamed('Fine.')
   await engine.sendToChat({ chatId: id, text: 'thanks' })
   await answered(engine, id)
-  expect(lastData(sent.at(-1)!).changes_you_made_earlier).toEqual(['Made the board Colour palettes with 2 things (the person undid this)'])
+  const history = sent.at(-1)!.messages
+  expect(history.map(({ role }: Body) => role)).toEqual(['system', 'user', 'assistant', 'tool', 'assistant', 'user'])
+  const [{ id: callId, function: call }] = history[2].tool_calls
+  expect(call.name).toBe('add_to_group')
+  expect(JSON.parse(call.arguments)).toEqual({ kind: 'board', name: 'Colour palettes', items: [nameOf(sent[0], 'Gradient posters'), nameOf(sent[0], 'Colour swatches')] })
+  expect(history[3]).toMatchObject({ tool_call_id: callId, content: JSON.stringify({ done: 'Made the board Colour palettes with 2 things (the person undid this)' }) })
 })
 
 test('an empty board is known and filled, what is on it stays, and undo removes only what was added', async () => {

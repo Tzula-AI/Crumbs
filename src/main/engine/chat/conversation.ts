@@ -34,7 +34,6 @@ const fewCandidates = 6
 const maxFoundItems = 16
 const mostFoundItems = 50
 const maxChangedItems = 200
-const maxToldChanges = 16
 const maxLookedAt = 8
 const maxFollowedItems = 6
 const maxFirstPictures = 12
@@ -105,7 +104,6 @@ export class LibraryConversation {
     const candidates = fitting.length < fewCandidates ? uniqueItems([...fitting, ...retrieval.newestToShare(fewCandidates)]) : fitting
 
     const items = uniqueItems([...attached, ...ofSubject.items, ...followed, ...candidates])
-    const changedEarlier = changes.toldToAi(earlier.flatMap((message) => message.changes)).slice(-maxToldChanges)
     const alreadyDone = changes.toldToAi(doneBefore)
     const data = {
       now: new Date().toString().slice(0, 21),
@@ -115,7 +113,6 @@ export class LibraryConversation {
         this_question_is_about: { [question.about!.kind]: subject.name, holds: ofSubject.total, items: ofSubject.items.map((item) => this.nameOf(item)) }
       }),
       ...(followed.length && { items_of_your_last_answer_in_order: followed.map((item) => this.nameOf(item)) }),
-      ...(changedEarlier.length && { changes_you_made_earlier: changedEarlier }),
       ...(alreadyDone.length && { already_done_for_this_question: alreadyDone }),
       items: items.map((item) => this.factsAbout(item)),
       earlier_items: library
@@ -132,15 +129,24 @@ export class LibraryConversation {
   }
 
   private addEarlier(earlier: readonly MessageRow[]): string[] {
-    const { library, store } = this.parts
+    const { library, store, changes } = this.parts
     const kept: Exchange[] = []
     const ids: string[] = []
     let length = 0
     for (const message of earlier.slice(-maxEarlierMessages).reverse()) {
       let text = message.text.slice(0, maxMessageLength)
+      const done: Exchange[] = []
       if (message.sender === 'crumbs') {
         if (!library.mayAllLeave(message.given_ids)) text = leftOut
-        else for (const id of message.given_ids) this.given.add(id)
+        else {
+          for (const id of message.given_ids) this.given.add(id)
+          for (const call of changes.pastCalls(message.changes, (id) => `item-${store.numberFor(this.chatId, id)}`)) {
+            done.push(
+              { from: 'model', text: '', calls: [{ id: call.id, name: call.name, input: JSON.stringify(call.input) }] },
+              { from: 'tool', callId: call.id, text: JSON.stringify({ done: call.done }) }
+            )
+          }
+        }
         text ||= noAnswer
       }
       length += text.length
@@ -149,12 +155,13 @@ export class LibraryConversation {
       ids.push(...attached, ...store.itemIdsFor(this.chatId, message.sender === 'crumbs' ? numbersMentioned(text) : []))
       const names = attached.map((id) => `[[item-${store.numberFor(this.chatId, id)}]]`)
       kept.unshift(
+        ...done,
         message.sender === 'crumbs'
           ? { from: 'model', text, calls: [] }
           : { from: 'person', content: [{ type: 'text', text: names.length ? `${text}\n(Attached: ${names.join(' ')})` : text }] }
       )
     }
-    while (kept[0]?.from === 'model') kept.shift()
+    while (kept.length && kept[0].from !== 'person') kept.shift()
     this.exchanges.push(...kept)
     return ids
   }
