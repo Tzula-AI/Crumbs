@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { BrowserFound } from '@shared/types'
 import { Button } from '@/components/arc/button/button'
+import { Kbd } from '@/components/arc/kbd/kbd'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import { Copyable } from '@/ui/Copyable'
 import { isConnected, type ExtensionSetup } from './useBrowserExtension'
@@ -20,7 +21,7 @@ function stepsFor({ name, kind, isLasting }: BrowserFound): StepWords[] {
   if (kind === 'safari') return [
     { words: <>In Safari, open Settings, then Advanced, and turn on Show features for web developers.</> },
     { words: <>Open Developer in the same window and press <Pressed>Add Temporary Extension</Pressed>. Safari may ask for your password.</> },
-    { words: <>Press Shift, Command and G together, paste this folder, press Return, then <Pressed>Select</Pressed>.</>, shows: 'path' },
+    { words: <>Press <Kbd keys="mod+shift+g" platform="mac" size="sm" />, paste this folder, press <Kbd keys="enter" platform="mac" size="sm" />, then press <Pressed>Select</Pressed>.</>, shows: 'path' },
     { words: <>Press the Crumbs button in the Safari toolbar and allow it on every website.</> }
   ]
   const open: StepWords = { words: <>Open this address in {name}.</>, shows: 'address' }
