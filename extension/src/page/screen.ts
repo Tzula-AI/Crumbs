@@ -5,6 +5,11 @@ interface Seen {
   shape: string
 }
 
+declare const mozInnerScreenX: number | undefined
+declare const mozInnerScreenY: number | undefined
+
+const tellsItsPlace = () => typeof mozInnerScreenX === 'number' && typeof mozInnerScreenY === 'number'
+const hidesItsPlace = () => tellsItsPlace() && !mozInnerScreenX && !mozInnerScreenY && outerHeight === innerHeight
 const shapeNow = () => [outerWidth, outerHeight, innerWidth, innerHeight, devicePixelRatio].join()
 
 export class ScreenMap {
@@ -33,6 +38,12 @@ export class ScreenMap {
   }
 
   private origin(zoom: number, frame?: Rect): Point {
+    if (!tellsItsPlace()) return this.originFromEvents(zoom, frame)
+    if (!hidesItsPlace()) return { x: mozInnerScreenX! * zoom, y: mozInnerScreenY! * zoom }
+    return frame ? cornerIn(frame, zoom) : { x: 0, y: 0 }
+  }
+
+  private originFromEvents(zoom: number, frame?: Rect): Point {
     const shape = shapeNow()
     const { lastEvent } = this
     if (lastEvent?.shape === shape) {
@@ -47,10 +58,11 @@ export class ScreenMap {
       this.lastEvent = null
     }
     if (this.seen?.shape === shape) return { x: screenX + this.seen.offset.x, y: screenY + this.seen.offset.y }
-    if (frame) return { x: frame.x + (frame.width - innerWidth * zoom) / 2, y: frame.y + frame.height - innerHeight * zoom }
+    if (frame) return cornerIn(frame, zoom)
     const side = Math.max(0, (outerWidth - innerWidth * zoom) / 2)
     return { x: screenX + side, y: screenY + Math.max(0, outerHeight - innerHeight * zoom - side) }
   }
 }
 
+const cornerIn = (frame: Rect, zoom: number): Point => ({ x: frame.x + (frame.width - innerWidth * zoom) / 2, y: frame.y + frame.height - innerHeight * zoom })
 const pinch = () => visualViewport ?? { scale: 1, offsetLeft: 0, offsetTop: 0 }

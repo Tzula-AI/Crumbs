@@ -100,7 +100,7 @@ await step('Ctrl+Shift+1, a click and a note save a part of the screen', async (
 await step('the browser extension is registered and its host reaches Crumbs', async () => {
   const status = await crumbs('setExtensionOn(true)')
   assert.equal(status.isSupported, true)
-  assert.ok(status.browsersFound.includes('Microsoft Edge'), JSON.stringify(status))
+  assert.ok(status.browsersFound.some(({ name }) => name === 'Microsoft Edge'), JSON.stringify(status))
   const written = execFileSync('reg', ['query', HOST_KEY, '/s'], { encoding: 'utf8' })
   const manifest = JSON.parse(readFileSync(/REG_SZ\s+(.+\.json)/.exec(written)[1].trim(), 'utf8'))
   const host = talkTo(manifest.path, [manifest.allowed_origins[0]])
@@ -111,6 +111,11 @@ await step('the browser extension is registered and its host reaches Crumbs', as
   await start()
   await until('the host to come back quickly', () => host.heard().split('"isOpen":true').length > before, 10_000)
   host.child.stdin.end()
+  const firefox = execFileSync('reg', ['query', 'HKCU\\Software\\Mozilla\\NativeMessagingHosts', '/s'], { encoding: 'utf8' })
+  const place = /REG_SZ\s+(.+\.json)/.exec(firefox)[1].trim()
+  const forFirefox = talkTo(manifest.path, [place, JSON.parse(readFileSync(place, 'utf8')).allowed_extensions[0]])
+  await until('the host to answer Firefox', () => forFirefox.heard().includes('"isOpen":true'))
+  forFirefox.child.stdin.end()
 })
 
 await step('an agent can read the library', async () => {

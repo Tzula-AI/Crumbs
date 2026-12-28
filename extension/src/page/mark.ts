@@ -2,7 +2,8 @@ import type { Point } from '@shared/capture'
 import { askBackground } from '../messages'
 import { icon, make } from '../make'
 import type { PanelNews, Thumb } from '../panel-messages'
-import { ClearSight } from '../visible'
+import { browserSeesCovers, ClearSight, LOOK_EVERY_MS } from '../visible'
+import { CoverCheck } from './cover'
 import look from './mark.css?inline'
 
 export interface MarkActions {
@@ -35,6 +36,18 @@ function savableUnder(root: Document | ShadowRoot, point: Point): Element | null
   return null
 }
 
+function dress(root: ShadowRoot): void {
+  try {
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(look)
+    root.adoptedStyleSheets = [sheet]
+  } catch {
+    const style = make('style')
+    style.textContent = look
+    root.append(style)
+  }
+}
+
 export class Mark {
   readonly host = make('div', { popover: 'manual' })
   private readonly button = make('button', { type: 'button', class: 'mark', 'aria-label': 'Save to Crumbs', title: 'Save to Crumbs' }, icon('crumbs', 17))
@@ -42,7 +55,9 @@ export class Mark {
   private readonly saved = new WeakMap<Element, string>()
   private target: Element | null = null
   private readonly removed = new Set<string>()
-  private readonly sight = new ClearSight(this.button)
+  private readonly cover = new CoverCheck(this.host)
+  private readonly sight = new ClearSight(this.button, () => this.cover.isInPlainSight(this.button))
+  private watchingPanel: ReturnType<typeof setInterval> | undefined
   private panel: { element: HTMLElement; token: string; target: Element } | null = null
   private placed = { left: 0, top: 0, since: 0 }
   private isBusy = false
@@ -50,9 +65,7 @@ export class Mark {
   private nextLook = 0
 
   constructor(private readonly actions: MarkActions) {
-    const sheet = new CSSStyleSheet()
-    sheet.replaceSync(look)
-    this.root.adoptedStyleSheets = [sheet]
+    dress(this.root)
     this.root.append(this.button)
     this.button.hidden = true
     for (const [name, value] of Object.entries(PINNED)) this.host.style.setProperty(name, value, 'important')
@@ -65,6 +78,7 @@ export class Mark {
   }
 
   watch(): void {
+    if (!browserSeesCovers && window !== top) return
     let point: Point = { x: -1, y: -1 }
     addEventListener('pointermove', (event) => {
       if (!event.isTrusted || event.pointerType === 'touch') return
@@ -81,6 +95,7 @@ export class Mark {
     }
     addEventListener('scroll', follow, { capture: true, passive: true })
     addEventListener('resize', follow)
+    addEventListener('pagehide', () => this.closePanel())
     addEventListener('pointerdown', (event) => { if (event.isTrusted && !event.composedPath().includes(this.host)) this.closePanel() }, true)
   }
 
@@ -113,7 +128,10 @@ export class Mark {
   private show(element: Element): void {
     this.target = element
     if (!this.host.isConnected) document.documentElement.append(this.host)
-    if (!this.host.matches(':popover-open')) this.host.showPopover()
+    if (!this.host.matches(':popover-open')) {
+      this.cover.rememberWhatIsBelow()
+      this.host.showPopover()
+    }
     this.sight.start()
     this.setTick(this.saved.has(element))
     this.button.hidden = false
@@ -186,6 +204,7 @@ export class Mark {
     this.panel = { element, token, target }
     this.root.append(element)
     this.place()
+    if (!browserSeesCovers) this.watchPanel(element, token)
     frame.focus({ preventScroll: true })
   }
 
@@ -202,8 +221,18 @@ export class Mark {
     }
   }
 
+  private watchPanel(element: HTMLElement, token: string): void {
+    let wasClear = false
+    this.watchingPanel = setInterval(() => {
+      const isClear = this.cover.isInPlainSight(element)
+      if (isClear !== wasClear) void askBackground('panel-sight', { token, isClear }).catch(() => {})
+      wasClear = isClear
+    }, LOOK_EVERY_MS)
+  }
+
   private closePanel(): void {
     if (!this.panel) return
+    clearInterval(this.watchingPanel)
     this.panel.element.remove()
     this.panel = null
     clearTimeout(this.leaving)

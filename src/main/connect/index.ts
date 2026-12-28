@@ -31,7 +31,6 @@ export class Connect {
   private readonly server: BridgeServer
   private readonly http: AgentHttp
   private readonly desk: LibraryDesk
-  private readonly extensionFolder: string
   private readonly leaveExtension = new Set<() => void>()
   private readonly agentLines = new Set<Line>()
   private access: AgentAccess = 'off'
@@ -40,9 +39,8 @@ export class Connect {
   constructor(options: ConnectOptions) {
     const { userData, engine, actions } = options
     const dir = join(userData, 'bridge')
-    this.extensionFolder = join(userData, 'browser-extension')
     this.store = new ConnectStore(join(userData, 'connect.json'))
-    this.installation = new Installation({ ...options, dir, extensionFolder: this.extensionFolder })
+    this.installation = new Installation({ ...options, dir, extensionFolder: join(userData, 'browser-extension') })
     const incoming = join(dir, 'incoming')
     emptyIncoming(incoming)
     this.browsers = new Browsers(actions, incoming, () => options.extensionChanged(this.extensionStatus()))
@@ -69,7 +67,7 @@ export class Connect {
   extensionStatus(): ExtensionStatus {
     const { isExtensionOn } = this.store.current
     return {
-      isOn: isExtensionOn, isSupported, folder: isExtensionOn ? this.extensionFolder : '',
+      isOn: isExtensionOn, isSupported, paths: { chromium: this.installation.pathFor('chromium'), firefox: this.installation.pathFor('firefox') },
       browsersFound: isSupported ? this.installation.browsersFound() : [], connected: this.browsers.connected
     }
   }

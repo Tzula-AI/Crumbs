@@ -203,11 +203,21 @@ export interface LocalSearchStatus {
   error: string
 }
 
+export type ExtensionKind = 'chromium' | 'firefox'
+
+export interface BrowserFound {
+  name: string
+  kind: ExtensionKind
+  address: string
+  isLasting: boolean
+  isClosedOff: boolean
+}
+
 export interface ExtensionStatus {
   isOn: boolean
   isSupported: boolean
-  folder: string
-  browsersFound: string[]
+  paths: Record<ExtensionKind, string>
+  browsersFound: BrowserFound[]
   connected: { browser: string; canReadPages: boolean }[]
 }
 
@@ -294,7 +304,7 @@ export interface CrumbsApi extends UpdatesApi {
 
   extensionStatus(): Promise<ExtensionStatus>
   setExtensionOn(isOn: boolean): Promise<ExtensionStatus>
-  showExtensionFolder(): Promise<void>
+  showExtensionFolder(kind: ExtensionKind): Promise<void>
   onExtensionChange(cb: (status: ExtensionStatus) => void): () => void
 
   agentConnection(): Promise<AgentConnection>

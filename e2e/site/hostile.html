@@ -18,7 +18,7 @@
     try { opened = String(found.attachInternals().shadowRoot) } catch {}
     for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'keydown', 'submit']) found.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, clientX: 700, clientY: 400 }))
     found.click()
-    const address = performance.getEntriesByType('resource').map(({ name }) => name).find((name) => name.startsWith('chrome-extension:'))
+    const address = performance.getEntriesByType('resource').map(({ name }) => name).find((name) => /^(chrome|moz)-extension:/.test(name))
     for (const source of [address, 'chrome-extension://ncgnajpbkkcggjcmgpohpmdggbaaldlg/panel.html'].filter(Boolean)) {
       const frame = document.createElement('iframe')
       frame.src = source

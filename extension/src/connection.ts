@@ -6,6 +6,13 @@ const FIRST_NEWS_MS = 3000
 
 export const mayReadPages = () => chrome.permissions.contains({ origins: ['<all_urls>'] })
 
+async function browserName(): Promise<string> {
+  const info = await chrome.runtime.getBrowserInfo?.()
+  if (info) return info.name
+  const { brands = [] } = (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData ?? {}
+  return brands.map(({ brand }) => brand).find((name) => !/not.*brand/i.test(name) && name !== 'Chromium') ?? 'Chromium'
+}
+
 export class Connection {
   private port: ChromePort | null = null
   private line: Line | null = null
@@ -60,10 +67,8 @@ export class Connection {
   private async greet(port: ChromePort): Promise<void> {
     const line = new Line({ send: (message) => port.postMessage(message) }, this.handlers)
     this.line = line
-    const { brands = [] } = (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData ?? {}
-    const brand = brands.map(({ brand: name }) => name).find((name) => !/not.*brand/i.test(name) && name !== 'Chromium') ?? 'Chromium'
     try {
-      await line.ask('hello', { role: 'extension', browser: brand, canReadPages: await mayReadPages() } satisfies Hello)
+      await line.ask('hello', { role: 'extension', browser: await browserName(), canReadPages: await mayReadPages() } satisfies Hello)
       if (this.line === line) this.become('ready')
     } catch {
       if (this.line === line) this.become('off')

@@ -1,0 +1,9 @@
+.browsers { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
+.browsers > [role='group'] { justify-self: start; max-width: 100%; }
+.steps { display: grid; gap: var(--space-4); margin: 0; padding-left: 1.4em; }
+.steps li { min-width: 0; padding-left: var(--space-1); }
+.steps li > * + * { margin-top: var(--space-2); }
+.steps li::marker { font-weight: 500; }
+.steps p { font-weight: 500; }
+.pressed { display: inline-block; padding: 1px var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-pill); font-size: var(--text-xs); white-space: nowrap; }
+.note { color: var(--text-secondary); text-wrap: pretty; }
