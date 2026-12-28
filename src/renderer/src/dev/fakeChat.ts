@@ -23,16 +23,19 @@ export function makeFakeChat({ scenario, items, matches, aiReady, changed, makeB
   const chatRuns = new Map<string, { stop(): void }>()
   const failedOnce = new Set<string>()
   const KEEP_SAVING = ['player', 'glass', 'press', 'keys', 'no-soft', 'index', 'stack', 'sofa', 'vases', 'desk', 'rain']
+  const SLOW_MORNING = ['sofa', 'vases', 'rain', 'palette', 'bedroom', 'desk', 'hills']
+  const startedAt = Date.now()
   const WARMER = ['sofa', 'vases', 'desk', 'dial', 'clay']
 
   function replyTo(question: ChatQuestion, earlier: ChatMessage[]): Pick<ChatMessage, 'text' | 'items'> & Partial<ChatMessage> {
     const asked = question.text.toLowerCase()
-    if (/group|board/.test(asked) && !question.about) {
-      const id = makeBoard('Warm colours', WARMER)
+    if (/moodboard/.test(asked) && !question.about) {
+      const chosen = [...items().filter(item => item.createdAt > startedAt), ...picked(SLOW_MORNING)]
+      const id = makeBoard('Slow Sunday morning', chosen.map(item => item.id))
       return {
-        text: 'I put the five warm ones together. The **rust sofa** and the **terracotta vases** set the tone, and the thermostat dial joins them for its peach ring.',
-        items: picked(WARMER),
-        changes: [{ id: `x${++counter}`, text: `Made the board Warm colours with ${WARMER.length} things`, group: { kind: 'board', id, name: 'Warm colours' }, isUndone: false }]
+        text: 'Rust and ochre lead, sage cools them down, and everything sits in low morning light.\n\nThree ideas of mine to take it further:\n\n- **One low lamp** by the chair, and no ceiling light.\n- **Raw linen** at the window, so the light turns soft.\n- **Rain on a tin roof** playing quietly. You already saved the sound.',
+        items: chosen,
+        changes: [{ id: `x${++counter}`, text: `Made the board Slow Sunday morning with ${chosen.length} things`, group: { kind: 'board', id, name: 'Slow Sunday morning' }, isUndone: false }]
       }
     }
     if (question.itemIds?.length || question.about) {

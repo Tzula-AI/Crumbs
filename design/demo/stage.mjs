@@ -1,11 +1,11 @@
 import { corner, cornerPng, cornerSrc, siteMarkup } from './site.mjs'
-import { agentMarkup } from './agent.mjs'
 import { CARRY_BRAND_MARKS, LIBRARY_PAGE } from './staging.mjs'
-import { cues } from './story.mjs'
+import { cues, OPENING } from './story.mjs'
 
 const VIEW = { width: 1200, height: 607 }
-const REST = { x: VIEW.width / 2, y: VIEW.height / 2, z: 1 }
+const REST = { x: VIEW.width / 2, y: VIEW.height / 2, z: 1, rx: 0, ry: 0 }
 const PILL = { x: VIEW.width / 2, y: VIEW.height - 48 }
+const OFF_STAGE = { x: 4, y: VIEW.height + 60 }
 const FLIGHT_MS = 520
 
 const $ = (id) => document.getElementById(id)
@@ -92,24 +92,14 @@ function worldRect(element) {
   return { x: outer.x + rect.x * scale, y: outer.y + rect.y * scale, width: rect.width * scale, height: rect.height * scale }
 }
 
-function found({ within, find, text, nth = 0 }) {
-  const root = within ? frames[within].contentDocument : document
-  const matches = [...root.querySelectorAll(find)].filter((element) => text === undefined || element.textContent.trim() === text)
-  const element = matches.at(nth)
-  if (!element) throw new Error(`Nothing on the page matches ${find}${text === undefined ? '' : ` with the text ${text}`}`)
-  return element
-}
-
-function pointOf(target) {
-  if (!target.find) return { x: target.x, y: target.y }
-  const { x, y, width, height } = worldRect(found(target))
-  const [across = 0.5, down = 0.5] = target.at ?? []
-  return { x: x + width * across + (target.dx ?? 0), y: y + height * down + (target.dy ?? 0) }
+function pointOf({ find, at: [across, down] }) {
+  const { x, y, width, height } = worldRect(document.querySelector(find))
+  return { x: x + width * across, y: y + height * down }
 }
 
 function tween(move, t) {
-  const p = Math.min(1, Math.max(0, (t - move.t) / move.over))
-  return { p, eased: ease(p), isDone: p >= 1 }
+  const p = move.over ? Math.min(1, Math.max(0, (t - move.t) / move.over)) : 1
+  return { p, eased: move.isEven ? p : ease(p), isDone: p >= 1 }
 }
 
 function showCaption(words) {
@@ -126,15 +116,20 @@ const acts = {
     frames.overlay.classList.add('is-live')
     heard.overlay.onOpen({ mode: 'part', size: VIEW, pointer: cursor, barCenter: PILL, buttonCenter: null, showsLetters: true, lastArea: null, pageThumbs: [] })
   },
-  show: (id) => $(id).classList.remove('is-away'),
-  hide: (id) => $(id).classList.add('is-away'),
-  brief: () => { $('agent').innerHTML = agentMarkup(frames.library.contentDocument.querySelectorAll('[data-piece]').length) },
-  library: () => frames.library.contentWindow.location.assign('#/')
+  chat() {
+    for (const id of ['site', 'dock', 'cursor']) $(id).classList.add('is-away')
+    $('crumbs').classList.remove('is-away')
+    const question = frames.library.contentDocument.querySelector('textarea')
+    question.spellcheck = false
+    frames.library.focus()
+    question.focus()
+  },
+  board: () => [...frames.library.contentDocument.querySelectorAll('button')].find((button) => button.textContent === 'Open board').click()
 }
 
 function begin(cue, inputs) {
   if (cue.caption !== undefined) showCaption(cue.caption)
-  if (cue.camera) cameraMove = { t: cue.t, over: cue.over, from: camera, to: { ...REST, ...cue.camera } }
+  if (cue.camera) cameraMove = { t: cue.t, over: cue.over, isEven: cue.isEven, from: cue.over ? camera : { ...REST, ...cue.camera }, to: { ...REST, ...cue.camera } }
   if (cue.move) cursorMove = { t: cue.t, over: cue.over, from: cursor, to: pointOf(cue.move) }
   if (cue.act) acts[cue.act](cue.with)
   if (cue.press !== undefined) {
@@ -148,11 +143,15 @@ let next = 0
 
 function seek(t) {
   const inputs = []
-  while (next < cues.length && cues[next].t <= t + 1e-6) begin(cues[next++], inputs)
+  while (next < cues.length && cues[next].t <= t + 1e-6) {
+    const cue = cues[next++]
+    begin(cue, inputs)
+    if (cue.camera && !cue.over) camera = cameraMove.to
+  }
   if (cameraMove) {
     const { eased, isDone } = tween(cameraMove, t)
     const { from, to } = cameraMove
-    camera = { x: mix(from.x, to.x, eased), y: mix(from.y, to.y, eased), z: mix(from.z, to.z, eased) }
+    camera = Object.fromEntries(Object.keys(REST).map((axis) => [axis, mix(from[axis], to[axis], eased)]))
     if (isDone) cameraMove = null
   }
   if (cursorMove) {
@@ -162,9 +161,9 @@ function seek(t) {
     cursor = { x: mix(from.x, to.x, eased), y: mix(from.y, to.y, eased) + (isDone ? 0 : bow) }
     if (isDone) cursorMove = null
   }
-  $('world').style.transform = `translate(${VIEW.width / 2 - camera.x * camera.z}px, ${VIEW.height / 2 - camera.y * camera.z}px) scale(${camera.z})`
+  $('world').style.transform = `translate(${VIEW.width / 2}px, ${VIEW.height / 2}px)${camera.rx || camera.ry ? ` rotateX(${camera.rx}deg) rotateY(${camera.ry}deg)` : ''} scale(${camera.z}) translate(${-camera.x}px, ${-camera.y}px)`
   $('cursor').style.transform = `translate(${cursor.x}px, ${cursor.y}px) scale(${isPressed ? 0.88 : 1})`
-  return { mouse: toScreen(cursor), inputs }
+  return { mouse: $('cursor').classList.contains('is-away') ? OFF_STAGE : toScreen(cursor), inputs }
 }
 
 function settled(check) {
@@ -182,5 +181,7 @@ frames.overlay.src = '/capture.html#overlay'
 frames.dock.src = '/capture.html#dock'
 await settled(() => heard.overlay.onOpen && heard.dock.onView && frames.library.contentDocument?.querySelector('[data-index]'))
 await document.fonts.ready
+frames.library.contentWindow.location.hash = '#/chat'
+await settled(() => frames.library.contentDocument.querySelector('textarea'))
 
-window.film = { seek, length: cues.at(-1).t }
+window.film = { seek, length: cues.at(-1).t, opening: OPENING }

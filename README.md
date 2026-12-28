@@ -10,7 +10,7 @@
 <p align="center"><a href="https://github.com/Tzula-AI/crumbs/releases">Download for Mac, Windows and Linux</a></p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="A picture on a web page is saved with one click, found again by words and by colour, put on a board, and the board is sent to an AI agent.">
+  <img src="docs/demo.gif" width="100%" alt="A picture on a web page is saved with one click. Then one sentence, create a moodboard for a slow Sunday morning, turns saved rooms, colours and a sound into a board with three new ideas.">
 </p>
 
 <p align="center"><a href="docs/demo.mp4">Watch the same film as a video</a></p>

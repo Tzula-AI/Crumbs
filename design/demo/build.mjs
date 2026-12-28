@@ -10,8 +10,8 @@ import { createServer } from 'vite'
 import { CARRY_BRAND_MARKS, LIBRARY_PAGE } from './staging.mjs'
 
 const FPS = 30
-const GIF_FPS = 15
-const GIF_WIDTH = 1200
+const GIF_FPS = 12
+const GIF_WIDTH = 960
 const SIZE = { width: 1200, height: 675 }
 const SHARPNESS = 1.6
 const FIRST_PORT = 5299
@@ -108,10 +108,12 @@ async function shoot(folder) {
   await page.clock.runFor(4000)
   await page.clock.pauseAt(new Date(Date.now() + 3600_000))
 
-  const length = await page.evaluate(() => window.film.length)
+  const { length, opening } = await page.evaluate(() => ({ length: window.film.length, opening: window.film.opening }))
   const first = Math.round(Number(asked.from) * FPS)
   const last = Math.round(Math.min(length, Number(asked.to ?? length)) * FPS)
   const act = { down: () => page.mouse.down(), up: () => page.mouse.up(), key: ({ key }) => page.keyboard.press(key) }
+  const total = last - first
+  const lead = asked.to || first ? 0 : Math.round(opening * FPS)
   let kept = 0
   for (let frame = 0; frame < last; frame++) {
     const { mouse, inputs } = await page.evaluate((t) => window.film.seek(t), frame / FPS)
@@ -120,7 +122,7 @@ async function shoot(folder) {
     await page.clock.runFor(1000 / FPS)
     await page.evaluate(stepAnimations, 1000 / FPS)
     if (frame < first) continue
-    await page.screenshot({ path: join(folder, `${String(kept++).padStart(5, '0')}.png`) })
+    await page.screenshot({ path: join(folder, `${String((kept++ + lead) % total).padStart(5, '0')}.png`) })
   }
   await browser.close()
   return kept
@@ -135,7 +137,7 @@ function encode(folder) {
   ffmpeg(...frames, '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(docs, 'demo.mp4'))
   const small = `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos`
   const palette = join(folder, 'palette.png')
-  ffmpeg(...frames, '-vf', `${small},palettegen=max_colors=256:stats_mode=diff`, palette)
+  ffmpeg(...frames, '-vf', `${small},palettegen=max_colors=128:stats_mode=diff`, palette)
   ffmpeg(...frames, '-i', palette, '-lavfi', `${small}[film];[film][1:v]paletteuse=dither=none:diff_mode=rectangle`, join(docs, 'demo.gif'))
 }
 
