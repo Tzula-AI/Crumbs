@@ -1,3 +1,4 @@
+import { largestFirst } from './larger'
 import { CHUNK_BYTES, LARGEST_FILE_BYTES, type Line, type SentFile } from '@shared/bridge'
 
 export type AskPage = <T>(name: string, value?: unknown) => Promise<T>
@@ -79,6 +80,14 @@ export async function sendAddress(line: Line, address: string, kind: FileKind, a
     }
     if (size) await flush()
   })
+}
+
+export async function sendPicture(line: Line, address: string, askPage: AskPage): Promise<SentFile | null> {
+  for (const candidate of largestFirst(address)) {
+    const sent = await sendAddress(line, candidate, 'picture', askPage).catch(() => null)
+    if (sent) return sent
+  }
+  return null
 }
 
 async function sendPageBlob(line: Line, address: string, kind: FileKind, askPage: AskPage): Promise<SentFile | null> {

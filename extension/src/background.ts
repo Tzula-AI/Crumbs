@@ -1,7 +1,7 @@
 import { NOT_OPEN, type BoardChoice, type BrowserPage, type Described, type Line, type MediaOutcome, type PageFacts, type PageSave, type SentFile, type WebPart } from '@shared/bridge'
 import type { PlayingSong, Point, Rect } from '@shared/capture'
 import { Connection, mayReadPages } from './connection'
-import { sendAddress, sendBlob, type AskPage } from './files'
+import { sendAddress, sendPicture, sendBlob, type AskPage } from './files'
 import { answerWith, isCall, readReply, type PageCall } from './messages'
 import { originalOf } from './original'
 import type { DescribedHere } from './page'
@@ -90,7 +90,7 @@ async function describePart(line: Line, { tabId, id, wantsText }: Target & { wan
   const ask = pageIn(tabId)
   const found = { ...(await ask<DescribedHere>('describe', { id, wantsText })), page: await factsOf(tabId) }
   if (found.as !== 'picture') return found
-  const picture = await sendAddress(line, found.address, 'picture', ask).catch(() => null)
+  const picture = await sendPicture(line, found.address, ask)
   return picture ? { as: 'picture', picture, page: found.page } : { as: 'page', page: found.page }
 }
 
@@ -115,7 +115,7 @@ async function saveMedia(line: Line, target: Target, frameId = 0): Promise<Media
   const facts = await planOf(target, frameId)
   if (!facts) {
     const address = await ask<string>('picture', { id: target.id })
-    const picture = await sendAddress(line, address, 'picture', ask)
+    const picture = await sendPicture(line, address, ask)
     if (!picture) throw new Error('This picture could not be read.')
     return { itemId: await save({ as: 'file', ...picture, page }), message: '' }
   }
@@ -127,7 +127,7 @@ async function saveMedia(line: Line, target: Target, frameId = 0): Promise<Media
 }
 
 async function saveProtected(line: Line, { kind, poster }: MediaFacts, page: PageFacts, ask: AskPage, save: (wanted: PageSave) => Promise<string>): Promise<MediaOutcome> {
-  const picture: SentFile | null = poster ? await sendAddress(line, poster, 'picture', ask).catch(() => null) : null
+  const picture: SentFile | null = poster ? await sendPicture(line, poster, ask) : null
   const itemId = await save({ as: 'link', page, ...(picture && { picture }) })
   return { itemId, message: `Protected ${kind}. Saved its ${picture ? 'link, title and poster' : 'link and title'} instead.` }
 }

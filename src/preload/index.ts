@@ -66,6 +66,7 @@ const capture: CaptureApi = {
   dock: {
     onView: listen('dock:view'),
     onWords: listen('dock:words'),
+    onOfferExtension: listen('dock:offer-extension'),
     onRecord: listen('dock:record'),
     onStopRecording: listen('dock:stop-recording'),
     setSolidAreas: tell('dock:solid'),

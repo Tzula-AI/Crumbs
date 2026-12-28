@@ -19,8 +19,8 @@ mac:
   identity: null
   hardenedRuntime: false
   extraResources:
-    - from: resources/glass
-      to: glass
+    - from: resources/mac
+      to: mac
   extendInfo:
     NSAppleEventsUsageDescription: Crumbs saves the page or song you are looking at along with your picture.
     NSScreenCaptureUsageDescription: Crumbs saves what is on your screen when you ask it to.

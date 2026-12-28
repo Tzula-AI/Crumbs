@@ -13,6 +13,7 @@ export interface Remembered {
   lastArea: AreaOnDisplay | null
   buttonCenter: Point | null
   toldTaken: string
+  extensionOffers: number
 }
 
 const LETTERS_SHOWN_FOR = 5
@@ -42,13 +43,14 @@ export class CaptureMemory {
   private writing: Promise<void> = Promise.resolve()
 
   constructor(private readonly file: string) {
-    const { openings, lettersChoice, lastArea, buttonCenter, toldTaken } = read(file)
+    const { openings, lettersChoice, lastArea, buttonCenter, toldTaken, extensionOffers } = read(file)
     this.kept = {
       openings: isNumber(openings) ? openings : 0,
       lettersChoice: lettersChoice === 'shown' || lettersChoice === 'hidden' ? lettersChoice : 'not-chosen',
       lastArea: validArea(lastArea),
       buttonCenter: validPoint(buttonCenter),
-      toldTaken: typeof toldTaken === 'string' ? toldTaken : ''
+      toldTaken: typeof toldTaken === 'string' ? toldTaken : '',
+      extensionOffers: isNumber(extensionOffers) ? extensionOffers : 0
     }
   }
 

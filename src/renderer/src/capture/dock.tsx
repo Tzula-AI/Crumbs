@@ -167,6 +167,7 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
   const [isPicking, setPicking] = useState(false)
   const [activity, setActivity] = useState(0)
   const [words, setWords] = useState<ReadWords | null>(null)
+  const [offersExtension, setOffersExtension] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const lock = useRef<HTMLButtonElement>(null)
   const stay = () => setActivity((count) => count + 1)
@@ -180,12 +181,13 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
     return () => window.removeEventListener('focus', focus)
   }, [isPicking])
   useEffect(() => dock.onWords(setWords), [])
+  useEffect(() => dock.onOfferExtension(() => setOffersExtension(true)), [])
   useEffect(() => { dock.changeDraft({ note, boardId: board?.id ?? '', isPrivate }) }, [note, board, isPrivate])
   useEffect(() => {
     if (isPicking) return
-    const timer = setTimeout(() => dock.closeNote(), words?.state === 'reading' || words?.state === 'read' ? READING_IDLE_MS : IDLE_MS)
+    const timer = setTimeout(() => dock.closeNote(), offersExtension || words?.state === 'reading' || words?.state === 'read' ? READING_IDLE_MS : IDLE_MS)
     return () => clearTimeout(timer)
-  }, [note, board, isPrivate, isPicking, activity, words])
+  }, [note, board, isPrivate, isPicking, activity, words, offersExtension])
 
   const onKey = (event: KeyboardEvent) => {
     stay()
@@ -209,6 +211,12 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
     <div className="dock" onPointerMove={stay}>
       {isPicking && <BoardPicker chosen={board} onChoose={(choice) => { setBoard(choice); setPicking(false) }} onClose={() => setPicking(false)} />}
       {words && !isPicking && <Words words={words} />}
+      {offersExtension && !words && !message && !isPicking && (
+        <p className="pill message offer" data-solid="">
+          The browser extension saves the original file.
+          <Button size="sm" onClick={() => dock.openSettings()}>Set it up</Button>
+        </p>
+      )}
       {message && !isPicking && <p className="pill message" data-solid="" role="status">{message}</p>}
       <motion.div className="pill field" data-solid="" initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring}>
         <Thumb saved={saved} recording={recording} />

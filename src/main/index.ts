@@ -396,6 +396,10 @@ async function start(): Promise<void> {
   capture = new Capture({
     engine,
     browsers: connect.browsers,
+    lacksExtension: () => {
+      const { isSupported, browsersFound, connected } = connect.extensionStatus()
+      return isSupported && browsersFound.length > 0 && !connected.length
+    },
     memory,
     surfacePages: surfacePages(),
     dockPages: dockPages(),
@@ -485,6 +489,7 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', reopen)
   app.on('activate', reopen)
+  app.on('did-become-active', () => { if (capture?.isPointerOnButton() && !library?.isFullScreen()) library?.hide() })
   app.on('window-all-closed', () => {})
   app.on('before-quit', (event) => {
     if (isSettled) return

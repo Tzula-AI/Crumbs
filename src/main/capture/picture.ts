@@ -42,3 +42,9 @@ export function thumbOf(picture: NativeImage): string {
   const small = width > THUMB_WIDTH ? picture.resize({ width: THUMB_WIDTH }) : picture
   return `data:image/jpeg;base64,${small.toJPEG(85).toString('base64')}`
 }
+
+export function unavailable<T>(): Promise<T> {
+  const nothing = Promise.reject<T>(new Error('The screen was not captured.'))
+  nothing.catch(() => {})
+  return nothing
+}

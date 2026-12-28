@@ -7,15 +7,16 @@ import type {
 import type { Item, SaveInput } from '@shared/types'
 import type { Engine } from '../engine/contract'
 import { pageOfWindow, readFrontPage, readPlayingSong, type FrontPage } from '../desktop-context'
-import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround, toPixels } from '../geometry'
+import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround, roundPoint, toPixels } from '../geometry'
 import { askForScreenPermission, mayCaptureScreen, screenSource, shootDisplay } from '../screenshot'
 import { DetectedParts } from './detected-source'
-import { addGlass } from './glass'
+import { prepareMacButton } from './mac-button'
+import { lookTwice } from './look-again'
 import { lookOf } from './looks'
 import type { CaptureMemory } from './memory'
 import { Parts, type PartSource } from './parts'
 import { findVanished } from './vanished'
-import { crop, encode, thumbOf, type ScreenPicture } from './picture'
+import { crop, encode, thumbOf, unavailable, type ScreenPicture } from './picture'
 import { RecentSaves } from './recent-saves'
 import { Surface, type SurfaceName } from './surfaces'
 import { WindowParts } from './window-source'
@@ -34,6 +35,7 @@ const FOCUS_SETTLE_MS = 150
 const MENU_CLOSED_MS = 260
 const STILL_CLOSED_MS = 110
 const LOOK_FOR_VIDEO_MS = 350
+const MOST_EXTENSION_OFFERS = 3
 const READ_MEDIA_DEADLINE_MS = 30_000
 const DRAG_ANSWER_MS = 40
 const HOLD_AGAIN_MS = 60_000
@@ -62,6 +64,7 @@ export interface CaptureOptions {
   surfacePages: Session
   dockPages: Session
   browsers: BrowserLink
+  lacksExtension(): boolean
   untilDone<T>(work: Promise<T>): Promise<T>
   openItem(id: string): void
   openSettings(): void
@@ -89,14 +92,6 @@ interface Recording {
   page: Promise<FrontPage>
   finish(): void
   forPage?: ForPage
-}
-
-const roundPoint = ({ x, y }: Point): Point => ({ x: Math.round(x), y: Math.round(y) })
-
-function unavailable<T>(): Promise<T> {
-  const nothing = Promise.reject<T>(new Error('The screen was not captured.'))
-  nothing.catch(() => {})
-  return nothing
 }
 
 export class Capture {
@@ -131,7 +126,7 @@ export class Capture {
       onCrash: () => this.recoverFrom(name)
     })
     this.button = surface('button', BUTTON, BUTTON)
-    if (addGlass(this.button.window)) this.button.markAs('glass')
+    if (prepareMacButton(this.button.window).hasGlass) this.button.markAs('glass')
     this.overlay = surface('overlay', this.display.bounds.width, this.display.bounds.height)
     this.dock = surface('dock', DOCK.width, DOCK.height)
     this.overlay.window.on('blur', () => void this.leaveWhenFocusMoved())
@@ -231,33 +226,27 @@ export class Capture {
   }
 
   private async findVideos(): Promise<void> {
-    const { openingPicture, display } = this
-    const isStillChoosing = () => this.stage === 'choosing' && this.openingPicture === openingPicture && !this.isFrozen
-    await sleep(LOOK_FOR_VIDEO_MS)
-    if (!isStillChoosing()) return
-    const soon = await shootDisplay(display)
-    await sleep(LOOK_FOR_VIDEO_MS)
-    if (!isStillChoosing()) return
-    const later = await shootDisplay(display)
-    if (!isStillChoosing()) return
-    this.detectedParts.compareWith(soon, later)
+    const looks = await lookTwice({ display: this.display, afterMs: LOOK_FOR_VIDEO_MS, gapMs: LOOK_FOR_VIDEO_MS, isWanted: this.untilItChanges() })
+    if (!looks) return
+    this.detectedParts.compareWith(...looks)
     this.overlay.send('overlay:parts-ready')
+  }
+
+  private untilItChanges(): () => boolean {
+    const { openingPicture } = this
+    return () => this.stage === 'choosing' && this.openingPicture === openingPicture && !this.isFrozen
   }
 
   private async keepWhatVanished({ barCenter, buttonCenter, pageThumbs, size }: OverlayOpening): Promise<void> {
     if (!isX11Session()) return
     const { openingPicture, display } = this
-    const isStillChoosing = () => this.stage === 'choosing' && this.openingPicture === openingPicture && !this.isFrozen
+    const isWanted = this.untilItChanges()
     const before = await openingPicture
-    await sleep(MENU_CLOSED_MS)
-    if (!isStillChoosing()) return
-    const soon = await shootDisplay(display)
-    await sleep(STILL_CLOSED_MS)
-    if (!isStillChoosing()) return
-    const later = await shootDisplay(display)
+    const looks = await lookTwice({ display, afterMs: MENU_CLOSED_MS, gapMs: STILL_CLOSED_MS, isWanted })
+    if (!looks) return
     const bar = { x: 0, y: barCenter.y - (pageThumbs.length ? 90 : 36), width: size.width, height: pageThumbs.length ? 126 : 72 }
     const covered = [bar, ...(buttonCenter ? [rectAround(buttonCenter, BUTTON, BUTTON)] : [])]
-    if (isStillChoosing() && findVanished(before, soon, later, covered.map((area) => toPixels(area, before.scale, before)))) this.overlay.send('overlay:freeze')
+    if (isWanted() && findVanished(before, ...looks, covered.map((area) => toPixels(area, before.scale, before)))) this.overlay.send('overlay:freeze')
   }
 
   private findExtras(pointer: Point): void {
@@ -488,6 +477,7 @@ export class Capture {
     this.shownItem = saving
     this.showDock({ view: 'note', saved, message }, true)
     this.revealButton()
+    if (saved.look === 'picture' || saved.look === 'video') void this.offerExtension(note)
     saving.catch((error: unknown) => {
       clearInterval(note.holding)
       if (this.note === note) {
@@ -496,6 +486,13 @@ export class Capture {
       }
       this.showFailure(error)
     })
+  }
+
+  private async offerExtension(note: Note): Promise<void> {
+    const { memory, lacksExtension } = this.options
+    if (memory.current.extensionOffers >= MOST_EXTENSION_OFFERS || !(await this.frontPage).pageUrl || this.note !== note || !lacksExtension()) return
+    memory.change({ extensionOffers: memory.current.extensionOffers + 1 })
+    this.dock.send('dock:offer-extension')
   }
 
   private async readWords(note: Note): Promise<void> {
@@ -855,6 +852,10 @@ export class Capture {
     if (!this.showsButton) return this.button.hide()
     if (this.button.isVisible) this.button.makeVisible()
     else this.button.show(this.button.window.getBounds(), false)
+  }
+
+  isPointerOnButton(): boolean {
+    return this.showsButton && this.button.isVisible && contains(this.button.window.getBounds(), screen.getCursorScreenPoint())
   }
 
   private buttonCenter(): Point {

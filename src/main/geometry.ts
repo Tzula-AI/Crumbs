@@ -58,3 +58,5 @@ export function placeOutside(region: Rect, size: Size, gap: number, area: Rect):
   }
   return null
 }
+
+export const roundPoint = ({ x, y }: Point): Point => ({ x: Math.round(x), y: Math.round(y) })

@@ -20,6 +20,7 @@ extern int napi_get_cb_info(napi_env, napi_callback_info, size_t *, napi_value *
 extern int napi_get_buffer_info(napi_env, napi_value, void **, size_t *);
 extern int napi_get_value_double(napi_env, napi_value, double *);
 extern int napi_get_boolean(napi_env, bool, napi_value *);
+extern int napi_set_named_property(napi_env, napi_value, const char *, napi_value);
 extern int napi_create_function(napi_env, const char *, size_t, napi_callback, void *, napi_value *);
 
 #define SEND(type, ...) ((type(*)(id, SEL, ##__VA_ARGS__))objc_msgSend)
@@ -37,6 +38,13 @@ static Rect bounds_of(id view) {
 #else
   return SEND(Rect)(view, sel_registerName("bounds"));
 #endif
+}
+
+static bool stay_in_background(id view) {
+  id window = view ? SEND(id)(view, sel_registerName("window")) : NULL;
+  if (!window || !responds(window, "_setPreventsActivation:")) return false;
+  SEND(void, bool)(window, sel_registerName("_setPreventsActivation:"), true);
+  return true;
 }
 
 static bool add_round_glass(id container, double size, double shade) {
@@ -58,21 +66,44 @@ static bool add_round_glass(id container, double size, double shade) {
   return true;
 }
 
-static napi_value add(napi_env env, napi_callback_info info) {
-  size_t count = 3, length = 0;
-  napi_value given[3], answer = NULL;
-  void *handle = NULL;
-  double size = 0, shade = 0;
-  bool is_added = false;
-  if (!napi_get_cb_info(env, info, &count, given, NULL, NULL) && count == 3
-    && !napi_get_buffer_info(env, given[0], &handle, &length) && length >= sizeof(id)
-    && !napi_get_value_double(env, given[1], &size) && !napi_get_value_double(env, given[2], &shade))
-    is_added = add_round_glass(*(id *)handle, size, shade);
-  napi_get_boolean(env, is_added, &answer);
+static napi_value answer_with(napi_env env, bool value) {
+  napi_value answer = NULL;
+  napi_get_boolean(env, value, &answer);
   return answer;
 }
 
+static bool handle_in(napi_env env, napi_value buffer, id *view) {
+  void *handle = NULL;
+  size_t length = 0;
+  if (napi_get_buffer_info(env, buffer, &handle, &length) || length < sizeof(id)) return false;
+  *view = *(id *)handle;
+  return true;
+}
+
+static napi_value prevent_activation(napi_env env, napi_callback_info info) {
+  size_t count = 1;
+  napi_value given[1];
+  id view = NULL;
+  bool is_done = !napi_get_cb_info(env, info, &count, given, NULL, NULL) && count == 1 && handle_in(env, given[0], &view) && stay_in_background(view);
+  return answer_with(env, is_done);
+}
+
+static napi_value add_glass(napi_env env, napi_callback_info info) {
+  size_t count = 3;
+  napi_value given[3];
+  id view = NULL;
+  double size = 0, shade = 0;
+  bool is_added = false;
+  if (!napi_get_cb_info(env, info, &count, given, NULL, NULL) && count == 3
+    && handle_in(env, given[0], &view)
+    && !napi_get_value_double(env, given[1], &size) && !napi_get_value_double(env, given[2], &shade))
+    is_added = add_round_glass(view, size, shade);
+  return answer_with(env, is_added);
+}
+
 __attribute__((visibility("default"))) napi_value napi_register_module_v1(napi_env env, napi_value exports) {
-  napi_value function = NULL;
-  return napi_create_function(env, "add", 3, add, NULL, &function) ? exports : function;
+  napi_value glass = NULL, activation = NULL;
+  if (!napi_create_function(env, "addGlass", 8, add_glass, NULL, &glass)) napi_set_named_property(env, exports, "addGlass", glass);
+  if (!napi_create_function(env, "preventActivation", 17, prevent_activation, NULL, &activation)) napi_set_named_property(env, exports, "preventActivation", activation);
+  return exports;
 }
