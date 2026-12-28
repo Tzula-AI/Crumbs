@@ -21,6 +21,8 @@
 
 **Find.** Search by words, meaning, type or colour, or press Return to ask a question about what you saved. Alt+Shift+F (⌥⇧F) searches from anywhere.
 
+**Get ideas.** Tell the chat "create a moodboard for a slow Sunday morning". It picks what fits from your library, puts it on a board, names the direction and adds ideas to take it further. It can also group, tag and rename things, and every change has an undo. This needs an AI service.
+
 **Look.** Click a picture or press F to see it in full size. On a video, F or the button makes it full screen.
 
 **Arrange.** Put anything on a board, move it around and export the board as a picture.
@@ -60,8 +62,8 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.8-linux-x64.tar.gz
-./Crumbs-0.1.8-linux-x64/install.sh
+tar -xzf Crumbs-0.1.9-linux-x64.tar.gz
+./Crumbs-0.1.9-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
