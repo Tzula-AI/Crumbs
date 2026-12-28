@@ -110,7 +110,7 @@ export async function windowsFrontToBack(ignored: ReadonlySet<number>): Promise<
 }
 
 const KNOWN_APPS: Record<string, string> = {
-  'google-chrome': 'Google Chrome', 'chromium': 'Chromium', 'chromium-browser': 'Chromium', 'firefox': 'Firefox', 'brave-browser': 'Brave', 'microsoft-edge': 'Microsoft Edge', 'code': 'VS Code'
+  'google-chrome': 'Google Chrome', 'chromium': 'Chromium', 'chromium-browser': 'Chromium', 'firefox': 'Firefox', 'org.mozilla.firefox': 'Firefox', 'brave-browser': 'Brave', 'microsoft-edge': 'Microsoft Edge', 'code': 'VS Code'
 }
 
 export function readableAppName(wmClass: string): string {

@@ -24,6 +24,7 @@ interface Save {
   thumb: string
   draft: Draft
   isRemoved: boolean
+  isClear: boolean
   port: ChromePort | null
 }
 
@@ -38,7 +39,7 @@ export class Saves {
   start(tabId: number, frameId: number, saving: Promise<MediaOutcome>, thumb: string): string {
     const token = crypto.randomUUID()
     saving.catch(() => {})
-    this.saves.set(token, { token, tabId, frameId, saving, thumb, draft: { note: '', boardId: '' }, isRemoved: false, port: null })
+    this.saves.set(token, { token, tabId, frameId, saving, thumb, draft: { note: '', boardId: '' }, isRemoved: false, isClear: false, port: null })
     if (this.saves.size > MOST_KEPT) this.saves.delete(this.saves.keys().next().value!)
     return token
   }
@@ -49,6 +50,12 @@ export class Saves {
 
   async open(token: string, tabId: number): Promise<void> {
     await this.actions.open((await this.of(token, tabId).saving).itemId)
+  }
+
+  showSight(token: string, tabId: number, isClear: boolean): void {
+    const save = this.of(token, tabId)
+    save.isClear = isClear
+    save.port?.postMessage({ show: 'sight', isClear } satisfies ToPanel)
   }
 
   meet(port: ChromePort): void {
@@ -65,6 +72,7 @@ export class Saves {
         save = wanted
         wanted.port = port
         tell({ show: 'field', isSaved: false, message: '' })
+        if (wanted.isClear) tell({ show: 'sight', isClear: true })
         if (wanted.thumb) tell({ show: 'thumb', address: wanted.thumb })
         wanted.saving.then(
           ({ message: words }) => { if (wanted.port === port && !wanted.isRemoved) tell({ show: 'field', isSaved: true, message: words }) },

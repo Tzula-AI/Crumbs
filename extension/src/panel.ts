@@ -59,6 +59,7 @@ class Panel {
       if (message.address.startsWith('data:image/jpeg;base64,')) this.thumb.style.backgroundImage = `url("${message.address}")`
       return
     }
+    if (message.show === 'sight') return this.sight.saw(message.isClear)
     if (message.show === 'problem') return this.showProblem(message.message, message.offersOpen)
     if (message.show === 'removed') {
       this.showWords(make('p', { role: 'status' }, 'Removed'))

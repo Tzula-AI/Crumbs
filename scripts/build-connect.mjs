@@ -1,6 +1,8 @@
-import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { build } from 'vite'
+import { filesThatDiffer, isSigned, listXpi, packXpi } from './xpi.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const out = join(root, 'out')
@@ -10,12 +12,12 @@ const bundle = (entry, folder, name, format) => build({
   configFile: false, root, logLevel: 'warn', publicDir: false,
   resolve: { alias: { '@shared': join(root, 'src/shared') } },
   build: {
-    outDir: join(out, folder), emptyOutDir: false, target: format === 'cjs' ? 'node22' : 'chrome126', minify: format !== 'cjs', ssr: format === 'cjs' ? join(root, entry) : undefined,
+    outDir: join(out, folder), emptyOutDir: false, target: format === 'cjs' ? 'node22' : ['chrome126', 'firefox140'], minify: format !== 'cjs', ssr: format === 'cjs' ? join(root, entry) : undefined,
     rollupOptions: { input: join(root, entry), output: { format, entryFileNames: name } }
   }
 })
 
-for (const folder of ['bridge', 'extension']) {
+for (const folder of ['bridge', 'extension', 'extension-firefox', 'firefox']) {
   await rm(join(out, folder), { recursive: true, force: true })
   await mkdir(join(out, folder), { recursive: true })
 }
@@ -28,5 +30,23 @@ await bundle('extension/src/popup.ts', 'extension', 'popup.js', 'iife')
 
 const from = join(root, 'extension/public')
 for (const name of await readdir(from)) await copyFile(join(from, name), join(out, 'extension', name))
-const manifest = JSON.parse(await readFile(join(root, 'extension/manifest.json'), 'utf8'))
-await writeFile(join(out, 'extension/manifest.json'), JSON.stringify({ ...manifest, version }, null, 2))
+const readJson = async (path) => JSON.parse(await readFile(join(root, path), 'utf8'))
+const manifest = { ...(await readJson('extension/manifest.json')), version }
+const writeManifest = (folder, facts) => writeFile(join(out, folder, 'manifest.json'), JSON.stringify(facts, null, 2))
+await cp(join(out, 'extension'), join(out, 'extension-firefox'), { recursive: true })
+await writeManifest('extension', manifest)
+await writeManifest('extension-firefox', Object.fromEntries(Object.entries({ ...manifest, ...(await readJson('extension/firefox.json')) }).filter(([, value]) => value !== null)))
+
+const firefox = join(out, 'extension-firefox')
+const names = await readdir(firefox)
+const unsigned = packXpi(await Promise.all(names.map(async (name) => ({ name, bytes: await readFile(join(firefox, name)) }))))
+await writeFile(join(out, 'firefox/crumbs.xpi'), unsigned)
+
+const signedPath = join(root, 'resources/firefox/crumbs-signed.xpi')
+if (existsSync(signedPath)) {
+  const entries = listXpi(await readFile(signedPath))
+  if (!isSigned(entries)) throw new Error('resources/firefox/crumbs-signed.xpi is not signed by Mozilla. See docs/extension-signing.md.')
+  const changed = filesThatDiffer(entries, listXpi(unsigned))
+  if (changed.length) console.warn(`The signed Firefox extension is older than this code (${changed.join(', ')}). Sign it again: docs/extension-signing.md.`)
+  await copyFile(signedPath, join(out, 'firefox/crumbs-signed.xpi'))
+}

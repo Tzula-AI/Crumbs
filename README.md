@@ -72,7 +72,15 @@ From 0.1.3, Crumbs looks for a new release when it starts and every six hours, a
 
 ## Browser extension
 
-In Chrome, Edge, Brave, Vivaldi or Chromium, the extension saves pictures in their full size, videos on X as their original file, and whole scrolling pages. Turn it on in the tutorial or in Settings. After an update of Crumbs, press the reload arrow on its card in `chrome://extensions` once.
+The extension saves pictures in their full size, videos on X as their original file, and whole scrolling pages. Turn it on in the tutorial or in Settings. Crumbs then shows the steps for each browser it finds on your computer.
+
+- **Chrome, Edge, Brave, Vivaldi, Opera, Arc, Dia, Comet, ChatGPT Atlas, Helium, Thorium and Chromium.** The extension stays after a restart. After an update of Crumbs, press the reload arrow on its card on the extensions page once.
+- **Firefox, Zen, LibreWolf, Waterfox and Floorp**, version 140 or newer. Firefox removes the extension when it closes, so you add it again after each restart. That ends once Mozilla has [signed it](docs/extension-signing.md).
+- **Safari** is not supported.
+
+On Linux, a browser from Flatpak or a Chromium browser from Snap cannot reach Crumbs. Use the normal version of that browser.
+
+Chromium and Firefox are tested on Linux. The others are set up from the folders they are known to use, and have not been tried yet.
 
 ## Shortcuts
 
@@ -123,6 +131,8 @@ npm rebuild electron --ignore-scripts=false
 npm run dev
 npm test
 npm run test:app
+npm run test:extension
+npm run test:firefox
 npm run mac
 npm run linux
 npm run windows

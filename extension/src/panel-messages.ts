@@ -10,6 +10,7 @@ export type ToPanel =
   | { show: 'problem'; message: string; offersOpen: boolean }
   | { show: 'thumb'; address: string }
   | { show: 'removed' }
+  | { show: 'sight'; isClear: boolean }
 
 export type FromPanel =
   | { does: 'open'; token: string }

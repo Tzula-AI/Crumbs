@@ -1,5 +1,6 @@
 import type { ComponentDetails } from '@shared/types'
 import { hasOwnText, isElement, styleOf } from './parts'
+import { writtenSizes } from './written'
 
 const MOST_ELEMENTS = 1500
 const MOST_FONTS = 12
@@ -58,7 +59,7 @@ function declarationsOf(element: Element, parentStyle: CSSStyleDeclaration | nul
   const style = styleOf(element, pseudo)
   const get = (name: string) => style.getPropertyValue(name)
   const isRoot = !parentStyle
-  const written = pseudo ? null : element.computedStyleMap()
+  const written = pseudo ? null : writtenSizes(element, style)
   const lines: string[] = []
   const add = (name: string, value: string) => lines.push(`${name}: ${roundedPx(plainColors(value))}`)
 
@@ -93,7 +94,7 @@ function declarationsOf(element: Element, parentStyle: CSSStyleDeclaration | nul
   const padding = SIDES.map((side) => get(`padding-${side}`))
   if (padding.some((value) => value !== '0px')) add('padding', boxValue(padding))
   if (!isRoot) {
-    const margin = SIDES.map((side) => (written?.get(`margin-${side}`)?.toString() === 'auto' ? 'auto' : get(`margin-${side}`)))
+    const margin = SIDES.map((side) => (written?.(`margin-${side}`) === 'auto' ? 'auto' : get(`margin-${side}`)))
     if (margin.some((value) => value !== '0px')) add('margin', boxValue(margin))
   }
 
@@ -120,7 +121,7 @@ function declarationsOf(element: Element, parentStyle: CSSStyleDeclaration | nul
   }
   for (const [name, initial] of Object.entries(AS_WRITTEN)) {
     if (/^(top|right|bottom|left)$/.test(name) && !isPositioned) continue
-    const value = written ? written.get(name)?.toString() ?? initial : get(name)
+    const value = written ? written(name) ?? initial : get(name)
     if (value !== initial && !(name.startsWith('min-') && value === '0px')) add(name, value)
   }
   if (element.localName === 'img' || element.localName === 'video' || element.localName === 'canvas') {

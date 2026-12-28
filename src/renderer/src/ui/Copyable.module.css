@@ -1,0 +1,3 @@
+.copyable { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-2); }
+.copyLabel { grid-column: 1 / -1; font-weight: 500; }
+.copyable pre { margin: 0; padding: var(--space-2) var(--space-3); border-radius: calc(var(--radius-control) - 4px); background: var(--surface-muted); font: 400 var(--text-xs) / 1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
