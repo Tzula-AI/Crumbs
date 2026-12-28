@@ -57,8 +57,9 @@ test('what AI and the chat are sent is the same with and without private items i
         },
         { localRestShare: 0 }
       )
-      for (const text of ['Tomato seedlings', 'Garden shed', 'Oak shelf']) await settled(engine, (await engine.save({ kind: 'text', text })).id)
-      if (hasPrivate) for (let at = 0; at < 9; at++) await engine.save({ kind: 'text', text: `Garden tomato salary secret ${at}`, isPrivate: true })
+      const newer = Array.from({ length: 12 }, (_, at) => `Receipt ${at}`)
+      for (const text of ['Tomato seedlings', 'Garden shed', 'Oak shelf', ...newer]) await settled(engine, (await engine.save({ kind: 'text', text })).id)
+      if (hasPrivate) for (let at = 0; at < 30; at++) await engine.save({ kind: 'text', text: `Garden shelf secret ${at}`, isPrivate: true })
       await engine.turnOnLocalSearch()
       await untilRead(engine)
       await engine.ask('What about the garden?')

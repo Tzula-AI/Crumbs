@@ -125,6 +125,20 @@ test('private items neither show up for agents nor change what agents see, by wo
   expect(await seenWith(true)).toEqual(without)
 })
 
+test('how common a word is among private items does not change the order agents see', async () => {
+  const engine = await space.open()
+  const save = (text: string, isPrivate = false) => engine.save({ kind: 'text', text, isPrivate })
+  await save('One\nlamp lamp lamp oak')
+  await save('Two\nlamp oak oak oak')
+  for (let at = 0; at < 5; at++) await save(`Oak ${at}`)
+  for (let at = 0; at < 12; at++) await save(`Other ${at}`)
+  const order = () => titles(engine.findShared({ text: 'lamp oak' }))
+  expect(await order()).toEqual(['One', 'Two'])
+  for (let at = 0; at < 40; at++) await save(`Lamp ${at}`, true)
+  expect(await order()).toEqual(['One', 'Two'])
+  expect((await titles(engine.query({ text: 'lamp oak' })))[0]).toBe('Two')
+})
+
 test('an agent can not ask for the bin, and an item made private or shared again follows at once', async () => {
   const engine = await space.open()
   const kept = await engine.save({ kind: 'text', text: 'Lamp one' })
