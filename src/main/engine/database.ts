@@ -184,7 +184,8 @@ export const migrations = [
     PRIMARY KEY (chat_id, number),
     UNIQUE (chat_id, item_id)
   );
-  `
+  `,
+  `ALTER TABLE chat_messages ADD COLUMN changes TEXT NOT NULL DEFAULT '[]';`
 ]
 
 export function openDatabase(dir: string): DatabaseSync {

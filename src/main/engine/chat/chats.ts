@@ -12,6 +12,7 @@ import type { Search } from '../search'
 import { signInAgainError, type SettingsStore } from '../settings'
 import type { Styles } from '../styles'
 import { TemporaryError } from '../worker'
+import { LibraryChanges, type ChangeRecord } from './changes'
 import { LibraryConversation } from './conversation'
 import { Overview } from './overview'
 import { instructions, tools } from './prompt'
@@ -30,12 +31,13 @@ interface ChatsParts {
   settings: SettingsStore
   retryMs: number
   changed(change: { chatId: string; message: ChatMessage }): void
+  libraryChanged(): void
 }
 
 const maxQuestionLength = 4000
 const maxAttached = 12
 const maxAnswerTokens = 1500
-const maxToolRounds = 4
+const maxToolRounds = 8
 const maxRestarts = 3
 const maxRetryWaitMs = 5000
 const minMsBetweenUpdates = 70
@@ -44,11 +46,16 @@ const stillWriting = 'An answer is still being written. Wait for it or stop it f
 export class Chats {
   private readonly store: ChatStore
   private readonly overview: Overview
+  private readonly libraryChanges: LibraryChanges
   private readonly running = new Map<string, { stop: AbortController; done: Promise<void> }>()
 
   constructor(private readonly parts: ChatsParts) {
-    this.store = new ChatStore(parts.db, parts.library)
-    this.overview = new Overview(parts.db, parts.styles)
+    const { db, library, boards, styles, enricher } = parts
+    this.overview = new Overview(db, styles)
+    this.libraryChanges = new LibraryChanges({
+      library, boards, styles, overview: this.overview, startingAiState: () => enricher.startingAiState(), changed: parts.libraryChanged
+    })
+    this.store = new ChatStore(db, library, this.libraryChanges)
   }
 
   list(): Chat[] {
@@ -89,6 +96,18 @@ export class Chats {
     await reply?.done
   }
 
+  undo(chatId: string, changeId: string): ChatDetail {
+    this.store.requireChat(chatId)
+    if (this.running.has(chatId)) throw new Error(stillWriting)
+    const message = this.store.messages(chatId).find(({ changes }) => changes.some(({ id }) => id === changeId))
+    const change = message?.changes.find(({ id }) => id === changeId)
+    if (!message || !change || change.isUndone) throw new Error('This change can not be undone any more.')
+    this.libraryChanges.undo(change)
+    change.isUndone = true
+    this.store.changeReply(message.id, { changes: message.changes })
+    return this.detail(chatId)!
+  }
+
   rename(id: string, title: string): void {
     this.store.rename(id, title)
   }
@@ -112,7 +131,7 @@ export class Chats {
 
   private async reply(chatId: string, messages: readonly MessageRow[], stop: AbortSignal): Promise<void> {
     await nextTurn()
-    const draft = new Draft(chatId, messages.at(-1)!.id, this.store, (message) => this.parts.changed({ chatId, message }))
+    const draft = new Draft(chatId, messages.at(-1)!, this.store, (message) => this.parts.changed({ chatId, message }))
     try {
       const client = this.readyClient()
       await this.answerWhileShared(client, chatId, messages, draft, stop)
@@ -146,7 +165,8 @@ export class Chats {
   private async answer(client: AiClient, chatId: string, messages: readonly MessageRow[], draft: Draft, stop: AbortSignal): Promise<void> {
     const { library, media, search } = this.parts
     const conversation = await LibraryConversation.start(chatId, messages.at(-2)!, messages.slice(0, -2), {
-      library, media, search, overview: this.overview, store: this.store
+      library, media, search, overview: this.overview, store: this.store, changes: this.libraryChanges,
+      doneBefore: messages.at(-1)!.changes, remember: (change) => draft.addChange(change)
     })
     draft.itemsIn = (written) => conversation.itemsMentionedIn(written)
     for (let round = 1; ; round++) {
@@ -227,7 +247,7 @@ class Draft {
 
   constructor(
     private readonly chatId: string,
-    private readonly id: string,
+    private readonly reply: MessageRow,
     private readonly store: ChatStore,
     private readonly changed: (message: ChatMessage) => void
   ) {}
@@ -242,7 +262,13 @@ class Draft {
   }
 
   remember(givenIds: string[]): void {
-    this.store.changeReply(this.id, { given_ids: givenIds })
+    this.store.changeReply(this.reply.id, { given_ids: givenIds })
+  }
+
+  addChange(change: ChangeRecord): void {
+    this.reply.changes.push(change)
+    this.store.changeReply(this.reply.id, { changes: this.reply.changes })
+    this.send('searching')
   }
 
   startAgain(): void {
@@ -260,7 +286,7 @@ class Draft {
     this.timer = null
     this.lastSentAt = performance.now()
     const settledText = state === 'writing' ? this.text.replace(/item-\d*$/, '') : this.text
-    const row = this.store.changeReply(this.id, { text: this.text, state, error, item_ids: this.itemsIn(settledText) })
+    const row = this.store.changeReply(this.reply.id, { text: this.text, state, error, item_ids: this.itemsIn(settledText) })
     if (row) this.changed(this.store.toMessage(this.chatId, row))
   }
 }

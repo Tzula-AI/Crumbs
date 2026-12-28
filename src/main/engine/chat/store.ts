@@ -4,6 +4,7 @@ import type { Chat, ChatMessage, ChatSubject } from '@shared/types'
 import { transaction } from '../database'
 import type { Library } from '../library'
 import { shorten } from '../text'
+import type { ChangeRecord, LibraryChanges } from './changes'
 import { readableText } from './text'
 
 export interface MessageRow {
@@ -16,19 +17,21 @@ export interface MessageRow {
   attached_ids: string[]
   item_ids: string[]
   given_ids: string[]
+  changes: ChangeRecord[]
   created_at: number
 }
 
-type ReplyChanges = Partial<Pick<MessageRow, 'text' | 'state' | 'error' | 'item_ids' | 'given_ids'>>
+type ReplyChanges = Partial<Pick<MessageRow, 'text' | 'state' | 'error' | 'item_ids' | 'given_ids' | 'changes'>>
 
 const maxTitle = 48
 const maxChosenTitle = 100
-const listFields = ['attached_ids', 'item_ids', 'given_ids'] as const
+const listFields = ['attached_ids', 'item_ids', 'given_ids', 'changes'] as const
 
 export class ChatStore {
   constructor(
     private readonly db: DatabaseSync,
-    private readonly library: Library
+    private readonly library: Library,
+    private readonly libraryChanges: LibraryChanges
   ) {
     db.exec(`UPDATE chat_messages SET state = 'stopped' WHERE state IN ('searching', 'writing')`)
   }
@@ -119,6 +122,7 @@ export class ChatStore {
       text: row.sender === 'crumbs' ? readableText(row.text, row.state === 'writing', titleOf) : row.text,
       items: this.library.visibleItems(row.item_ids),
       attachedItems: this.library.visibleItems(row.attached_ids),
+      changes: row.changes.map((change) => this.libraryChanges.shown(change)),
       about: row.about,
       state: row.state,
       error: row.error,

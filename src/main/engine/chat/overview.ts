@@ -31,8 +31,9 @@ export class Overview {
   boards(): Group[] {
     return this.db
       .prepare(
-        `SELECT boards.id, name, count(*) AS count FROM boards JOIN placements ON board_id = boards.id JOIN items ON seq = item_seq
-         WHERE ${mayLeave} GROUP BY boards.id ORDER BY count DESC, name`
+        `SELECT boards.id, name, count(items.seq) AS count FROM boards
+         LEFT JOIN placements ON board_id = boards.id LEFT JOIN items ON seq = item_seq AND ${mayLeave}
+         GROUP BY boards.id HAVING count(items.seq) > 0 OR count(item_seq) = 0 ORDER BY count DESC, name`
       )
       .all() as unknown as Group[]
   }

@@ -123,7 +123,11 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     enricher,
     settings,
     retryMs: internals.aiBackoffMs?.[0] ?? chatRetryMs,
-    changed: options.onChatMessage
+    changed: options.onChatMessage,
+    libraryChanged() {
+      changes.report()
+      enricher.wake()
+    }
   })
   const workInProgress = new Set<Promise<unknown>>()
 
@@ -232,6 +236,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     sendToChat: (question) => untilClosed(async () => chats.send(question)),
     retryChat: (chatId) => untilClosed(async () => chats.retry(chatId)),
     stopChat: (chatId) => chats.stop(chatId),
+    undoChatChange: (chatId, changeId) => untilClosed(async () => chats.undo(chatId, changeId)),
     renameChat: async (id, title) => chats.rename(id, title),
     deleteChat: (id) => untilClosed(() => chats.delete(id)),
 

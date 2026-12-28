@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react'
-import type { ChatMessage, Item } from '@shared/types'
+import type { ChatChange, ChatMessage, Item } from '@shared/types'
 import { Copy01Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
@@ -7,7 +7,7 @@ import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
 import { problemText } from '@/app/actions'
 import { useBoardPicker } from '@/app/pickers'
 import { itemSequence, morph } from '@/app/morph'
-import { boardRoute, navigate } from '@/app/route'
+import { boardRoute, navigate, styleRoute } from '@/app/route'
 import { useTileActions } from '@/library/Library'
 import { Masonry } from '@/library/Masonry'
 import { TileActionsContext } from '@/library/Tile'
@@ -47,15 +47,26 @@ function Pictures({ items, viewport }: { items: Item[]; viewport: HTMLElement | 
   </TileActionsContext.Provider>
 }
 
+function Changes({ changes, canUndo, onUndo }: { changes: ChatChange[]; canUndo: boolean; onUndo(id: string): void }) {
+  return <ul className={styles.changes} aria-label="What changed">
+    {changes.map(({ id, text, group, isUndone }) => <li key={id} data-undone={isUndone || undefined}>
+      <span>{isUndone ? `Undone: ${text}` : text}</span>
+      {!isUndone && group && <Button variant="secondary" size="sm" onClick={() => navigate(group.kind === 'board' ? boardRoute(group.id) : styleRoute(group.id))}>Open {group.kind}</Button>}
+      {!isUndone && canUndo && <Button variant="ghost" size="sm" aria-label={`Undo: ${text}`} onClick={() => onUndo(id)}>Undo</Button>}
+    </li>)}
+  </ul>
+}
+
 interface ReplyProps {
   message: ChatMessage
   viewport: HTMLElement | null
   isLast: boolean
   boardName: string
   onRetry(): void
+  onUndo(changeId: string): void
 }
 
-export const Reply = memo(function Reply({ message, viewport, isLast, boardName, onRetry }: ReplyProps) {
+export const Reply = memo(function Reply({ message, viewport, isLast, boardName, onRetry, onUndo }: ReplyProps) {
   const { toast } = useToastStack()
   const pickBoard = useBoardPicker()
   const askName = useAskName()
@@ -77,9 +88,10 @@ export const Reply = memo(function Reply({ message, viewport, isLast, boardName,
       <Button variant="secondary" size="sm" onClick={onRetry}>Try again</Button>
       {/settings/i.test(message.error) && <Button variant="secondary" size="sm" onClick={() => navigate({ settings: true })}>Open settings</Button>}
     </div>}
+    {message.changes.length > 0 && <Changes changes={message.changes} canUndo={ended} onUndo={onUndo} />}
     {ended && message.items.length > 0 && <Pictures items={message.items} viewport={viewport} />}
     {message.state === 'done' && <div className={styles.replyTools}>
-      {message.items.length > 0 && <>
+      {message.items.length > 0 && message.changes.every(change => change.isUndone) && <>
         <Button variant="secondary" size="sm" onClick={event => makeBoard(event.currentTarget)}>Make a board</Button>
         <Button variant="ghost" size="sm" onClick={event => pickBoard(message.items, event.currentTarget)}>Add to board</Button>
       </>}
