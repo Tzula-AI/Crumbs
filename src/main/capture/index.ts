@@ -9,12 +9,14 @@ import type { Engine } from '../engine/contract'
 import { pageOfWindow, readFrontPage, readPlayingSong, type FrontPage } from '../desktop-context'
 import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround, roundPoint, toPixels } from '../geometry'
 import { askForScreenPermission, mayCaptureScreen, screenSource, shootDisplay } from '../screenshot'
+import type { Copied } from '../copied'
 import { DetectedParts } from './detected-source'
 import type { ForPage, Note, PageSave, Recording } from './in-progress'
 import { MacGlass } from './mac-glass'
 import { lookTwice } from './look-again'
 import { lookOf } from './looks'
 import type { CaptureMemory } from './memory'
+import { keepDraft, markPrivate, startNote } from './note'
 import { Parts, type PartSource } from './parts'
 import { findVanished } from './vanished'
 import { crop, encode, thumbOf, unavailable, type ScreenPicture } from './picture'
@@ -39,7 +41,6 @@ const LOOK_FOR_VIDEO_MS = 350
 const MOST_EXTENSION_OFFERS = 3
 const READ_MEDIA_DEADLINE_MS = 30_000
 const DRAG_ANSWER_MS = 40
-const HOLD_AGAIN_MS = 60_000
 const NO_PAGE: FrontPage = { pageUrl: '', pageTitle: '', source: '' }
 const NOT_SAVED = 'This could not be saved.'
 
@@ -67,6 +68,7 @@ export interface CaptureOptions {
   browsers: BrowserLink
   lacksExtension(): boolean
   untilDone<T>(work: Promise<T>): Promise<T>
+  readCopied(): Promise<Copied>
   openItem(id: string): void
   openSettings(): void
 }
@@ -94,6 +96,7 @@ export class Capture {
   private showsButton = false
   private mediaBeingSaved = 0
   private isQuitting = false
+  private isReadingCopied = false
   private readonly glass = new MacGlass()
   private outlines: Rect[] = []
 
@@ -375,8 +378,8 @@ export class Capture {
     saving.then(isSaved, isSaved)
     const item = this.options.untilDone(saving.then((saved) => saved.item))
     const look: SavedLook = { look: 'picture', thumb: thumbOf(crop(picture, part.bounds)) }
-    if (media.how === 'file') this.openNote(item, look)
-    else saving.then(({ message }) => this.openNote(item, look, message), (error: unknown) => this.showFailure(error))
+    if (media.how === 'file') this.openNote([item], look)
+    else saving.then(({ message }) => this.openNote([item], look, message), (error: unknown) => this.showFailure(error))
     return true
   }
 
@@ -389,7 +392,7 @@ export class Capture {
       const encoded = sleep(0).then(() => encode(picture, isWholeScreen))
       this.fly(thumb, area)
       if (addsPage) return this.addPage(thumb, encoded, () => this.savePicture('save', encoded, area, part, mode))
-      this.openNote(this.remember(this.savePicture('saveHeld', encoded, area, part, mode)), { look: 'picture', thumb })
+      this.openNote([this.remember(this.savePicture('saveHeld', encoded, area, part, mode))], { look: 'picture', thumb })
       if (mode === 'text' && this.note) void this.readWords(this.note)
     } catch (error) {
       this.stage = 'resting'
@@ -451,26 +454,44 @@ export class Capture {
 
   private saveWithoutPicture(input: SaveInput): void {
     this.closeOverlay()
-    this.openNote(this.remember(this.options.engine.saveHeld(input)), lookOf(input))
+    this.openNote([this.remember(this.options.engine.saveHeld(input))], lookOf(input))
   }
 
-  private openNote(saving: Promise<Item>, saved: SavedLook, message = ''): void {
-    const { engine } = this.options
-    const note: Note = {
-      saving, draft: { note: '', boardId: '', isPrivate: false }, markingPrivate: Promise.resolve(),
-      holding: setInterval(() => void saving.then(({ id }) => { if (this.note === note) engine.holdAi(id) }, () => {}), HOLD_AGAIN_MS)
+  async saveCopied(): Promise<void> {
+    if (this.isReadingCopied) return
+    this.isReadingCopied = true
+    const { engine, readCopied } = this.options
+    const copied = await readCopied().catch((error: unknown) => ({ error }))
+    this.isReadingCopied = false
+    const isBusy = ['opening', 'taking', 'recording'].includes(this.stage)
+    if (!isBusy) {
+      this.leaveOverlay()
+      this.commitNote()
+      this.display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+      this.frontPage = Promise.resolve(NO_PAGE)
     }
+    if ('error' in copied) return this.showFailure(copied.error)
+    const saves = copied.saveWith((input) => engine[isBusy ? 'save' : 'saveHeld'](input)).map((saving) => this.remember(saving))
+    if (!isBusy) return this.openNote(saves, copied.look)
+    for (const saving of saves) saving.catch((error: unknown) => this.showFailure(error))
+  }
+
+  private openNote(saves: Promise<Item>[], saved: SavedLook, message = ''): void {
+    const note = startNote(saves, (id, held) => { if (this.note === held) this.options.engine.holdAi(id) })
     this.note = note
     this.stage = 'noting'
-    this.shownItem = saving
+    this.shownItem = saves[0]
     this.showDock({ view: 'note', saved, message }, true)
     this.revealButton()
     if (saved.look === 'picture' || saved.look === 'video') void this.offerExtension(note)
-    saving.catch((error: unknown) => {
-      clearInterval(note.holding)
-      if (this.note === note) {
-        this.note = null
-        this.stage = 'resting'
+    let failures = 0
+    for (const saving of saves) saving.catch((error: unknown) => {
+      if (++failures === saves.length) {
+        clearInterval(note.holding)
+        if (this.note === note) {
+          this.note = null
+          this.stage = 'resting'
+        }
       }
       this.showFailure(error)
     })
@@ -487,7 +508,7 @@ export class Capture {
     const { engine } = this.options
     const tell = (words: ReadWords) => { if (this.note === note) this.dock.send('dock:words', words) }
     try {
-      const [{ localSearch }, item] = await Promise.all([engine.settings(), note.saving])
+      const [{ localSearch }, item] = await Promise.all([engine.settings(), note.saves[0]])
       if (item.type !== 'image') return
       if (localSearch !== 'on') return tell({ state: localSearch })
       tell({ state: 'reading' })
@@ -504,10 +525,7 @@ export class Capture {
     const hasChangedPrivacy = draft.isPrivate !== note.draft.isPrivate
     note.draft = draft
     if (!hasChangedPrivacy) return
-    note.markingPrivate = note.markingPrivate.then(async () => {
-      const { id } = await note.saving
-      await this.options.engine.update(id, { isPrivate: draft.isPrivate })
-    }).catch(() => {})
+    note.markingPrivate = note.markingPrivate.then(() => markPrivate(this.options.engine, note.saves, draft.isPrivate)).catch(() => {})
     void this.options.untilDone(note.markingPrivate)
   }
 
@@ -516,7 +534,7 @@ export class Capture {
     if (!note) return
     this.commitNote()
     if (this.pages) this.showPages()
-    else this.showTick(note.saving)
+    else this.showTick(note.saves[0])
   }
 
   private commitNote(): void {
@@ -524,18 +542,9 @@ export class Capture {
     if (!note) return
     this.note = null
     this.stage = 'resting'
-    const words = note.draft.note.trim()
-    const { boardId, isPrivate } = note.draft
     clearInterval(note.holding)
     const { engine, untilDone } = this.options
-    untilDone(note.saving.catch(() => null).then(async (item) => {
-      if (!item) return
-      await note.markingPrivate
-      if (isPrivate) await engine.update(item.id, { isPrivate })
-      if (words) await engine.update(item.id, { note: item.note ? `${item.note}\n\n${words}` : words })
-      if (boardId) await engine.addToBoard(boardId, [item.id])
-      engine.releaseAi(item.id)
-    })).catch((error: unknown) => this.showFailure(error))
+    untilDone(keepDraft(engine, note)).catch((error: unknown) => this.showFailure(error))
   }
 
   undoSave(): void {
@@ -544,9 +553,11 @@ export class Capture {
     this.note = null
     this.stage = 'resting'
     clearInterval(note.holding)
-    this.saves.forget(note.saving)
     this.showDock({ view: 'removed' }, false)
-    void this.takeBack(note.saving).then(() => note.saving).then(({ id }) => this.options.engine.releaseAi(id), () => {})
+    for (const saving of note.saves) {
+      this.saves.forget(saving)
+      void this.takeBack(saving).then(() => saving).then(({ id }) => this.options.engine.releaseAi(id), () => {})
+    }
   }
 
   private async takeBack(saving: Promise<Item>): Promise<boolean> {
@@ -681,7 +692,7 @@ export class Capture {
       this.restDock()
       this.showWaitingProblem()
       saving.then(recording.forPage.saved, recording.forPage.failed)
-    } else if (!this.isQuitting) this.openNote(saving, { look: result.kind })
+    } else if (!this.isQuitting) this.openNote([saving], { look: result.kind })
     void saving.then(recording.finish, recording.finish)
   }
 

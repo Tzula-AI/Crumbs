@@ -9,6 +9,7 @@ import { DelayedSave } from '@/app/unsaved'
 import { InlineEdit } from '@/components/arc/inline-edit/inline-edit'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
+import { AddButton } from '@/app/AddButton'
 import { problemText, useAgentPicker } from '@/app/actions'
 import { itemSequence, morph } from '@/app/morph'
 import { navigate, placeRoute } from '@/app/route'
@@ -53,6 +54,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const [layoutSave] = useState(() => new DelayedSave(400))
   const spaceHeld = useRef(false)
   const fitted = useRef(false)
+  const hasArrivals = useRef(false)
   const lastPress = useRef({ id: '', at: 0 })
 
   const [name, setName] = useState('')
@@ -102,6 +104,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   }, [applyCamera])
 
   const merge = useCallback((detail: BoardDetail) => {
+    if (fitted.current && detail.items.some(item => !items.current.has(item.id))) hasArrivals.current = true
     for (const item of detail.items) items.current.set(item.id, item)
     const present = new Set(detail.items.map(item => item.id))
     setName(detail.name)
@@ -135,6 +138,11 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   }, [loaded, fit])
 
   useEffect(() => { itemSequence.set(placements.map(p => p.itemId)); chooseLive() }, [placements, chooseLive])
+
+  useEffect(() => {
+    if (hasArrivals.current) fit(true)
+    hasArrivals.current = false
+  }, [placements, fit])
 
   const scheduleSave = useCallback(() => {
     layoutSave.later(() => {
@@ -382,6 +390,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
       <InlineEdit as="h1" variant="title" label="Board name" value={name} className={styles.title} validate={next => next.trim() ? null : 'Give the board a name'}
         onSave={next => window.crumbs.renameBoard(boardId, next.trim()).then(() => setName(next.trim()))} />
       <span className={styles.tools}>
+        <AddButton />
         <AddFromLibrary chosen={onBoard} onToggle={toggleFromLibrary} />
         <Button variant="secondary" size="sm" disabled={empty} onClick={() => askAbout({ about: { kind: 'board', id: boardId, name } })}>Ask about this</Button>
         <Button variant="secondary" size="sm" disabled={placements.length < 2} onClick={tidyUp}>Tidy up</Button>

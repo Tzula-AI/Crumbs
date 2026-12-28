@@ -1,3 +1,6 @@
+export const maxFileBytes = 500 * 1024 * 1024
+export const TOO_LARGE = 'This file is larger than 500 MB, so it was not saved.'
+
 const mimeByExtension: Record<string, string> = {
   webm: 'video/webm', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', ogv: 'video/ogg',
   weba: 'audio/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg',

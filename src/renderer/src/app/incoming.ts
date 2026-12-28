@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
+import { readDropped } from '@/capture/dropped'
 import { ITEM_DRAG_TYPE } from '@/library/Tile'
 import { isEditable } from '@/ui/keys'
+import { SECRET_COPY } from '@shared/copied'
 import { problemText } from './actions'
-
+import { saveFilesIn, saveIn, type Place } from './saving'
 
 let draggingOwnPicture = false
 
@@ -13,27 +15,23 @@ export function dragPictureOut(id: string) {
   window.crumbs.startDrag(id)
 }
 
-function asUrl(text: string): string | null {
-  const first = text.split(/\r?\n/).find(line => line && !line.startsWith('#'))?.trim() ?? ''
-  return /^https?:\/\/\S+$/i.test(first) ? first : null
-}
-
-export function useIncoming(boardId: string) {
+export function useIncoming({ boardId, styleId }: Place) {
   const [dragging, setDragging] = useState(false)
   const { toast } = useToastStack()
 
   useEffect(() => {
     let depth = 0
-    const board = boardId || undefined
-    const failed = (error: unknown) => toast({ type: 'error', title: problemText(error) || 'Could not save that' })
+    const place = { boardId, styleId }
 
-    function take(data: DataTransfer) {
-      const files = [...data.files]
-      if (files.length) return void window.crumbs.saveFiles(files, { boardId: board }).catch(failed)
-      const text = data.getData('text/plain').trim()
-      const url = asUrl(data.getData('text/uri-list')) ?? asUrl(text)
-      if (url) return void window.crumbs.save({ kind: 'url', url, boardId: board }).catch(failed)
-      if (text) void window.crumbs.save({ kind: 'text', text, boardId: board }).catch(failed)
+    async function take(data: DataTransfer, isPasted: boolean) {
+      try {
+        const { files, inputs } = await readDropped(data)
+        if (isPasted && await window.crumbs.isCopySecret()) throw new Error(SECRET_COPY)
+        await saveFilesIn(place, files)
+        for (const input of inputs) await saveIn(place, input)
+      } catch (error) {
+        toast({ type: 'error', title: problemText(error) || 'Could not save that' })
+      }
     }
 
     const fromOutside = (event: DragEvent) => !draggingOwnPicture && !!event.dataTransfer && !event.dataTransfer.types.includes(ITEM_DRAG_TYPE)
@@ -47,12 +45,12 @@ export function useIncoming(boardId: string) {
       setDragging(false)
       if (!fromOutside(event) || isEditable(event.target)) return
       event.preventDefault()
-      take(event.dataTransfer!)
+      void take(event.dataTransfer!, false)
     }
     const onPaste = (event: ClipboardEvent) => {
       if (isEditable(event.target) || !event.clipboardData) return
       event.preventDefault()
-      take(event.clipboardData)
+      void take(event.clipboardData, true)
     }
 
     window.addEventListener('dragenter', onEnter)
@@ -67,7 +65,7 @@ export function useIncoming(boardId: string) {
       window.removeEventListener('drop', onDrop)
       window.removeEventListener('paste', onPaste)
     }
-  }, [boardId, toast])
+  }, [boardId, styleId, toast])
 
   return dragging
 }
