@@ -52,6 +52,13 @@ interface SuggestionRow {
   quiet_until: number
 }
 
+interface StyleRow {
+  id: string
+  suggested_name: string
+  suggested_description: string
+  named_from: string
+}
+
 interface LastCheck {
   checkedAt: number
   groups: number[][]
@@ -71,7 +78,27 @@ export class Styles {
     return styles.map(({ id }) => this.style(id)!)
   }
 
-  style(id: string): Style | null {
+  listForAgents(): Style[] {
+    const { db, library } = this.parts
+    const styles = db.prepare('SELECT * FROM styles ORDER BY created_at, rowid').all() as unknown as StyleRow[]
+    return styles.flatMap((row) => {
+      const style = this.style(row.id, true)!
+      if (!style.count && this.style(row.id)!.count) return []
+      const sources = JSON.parse(row.named_from) as string[]
+      if (library.areNotPrivate(sources)) return [style]
+      const seqs = db.prepare('SELECT item_seq FROM style_items WHERE style_id = ?').all(row.id) as { item_seq: number }[]
+      const told = nameFromLook(lookOfRows(this.sharedRows(seqs.map(({ item_seq }) => item_seq))))
+      return [
+        {
+          ...style,
+          name: style.name === row.suggested_name ? told.name : style.name,
+          description: style.description === row.suggested_description ? told.description : style.description
+        }
+      ]
+    })
+  }
+
+  style(id: string, onlyShared = false): Style | null {
     const { db } = this.parts
     const style = db.prepare('SELECT id, name, description FROM styles WHERE id = ?').get(id) as
       | Pick<Style, 'id' | 'name' | 'description'>
@@ -80,9 +107,9 @@ export class Styles {
     const members = db
       .prepare(
         `SELECT items.id AS itemId, palette, media_ext FROM style_items JOIN items ON seq = item_seq
-         WHERE style_id = ? AND binned_at IS NULL ORDER BY created_at DESC, seq DESC`
+         WHERE style_id = ? AND binned_at IS NULL AND is_private <= ? ORDER BY created_at DESC, seq DESC`
       )
-      .all(id) as { itemId: string; palette: string; media_ext: string }[]
+      .all(id, onlyShared ? 0 : 1) as { itemId: string; palette: string; media_ext: string }[]
     return {
       id: style.id,
       name: style.name,
@@ -149,9 +176,13 @@ export class Styles {
   }
 
   accept(suggestionId: string, choice: { name: string; description: string; itemIds: readonly string[] }): Style {
-    this.requireOpen(suggestionId)
+    const { name, description, look } = this.requireOpen(suggestionId)
     if (!choice.itemIds.length) throw new Error('Choose at least one item.')
     const style = this.create(choice.name, choice.itemIds, shorten(choice.description, 500))
+    const { namedFrom = [] } = JSON.parse(look) as Look
+    this.parts.db
+      .prepare('UPDATE styles SET suggested_name = ?, suggested_description = ?, named_from = ? WHERE id = ?')
+      .run(name, description, JSON.stringify(namedFrom), style.id)
     this.close(suggestionId, 'accepted')
     return style
   }
@@ -261,7 +292,7 @@ export class Styles {
   }
 
   private async nameWithAi(shared: readonly ItemRow[]): Promise<StyleNaming | null> {
-    const { media, privacy, enricher } = this.parts
+    const { library, media, privacy, enricher } = this.parts
     const client = enricher.client()
     if (!client || !shared.length) return null
     const pictured = shared.filter((row) => row.media_ext).slice(0, styleRules.maxNamingPictures)
@@ -270,7 +301,7 @@ export class Styles {
       return await privacy.whileShared(shared.map(({ id }) => id), async (stopped) => {
         const pictures = await Promise.all(
           pictured.map(async (row) => {
-            const { path, mime } = media.thumbFile(row, { key: '', ext: row.media_ext || 'jpg' })
+            const { path, mime } = media.thumbFile(row.id, library.pictureOf(row, 0)!)
             return `data:${mime};base64,${(await readFile(path)).toString('base64')}`
           })
         )

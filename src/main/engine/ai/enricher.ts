@@ -191,19 +191,18 @@ export class Enricher {
 
   private async embed(client: AiClient, row: ItemRow): Promise<void> {
     const vector = await this.parts.privacy.whileShared([row.id], (stopped) => client.embed(textToEmbed(row), stopped))
-    if (!this.parts.library.rowBySeq(row.seq)) return
+    if (!this.parts.library.mayAllLeave([row.id])) return
     this.parts.vectors.save(row.seq, this.vectorSpace(), row.text_version, vector)
   }
 
   private async pictureDataUrl(row: ItemRow): Promise<string> {
     if (!row.media_ext) return ''
-    const picture = { key: '', ext: row.media_ext }
-    const original = this.parts.media.picturePath(row.id, picture)
+    const picture = { key: '', ext: row.media_ext, thumbExt: row.thumb_ext }
+    const original = { path: this.parts.media.picturePath(row.id, picture), mime: mimeByExt[row.media_ext] }
     try {
       const sendOriginal =
-        (await stat(original)).size <= maxSentPictureBytes && Math.max(row.width, row.height) <= maxSentPictureSide
-      const path = sendOriginal ? original : this.parts.media.thumbPath(row.id, picture)
-      const mime = sendOriginal ? mimeByExt[row.media_ext] : mimeByExt.jpg
+        (await stat(original.path)).size <= maxSentPictureBytes && Math.max(row.width, row.height) <= maxSentPictureSide
+      const { path, mime } = sendOriginal ? original : this.parts.media.thumbFile(row.id, picture)
       return `data:${mime};base64,${(await readFile(path)).toString('base64')}`
     } catch {
       throw new Error('The saved picture could not be opened.')

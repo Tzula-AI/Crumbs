@@ -1,4 +1,4 @@
-import type { CrumbsApi } from '@shared/types'
+import type { CrumbsApi, Item, SaveInput, Style } from '@shared/types'
 
 type DataMethods =
   | 'query' | 'get' | 'similar' | 'ask' | 'mostUsedTags'
@@ -13,6 +13,10 @@ type DataMethods =
 export interface Engine extends Pick<CrumbsApi, DataMethods> {
   mediaFile(kind: 'item' | 'thumb' | 'media', id: string, page?: number): { path: string; mime: string } | null
   wordsIn(id: string): Promise<string>
+  saveHeld(input: SaveInput): Promise<Item>
+  holdAi(id: string): void
+  releaseAi(id: string): void
+  stylesForAgents(): Promise<Style[]>
   close(): Promise<void>
 }
 
@@ -30,7 +34,7 @@ export interface LocalReader {
 export interface DecodedImage {
   width: number
   height: number
-  thumbJpeg: Uint8Array
+  thumb: Uint8Array
   sampleRgba: Uint8Array
 }
 

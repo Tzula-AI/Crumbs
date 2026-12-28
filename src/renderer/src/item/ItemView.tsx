@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties } from 'react'
 import type { Item, Page } from '@shared/types'
 import { animate, useReducedMotion } from 'motion/react'
-import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, Copy01Icon, Delete02Icon, FolderAddIcon, LinkSquare02Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, Copy01Icon, Delete02Icon, FolderAddIcon, LinkSquare02Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
 import { InlineEdit } from '@/components/arc/inline-edit/inline-edit'
@@ -153,6 +153,10 @@ export function ItemView({ id }: { id: string }) {
   const page = pages[Math.min(pageIndex, pages.length - 1)]
   const ratio = page ? page.width / page.height : item && item.width > 0 ? item.width / item.height : 16 / 9
   const inStyles = item ? looks.filter(style => item.styleIds.includes(style.id)) : []
+  const fileProblem = (error: unknown) => toast({ type: 'error', title: 'Could not open that', description: problemText(error) })
+  const openFile = (target: Item) => void window.crumbs.openFile(target.id).then(
+    how => { if (how === 'shown-in-folder') toast({ title: 'Shown in its folder', description: 'Crumbs does not open this kind of file itself.' }) }, fileProblem)
+  const showInFolder = (target: Item) => void window.crumbs.showInFolder(target.id).catch(fileProblem)
   const copyPicture = (target: Item) => (event: React.MouseEvent) => {
     event.preventDefault()
     showMenu({ x: event.clientX, y: event.clientY }, [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(target.id) }])
@@ -164,6 +168,11 @@ export function ItemView({ id }: { id: string }) {
       <header className={styles.top} data-drag>
         <Button ref={back} variant="ghost" size="sm" onClick={close}><Icon icon={ArrowLeft01Icon} />Back</Button>
         <span className={styles.steps}>
+          {item && item.type !== 'file' && (item.media || item.image) && <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [
+            { label: 'Open', onSelect: () => openFile(item) },
+            { label: 'Show in folder', onSelect: () => showInFolder(item) },
+            ...(item.image ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : [])
+          ])}><Icon icon={MoreHorizontalIcon} /></Button></Tooltip>}
           <Tooltip content="Move to bin"><Button variant="ghost" size="sm" iconOnly aria-label="Move to bin" onClick={moveToBin}><Icon icon={Delete02Icon} /></Button></Tooltip>
           <Tooltip content="Previous"><Button variant="ghost" size="sm" iconOnly aria-label="Previous" disabled={!previous} onClick={() => go(previous)}><Icon icon={ArrowLeft01Icon} /></Button></Tooltip>
           <Tooltip content="Next"><Button variant="ghost" size="sm" iconOnly aria-label="Next" disabled={!next} onClick={() => go(next)}><Icon icon={ArrowRight01Icon} /></Button></Tooltip>
@@ -211,7 +220,15 @@ export function ItemView({ id }: { id: string }) {
             onClick={() => void fetch(item.media).then(reply => reply.text()).then(text => navigator.clipboard.writeText(text)).then(() => toast({ title: 'Copied' }), error => toast({ type: 'error', title: 'Could not copy this file', description: problemText(error) }))}>
             <Icon icon={Copy01Icon} />Copy text
           </Button>}
+          {item.type === 'file' && <>
+            <Button variant="secondary" size="sm" onClick={() => openFile(item)}>Open</Button>
+            <Button variant="secondary" size="sm" onClick={() => showInFolder(item)}>Show in folder</Button>
+          </>}
         </div>
+
+        <Tooltip content="Never sent to AI" side="left">
+          <Switch label="Keep private" className={styles.private} checked={item.isPrivate} onCheckedChange={isPrivate => void window.crumbs.update(item.id, { isPrivate }).catch(failed)} />
+        </Tooltip>
 
         {item.ai === 'failed' && <div className={styles.problem} role="alert">
           <Icon icon={Alert02Icon} />
@@ -253,9 +270,6 @@ export function ItemView({ id }: { id: string }) {
           <p>{item.readableText}</p>
         </details>}
 
-        <Tooltip content="Never sent to AI" side="left">
-          <Switch label="Keep private" className={styles.private} checked={item.isPrivate} onCheckedChange={isPrivate => void window.crumbs.update(item.id, { isPrivate }).catch(failed)} />
-        </Tooltip>
       </>}
     </ScrollArea>
   </section>

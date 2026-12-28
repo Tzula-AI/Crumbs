@@ -67,7 +67,7 @@ export class PageReader {
     try {
       this.store(row, facts, picture)
     } catch (error) {
-      if (picture) await media.remove({ id: row.id, pictures: [{ key: '', ext: picture.ext }], originalExt: '' })
+      if (picture) await media.remove({ id: row.id, pictures: [{ key: '', ext: picture.ext, thumbExt: picture.thumbExt }], originalExt: '' })
       throw error
     }
   }
@@ -78,8 +78,8 @@ export class PageReader {
     if (!row) throw new Error('This item no longer exists.')
     const changes: Partial<ItemRow> = { page: 'read', text_version: row.text_version + 1 }
     if (picture) {
-      const { ext, width, height, palette, bytes } = picture
-      Object.assign(changes, { media_ext: ext, width, height, palette: JSON.stringify(palette), size_bytes: bytes.byteLength })
+      const { ext, thumbExt, width, height, palette, bytes } = picture
+      Object.assign(changes, { media_ext: ext, thumb_ext: thumbExt, width, height, palette: JSON.stringify(palette), size_bytes: bytes.byteLength })
     }
     if (facts && row.type !== 'music') {
       const hasPicture = picture !== null || row.media_ext !== ''

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { LocalSearchStatus, Settings, SettingsPatch } from '@shared/types'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { LocalSearchStatus, Settings, SettingsPatch, ShortcutName } from '@shared/types'
 import { providerPresets, type AiProvider, type SignInProvider } from '@shared/providers'
 import { LinkSquare02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
@@ -186,6 +186,11 @@ function SettingsBody({ settings }: { settings: Settings }) {
   const [permission, openPermission] = useScreenPermission()
   const [problem, setProblem] = useState('')
   const platform = window.crumbs.platform
+  const [held, setHeld] = useState<ShortcutName[]>([])
+  useEffect(() => {
+    void window.crumbs.shortcutProblems().then(setHeld)
+    return window.crumbs.onShortcutProblemsChange(setHeld)
+  }, [settings.shortcutCapture, settings.shortcutSearch])
   const save = (patch: SettingsPatch) => void saveSettings(patch).then(() => setProblem(''), error => setProblem(problemText(error)))
 
   return <div className={styles.body}>
@@ -206,14 +211,17 @@ function SettingsBody({ settings }: { settings: Settings }) {
 
     <section className={styles.group}>
       <h3>Shortcuts</h3>
-      {SHORTCUTS.map(shortcut => <ShortcutRecorder key={shortcut.key} label={shortcut.label} platform={platform === 'darwin' ? 'mac' : 'other'} warnReserved
+      {SHORTCUTS.map(shortcut => <Fragment key={shortcut.key}><ShortcutRecorder label={shortcut.label} platform={platform === 'darwin' ? 'mac' : 'other'} warnReserved
+        onRecordingChange={recording => void window.crumbs.setRecordingShortcut(recording)}
         value={settings[shortcut.key] ? acceleratorToShortcut(settings[shortcut.key], platform) : null}
         resetValue={acceleratorToShortcut(shortcut.fallback, platform)}
         bindings={SHORTCUTS.filter(other => other.key !== shortcut.key && settings[other.key]).map(other => ({ label: other.label, shortcut: acceleratorToShortcut(settings[other.key], platform) }))}
         onValueChange={(value, details) => {
           const taken = SHORTCUTS.find(other => other.label === details.replaced?.label)
           save({ [shortcut.key]: value ? shortcutToAccelerator(value, platform) : '', ...(taken ? { [taken.key]: '' } : {}) })
-        }} />)}
+        }} />
+        {held.includes(shortcut.key) && settings[shortcut.key] && <p className={styles.problem} role="alert">Another app is using these keys, so they do nothing in Crumbs. Record different keys here, or free them in that app.</p>}
+      </Fragment>)}
     </section>
 
     <section className={styles.group}>

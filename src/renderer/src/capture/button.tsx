@@ -41,10 +41,11 @@ export function CaptureButton() {
     setHovering(false)
     try {
       const { files, inputs } = await readDropped(event.dataTransfer)
-      if (!files.length && !inputs.length) throw new Error('Nothing to save')
+      if (!files.length && !inputs.length) throw new Error('There is nothing here to save.')
       await Promise.all([files.length && saveFiles(files), inputs.length && capture.button.save(inputs)])
       setFace('saved')
-    } catch {
+    } catch (error) {
+      if (error instanceof Error) capture.showProblem(error.message)
       setFace('failed')
     }
     setTimeout(() => setFace('mark'), RESULT_MS)
@@ -67,9 +68,16 @@ export function CaptureButton() {
         event.preventDefault()
         capture.button.openMenu()
       }}
-      onDragEnter={() => setHovering(true)}
+      onDragEnter={(event) => {
+        event.preventDefault()
+        if (!hovering) capture.button.dragEntered()
+        setHovering(true)
+      }}
       onDragLeave={() => setHovering(false)}
-      onDragOver={(event) => event.preventDefault()}
+      onDragOver={(event) => {
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+      }}
       onDrop={drop}
     >
       <AnimatePresence mode="popLayout" initial={false}>

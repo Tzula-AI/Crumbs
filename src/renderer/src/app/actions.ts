@@ -48,7 +48,7 @@ export function useBoardPicker() {
       }),
       {
         label: 'New board', icon: Add01Icon, separatorBefore: boards.length > 0,
-        onSelect: () => { void window.crumbs.createBoard('New board', ids).then(added, failed); selection.clear() }
+        askName: { label: 'Board name', action: 'Create', onSubmit: name => { selection.clear(); void window.crumbs.createBoard(name, ids).then(added, failed) } }
       }
     ])
   }, [boards, showMenu, toast])
@@ -78,10 +78,7 @@ export function useStylePicker() {
       }),
       {
         label: 'New style', icon: Add01Icon, separatorBefore: styles.length > 0,
-        onSelect: () => {
-          selection.clear()
-          void window.crumbs.createStyle('New style', ids).then(style => navigate(styleRoute(style.id)), failed)
-        }
+        askName: { label: 'Style name', action: 'Create', onSubmit: name => { selection.clear(); void window.crumbs.createStyle(name, ids).then(added, failed) } }
       }
     ])
   }, [styles, showMenu, toast])

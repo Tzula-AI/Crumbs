@@ -6,9 +6,12 @@ import { declaredSize } from './image-header'
 const THUMB_WIDTH = 640
 const SMALL_EDGE = 1200
 const SAMPLE_EDGE = 96
+const OPAQUE_FROM = 250
+const MOST_CLEAR = 0.4
 const MAX_PIXELS = 100_000_000
 const MAX_SVG_HEIGHT = 2000
 const DECODE_LIMIT_MS = 20_000
+const DECODER_REST_MS = 20_000
 const SVG_LIMIT_MS = 5_000
 
 interface ChromiumDecode {
@@ -19,6 +22,7 @@ interface ChromiumDecode {
 }
 
 let decoder: Promise<BrowserWindow> | null = null
+let resting: NodeJS.Timeout | undefined
 let previousDecode: Promise<unknown> = Promise.resolve()
 
 function decoderWindow(): Promise<BrowserWindow> {
@@ -41,6 +45,7 @@ function runInDecoder<T>(bytes: Uint8Array, body: string): Promise<T> {
 }
 
 async function decodeAlone<T>(bytes: Uint8Array, body: string): Promise<T> {
+  clearTimeout(resting)
   const window = await decoderWindow()
   const base64 = JSON.stringify(Buffer.from(bytes).toString('base64'))
   const drawing: Promise<T> = window.webContents.executeJavaScript(`(async () => {
@@ -88,6 +93,8 @@ async function decodeAlone<T>(bytes: Uint8Array, body: string): Promise<T> {
   window.once('closed', stopped)
   return Promise.race([drawing, tooSlow]).finally(() => {
     clearTimeout(limit)
+    clearTimeout(resting)
+    resting = setTimeout(closeDecoder, DECODER_REST_MS)
     if (!window.isDestroyed()) window.off('closed', stopped)
   })
 }
@@ -100,7 +107,15 @@ export async function decodeImage(bytes: Uint8Array): Promise<DecodedImage> {
     decoded = await runInDecoder<ChromiumDecode>(bytes, `
       const { width, height } = picture
       const thumbWidth = Math.min(${THUMB_WIDTH}, width)
-      const thumb = await encode(draw(thumbWidth, Math.max(1, Math.round(height * thumbWidth / width)), '#ffffff'), 'image/jpeg', 0.88)
+      const thumbHeight = Math.max(1, Math.round(height * thumbWidth / width))
+      const seeThrough = draw(thumbWidth, thumbHeight)
+      const drawn = seeThrough.getContext('2d').getImageData(0, 0, thumbWidth, thumbHeight).data
+      let clear = 0
+      for (let i = 3; i < drawn.length; i += 4) if (drawn[i] < ${OPAQUE_FROM}) clear++
+      const onlyEdgesAreClear = clear > 0 && clear <= thumbWidth * thumbHeight * ${MOST_CLEAR}
+      const thumb = onlyEdgesAreClear
+        ? await encode(seeThrough, 'image/webp', 0.88)
+        : await encode(draw(thumbWidth, thumbHeight, '#ffffff'), 'image/jpeg', 0.88)
       const sampleWidth = Math.min(${SAMPLE_EDGE}, width), sampleHeight = Math.min(${SAMPLE_EDGE}, height)
       const pixels = draw(sampleWidth, sampleHeight).getContext('2d').getImageData(0, 0, sampleWidth, sampleHeight).data
       let sample = ''
@@ -112,7 +127,7 @@ export async function decodeImage(bytes: Uint8Array): Promise<DecodedImage> {
   return {
     width: decoded.width,
     height: decoded.height,
-    thumbJpeg: new Uint8Array(Buffer.from(decoded.thumb, 'base64')),
+    thumb: new Uint8Array(Buffer.from(decoded.thumb, 'base64')),
     sampleRgba: new Uint8Array(Buffer.from(decoded.sample, 'base64'))
   }
 }
@@ -133,8 +148,7 @@ export async function toPng(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(Buffer.from(png, 'base64'))
 }
 
-export const warmUpDecoder = () => void decoderWindow()
-
 export function closeDecoder(): void {
+  clearTimeout(resting)
   void decoder?.then((window) => window.destroy())
 }

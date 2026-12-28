@@ -6,14 +6,14 @@ import type { HexColor } from '@shared/types'
 import { dominantColors } from './colors'
 import type { EngineOptions } from './contract'
 import { isSvg } from './filetypes'
-import type { ItemRow } from './library'
 
 export const mimeByExt = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' } as const
 export type MediaExt = keyof typeof mimeByExt
 
 export interface Picture {
   bytes: Uint8Array
-  thumbJpeg: Uint8Array | null
+  thumb: Uint8Array | null
+  thumbExt: MediaExt | ''
   ext: MediaExt
   width: number
   height: number
@@ -23,6 +23,7 @@ export interface Picture {
 export interface StoredPicture {
   key: string
   ext: MediaExt
+  thumbExt: MediaExt | ''
 }
 
 export interface StoredFiles {
@@ -58,7 +59,7 @@ export async function readPicture(bytes: Uint8Array, decodeImage: EngineOptions[
 export async function previewOfFile(bytes: Uint8Array, decodeImage: EngineOptions['decodeImage']): Promise<Picture | null> {
   if (bytes.byteLength > maxPreviewedBytes || !(sniffPicture(bytes) || isSvg(bytes))) return null
   const decoded = await decode(bytes, decodeImage).catch(() => null)
-  return decoded && { ...decoded, bytes: decoded.thumbJpeg, ext: 'jpg' }
+  return decoded && { ...decoded, bytes: decoded.thumb, ext: decoded.thumbExt }
 }
 
 async function decode(bytes: Uint8Array, decodeImage: EngineOptions['decodeImage']) {
@@ -67,8 +68,8 @@ async function decode(bytes: Uint8Array, decodeImage: EngineOptions['decodeImage
     return null
   })
   if (!decoded?.width || !decoded.height) throw new Error('This picture could not be read.')
-  const { thumbJpeg, width, height, sampleRgba } = decoded
-  return { thumbJpeg, width, height, palette: dominantColors(sampleRgba) }
+  const { thumb, width, height, sampleRgba } = decoded
+  return { thumb, thumbExt: sniffPicture(thumb) ?? ('jpg' as const), width, height, palette: dominantColors(sampleRgba) }
 }
 
 export class MediaStore {
@@ -93,18 +94,14 @@ export class MediaStore {
     }
   }
 
-  picturePath(id: string, { key, ext }: StoredPicture): string {
+  picturePath(id: string, { key, ext }: Pick<StoredPicture, 'key' | 'ext'>): string {
     return join(this.mediaDir, `${fileName(id, key)}.${ext}`)
   }
 
-  thumbFile({ id, type }: Pick<ItemRow, 'id' | 'type'>, picture: StoredPicture): { path: string; mime: string } {
-    return type === 'colour' && !picture.key
-      ? { path: this.picturePath(id, picture), mime: mimeByExt[picture.ext] }
-      : { path: this.thumbPath(id, picture), mime: mimeByExt.jpg }
-  }
-
-  thumbPath(id: string, { key }: Pick<StoredPicture, 'key'>): string {
-    return join(this.thumbDir, `${fileName(id, key)}.jpg`)
+  thumbFile(id: string, picture: StoredPicture): { path: string; mime: string } {
+    return picture.thumbExt
+      ? { path: join(this.thumbDir, `${fileName(id, picture.key)}.${picture.thumbExt}`), mime: mimeByExt[picture.thumbExt] }
+      : { path: this.picturePath(id, picture), mime: mimeByExt[picture.ext] }
   }
 
   originalPath(id: string, ext: string): string {
@@ -112,10 +109,10 @@ export class MediaStore {
   }
 
   async writePicture(id: string, key: string, picture: Picture): Promise<void> {
-    const stored = { key, ext: picture.ext }
+    const stored = { key, ext: picture.ext, thumbExt: picture.thumbExt }
     await this.writeAll({ id, pictures: [stored], originalExt: '' }, [
       [this.picturePath(id, stored), picture.bytes],
-      ...(picture.thumbJpeg ? [[this.thumbPath(id, stored), picture.thumbJpeg] as const] : [])
+      ...(picture.thumb ? [[this.thumbFile(id, stored).path, picture.thumb] as const] : [])
     ])
   }
 
@@ -137,7 +134,7 @@ export class MediaStore {
 
   private pathsOf({ id, pictures, originalExt }: StoredFiles): string[] {
     return [
-      ...pictures.flatMap((picture) => [this.picturePath(id, picture), this.thumbPath(id, picture)]),
+      ...pictures.flatMap((picture) => [this.picturePath(id, picture), this.thumbFile(id, picture).path]),
       ...(originalExt ? [this.originalPath(id, originalExt)] : [])
     ]
   }

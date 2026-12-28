@@ -40,7 +40,7 @@ export function AnswerPanel({ state, onRetry }: { state: AnswerState; onRetry():
     {state.status === 'loading' && <Skeleton label="Thinking about your question" lines={3} className={styles.loading} />}
     {state.status === 'done' && <p className={styles.text}>{state.answer.text}</p>}
     {state.status === 'error' && <p className={styles.problem} role="alert">{state.message}</p>}
-    {state.status === 'off' && <p className={styles.problem} role="alert">Questions need AI. Add a key and turn AI on in settings.</p>}
+    {state.status === 'off' && <p className={styles.plain}>Questions need AI. Turn it on in Settings, then sign in or add a key.</p>}
     <div className={styles.actions}>
       <Button variant="ghost" size="sm" onClick={() => navigate({ ask: false })}><Icon icon={ArrowLeft01Icon} />Back to search results</Button>
       {state.status === 'error' && <Button variant="secondary" size="sm" onClick={onRetry}>Ask again</Button>}

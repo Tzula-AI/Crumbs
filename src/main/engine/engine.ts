@@ -10,6 +10,7 @@ import { Boards } from './boards'
 import type { Engine, EngineOptions } from './contract'
 import { openDatabase } from './database'
 import { mimeSafeToServe } from './filetypes'
+import { FileTexts } from './files/reader'
 import { Library } from './library'
 import { LocalSearch } from './local'
 import { MediaStore, isItemId, mimeByExt, readPicture, type Picture, type StoredFiles } from './media'
@@ -32,6 +33,7 @@ export interface EngineInternals {
   limitRetryMs?: number
   now?: () => number
   localRestShare?: number
+  holdLimitMs?: number
 }
 
 const minMsBetweenChanges = 100
@@ -39,6 +41,7 @@ const purgeEveryMs = 6 * 60 * 60 * 1000
 const lookForStylesEveryMs = 60 * 60 * 1000
 const maxPagesAtOnce = 50
 const localRestShare = 1.5
+const holdLimitMs = 2 * 60 * 1000
 const signInLimitMs = 10 * 60 * 1000
 const limitRetryMs = 30 * 60 * 1000
 const aiSettingNames = ['aiEnabled', 'aiProvider', 'aiAccess', 'aiBaseUrl', 'aiModel', 'embedModel'] as const
@@ -47,7 +50,10 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   const db = openDatabase(options.dir)
   const media = new MediaStore(options.dir)
   const library = new Library(db, internals.now ?? Date.now)
-  const privacy = new Privacy(library)
+  const privacy = new Privacy(library, internals.holdLimitMs ?? holdLimitMs, () => {
+    pages.wake()
+    enricher.wake()
+  })
   const boards = new Boards(db, library)
   const settings = new SettingsStore(db, options.secrets, options.privateAi)
   const vectors = new Vectors(db)
@@ -98,6 +104,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     changed: changes.report
   })
   const readSettings = (): Settings => ({ ...settings.read(), localSearch: local.state })
+  const files = new FileTexts(library, media, changes.report)
   const search = new Search(db, library, vectors, enricher, local)
   const styles = new Styles({ db, library, media, vectors, privacy, enricher, local, changed: changes.report })
   const workInProgress = new Set<Promise<unknown>>()
@@ -117,18 +124,20 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   const lookingForStyles = setInterval(() => void untilClosed(() => styles.check()).catch(() => undefined), lookForStylesEveryMs)
   lookingForStyles.unref()
 
-  const save = async (input: SaveInput) => {
+  const save = async (input: SaveInput, isHeld: boolean) => {
     const row = await saveItem(input, {
       library,
       media,
       decodeImage: options.decodeImage,
-      startingAiState: () => enricher.startingAiState()
+      startingAiState: () => enricher.startingAiState(),
+      beforeInsert: (id) => isHeld && privacy.hold(id)
     })
     if (input.boardId && boards.exists(input.boardId)) boards.add(input.boardId, [row.id])
     changes.report()
     pages.wake()
     enricher.wake()
     local.wake()
+    files.wake()
     return library.item(row.id)!
   }
 
@@ -142,7 +151,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       for (const { key, picture } of added) await media.writePicture(id, key, picture)
       library.addPages(id, added)
     } catch (error) {
-      await media.remove({ id, pictures: added.map(({ key, picture }) => ({ key, ext: picture.ext })), originalExt: '' })
+      await media.remove({ id, pictures: added.map(({ key, picture }) => ({ key, ext: picture.ext, thumbExt: picture.thumbExt })), originalExt: '' })
       throw error
     }
     changes.report()
@@ -155,7 +164,8 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     clearInterval(purging)
     clearInterval(lookingForStyles)
     signIn.cancel()
-    await Promise.all([pages.stop(), enricher.stop(), local.stop(), Promise.allSettled(workInProgress)])
+    privacy.close()
+    await Promise.all([pages.stop(), enricher.stop(), local.stop(), files.stop(), Promise.allSettled(workInProgress)])
     await chatGptSession.idle()
     changes.stop()
     db.close()
@@ -176,6 +186,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
 
   enricher.startOver()
   pages.wake()
+  files.wake()
   await local.start()
 
   return {
@@ -194,9 +205,14 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       return ask(enricher.client()!, search, privacy, question.trim().slice(0, 1000))
     },
 
-    save: (input) => untilClosed(() => save(input)),
+    save: (input) => untilClosed(() => save(input, false)),
+    saveHeld: (input) => untilClosed(() => save(input, true)),
+    holdAi: (id) => privacy.hold(id),
+    releaseAi: (id) => privacy.release(id),
     async update(id, patch) {
       library.edit(id, patch, enricher.startingAiState())
+      const { seq, is_private } = library.visibleRow(id)
+      if (is_private) vectors.forget(seq)
       privacy.stopWhatIsNoLongerShared()
       changes.report()
       pages.wake()
@@ -272,6 +288,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
 
     styles: async () => styles.list(),
     style: async (id) => styles.style(id),
+    stylesForAgents: async () => styles.listForAgents(),
     async createStyle(name, itemIds) {
       const style = styles.create(name, itemIds)
       changes.report()
@@ -379,7 +396,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       }
       const picture = Number.isSafeInteger(page) ? library.pictureOf(row, page) : null
       if (!picture) return null
-      return kind === 'thumb' ? media.thumbFile(row, picture) : { path: media.picturePath(id, picture), mime: mimeByExt[picture.ext] }
+      return kind === 'thumb' ? media.thumbFile(id, picture) : { path: media.picturePath(id, picture), mime: mimeByExt[picture.ext] }
     },
     close: () => (closed ??= close())
   }

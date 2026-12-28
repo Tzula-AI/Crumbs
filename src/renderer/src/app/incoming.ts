@@ -25,7 +25,7 @@ export function useIncoming(boardId: string) {
   useEffect(() => {
     let depth = 0
     const board = boardId || undefined
-    const failed = (error: unknown) => toast({ type: 'error', title: 'Could not save that', description: problemText(error) })
+    const failed = (error: unknown) => toast({ type: 'error', title: problemText(error) || 'Could not save that' })
 
     function take(data: DataTransfer) {
       const files = [...data.files]

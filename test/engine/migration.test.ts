@@ -1,8 +1,8 @@
-import { readdirSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { copyV3Library, fakePng, testSpace, titles, v3SavedAt, type TestSpace } from './helpers'
+import { copyV3Library, exampleAi, fakeAi, fakePng, settled, testSpace, titles, v3SavedAt, type TestSpace } from './helpers'
 
 const pictureId = '9041632a-c8a6-43e1-9609-e2d42266f8d6'
 const songId = '83c0e6fc-70bf-4b82-92fc-6c2869fa9067'
@@ -120,4 +120,46 @@ test('a library with items but no saved settings counts as set up, a new one doe
   } finally {
     await older.cleanUp()
   }
+})
+
+test('a library from before styles remembered their words keeps its thumbnails and withholds what came from private items', async () => {
+  const ai = fakeAi()
+  const engine = await space.open({ privateAi: exampleAi, fetch: ai.fetch })
+  const letter = await engine.save({ kind: 'image', bytes: fakePng(40, 30) })
+  const poster = await engine.save({ kind: 'image', bytes: fakePng(40, 30) })
+  for (const { id } of [letter, poster]) await settled(engine, id)
+  await engine.update(poster.id, { tags: ['poster'] })
+  const generated = await engine.createStyle('Custody', [letter.id, poster.id])
+  await engine.updateStyle(generated.id, { description: 'Often tagged custody.' })
+  const own = await engine.createStyle('My words', [letter.id, poster.id])
+  await engine.close()
+
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  db.exec(`
+    INSERT INTO style_suggestions (id, name, description, item_seqs, look, state, offered_at)
+      VALUES ('s1', 'Custody', 'Often tagged custody.', '[]', '{"namedFrom":["${letter.id}","${poster.id}"]}', 'accepted', 1);
+    ALTER TABLE styles DROP COLUMN suggested_name;
+    ALTER TABLE styles DROP COLUMN suggested_description;
+    ALTER TABLE styles DROP COLUMN named_from;
+    ALTER TABLE items DROP COLUMN thumb_ext;
+    ALTER TABLE pages DROP COLUMN thumb_ext;
+    DROP TABLE file_texts;
+    UPDATE items SET is_private = 1 WHERE id = '${letter.id}';
+    PRAGMA user_version = 5;
+  `)
+  db.close()
+
+  const upgraded = await space.open()
+  const thumb = upgraded.mediaFile('thumb', poster.id)!
+  expect(thumb.mime).toBe('image/jpeg')
+  expect(existsSync(thumb.path)).toBe(true)
+  expect(await upgraded.style(generated.id)).toMatchObject({ name: 'Custody', description: 'Often tagged custody.' })
+  const told = await upgraded.stylesForAgents()
+  expect(JSON.stringify(told)).not.toMatch(/custody/i)
+  expect(told.find(({ id }) => id === own.id)).toMatchObject({ name: 'My words', count: 1 })
+  await upgraded.close()
+  const after = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  const embedded = after.prepare('SELECT items.id FROM embeddings JOIN items ON seq = item_seq').all().map((row) => row.id)
+  after.close()
+  expect(embedded).toEqual([poster.id])
 })

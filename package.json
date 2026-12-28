@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:app": "npm run build && node e2e/run.mjs",
     "test:plain": "npm run build && node e2e/plain.mjs",
+    "test:hands": "npm run build && node e2e/hands.mjs",
     "test:extension": "npm run build && node e2e/extension.mjs",
     "mac": "scripts/pack-mac.sh",
     "linux": "scripts/pack-linux.sh"

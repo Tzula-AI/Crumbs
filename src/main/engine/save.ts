@@ -15,6 +15,7 @@ interface SaveParts {
   media: MediaStore
   decodeImage: EngineOptions['decodeImage']
   startingAiState(): Pick<ItemRow, 'ai' | 'ai_error'>
+  beforeInsert(id: string): void
 }
 
 type ItemBasics = Omit<NewItem, 'id' | 'source' | 'is_private' | 'ai' | 'ai_error' | 'title_edited'>
@@ -28,10 +29,11 @@ export async function saveItem(input: SaveInput, parts: SaveParts): Promise<Item
   const givenTitle = input.kind === 'music' ? '' : shorten(input.title ?? '', maxTitle)
   const id = randomUUID()
   const { picture, original } = basics
-  const files = { id, pictures: picture ? [{ key: '', ext: picture.ext }] : [], originalExt: original?.ext ?? '' }
+  const files = { id, pictures: picture ? [{ key: '', ext: picture.ext, thumbExt: picture.thumbExt }] : [], originalExt: original?.ext ?? '' }
   try {
     if (picture) await parts.media.writePicture(id, '', picture)
     if (original) await parts.media.writeOriginal(id, original.ext, original.bytes)
+    parts.beforeInsert(id)
     return parts.library.insert({
       ...basics,
       ...(givenTitle && { title: givenTitle }),
@@ -104,7 +106,7 @@ async function basicsFor(input: SaveInput, decodeImage: EngineOptions['decodeIma
     case 'colour': {
       const colors = cleanColors(input.colors)
       const title = colors.map((color) => color.toUpperCase()).join(', ')
-      return { ...plain, type: 'colour', title, picture: { ...drawSwatch(colors), thumbJpeg: null, ext: 'png', palette: colors } }
+      return { ...plain, type: 'colour', title, picture: { ...drawSwatch(colors), thumb: null, thumbExt: '', ext: 'png', palette: colors } }
     }
     case 'file': {
       const name = cleanFileName(input.name)

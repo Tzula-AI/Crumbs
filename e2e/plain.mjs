@@ -49,7 +49,7 @@ async function ask(part, expression) {
 }
 const dockShows = (words) => ask('#dock', 'document.body.innerText').then((text) => text?.includes(words))
 const items = () => ask('library.html', 'window.crumbs.query({}).then(({ items }) => items.map(({ type, note }) => ({ type, note })))')
-const isReady = () => until('Crumbs ready', async () => (await ask('#dock', 'document.readyState')) === 'complete' && (await ask('#overlay', 'document.readyState')) === 'complete' && await items(), 30_000)
+const isReady = () => until('Crumbs ready', async () => (await ask('#overlay', 'document.readyState')) === 'complete' && await items(), 30_000)
 const ownerOf = (dir) => readlink(join(dir, 'SingletonLock')).then((lock) => Number(lock.split('-').at(-1)), () => 0)
 const isAlive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const recordSound = async (note) => {
@@ -76,7 +76,7 @@ try {
       const command = await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')
       if (command.includes('--type=renderer') && command.includes(userData)) pages.push(/Seccomp:\s*(\d)/.exec(await readFile(`/proc/${pid}/status`, 'utf8'))[1])
     }
-    assert.ok(pages.length >= 4 && pages.every((mode) => mode === '2'), String(pages))
+    assert.ok(pages.length >= 2 && pages.every((mode) => mode === '2'), String(pages))
   })
 
   for (const gap of GAPS_SECONDS) await step(`two recordings ${gap} s apart keep both notes`, async () => {

@@ -1,7 +1,7 @@
 "use client";
 import Button from "../button/button";
 
-import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { forwardRef, useCallback, useEffect, useId, useMemo, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Variants } from "motion/react";
@@ -211,6 +211,8 @@ export interface ShortcutRecorderProps {
   warnReserved?: boolean;
   /** Require ⌘, Ctrl, or ⌥ (function keys are always allowed). On by default. */
   requireModifier?: boolean;
+  /** Called when recording starts and ends, so the app can let go of its own global shortcuts meanwhile. */
+  onRecordingChange?: (recording: boolean) => void;
   platform?: Platform;
   placeholder?: string;
   description?: string;
@@ -241,7 +243,7 @@ const chipFade: Variants = { enter: { opacity: 0 }, rest: { opacity: 1, scale: 1
  */
 export function ShortcutRecorder({
   label, hideLabel = false, value, defaultValue = null, onValueChange, resetValue, bindings = [], warnReserved = true, requireModifier = true,
-  platform: platformProp, placeholder = "Record shortcut", description, disabled = false, id, className,
+  platform: platformProp, placeholder = "Record shortcut", description, disabled = false, id, className, onRecordingChange,
 }: ShortcutRecorderProps) {
   const reduced = useReducedFlag();
   const platform = usePlatform(platformProp);
@@ -254,6 +256,12 @@ export function ShortcutRecorder({
   const restoreTo = resetValue !== undefined ? resetValue : defaultValue;
 
   const [recording, setRecording] = useState(false);
+  const reportRecording = useEffectEvent((next: boolean) => onRecordingChange?.(next));
+  useEffect(() => {
+    if (!recording) return;
+    reportRecording(true);
+    return () => reportRecording(false);
+  }, [recording]);
   const [live, setLive] = useState<string[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [nudge, setNudge] = useState<string | null>(null);
@@ -337,7 +345,16 @@ export function ShortcutRecorder({
     }
     commit(shortcut);
   }
-  function onKeyUp(event: ReactKeyboardEvent<HTMLButtonElement>) { if (recording) setLive(liveMods(event)); }
+  function onKeyUp(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (!recording) return;
+    const held = liveMods(event);
+    // A shortcut another app has claimed never reaches the page: only its modifiers do, so letting go of them with nothing recorded is the one sign of it.
+    if (live.length > 0 && held.length === 0) {
+      const hint = "No key arrived with those. If you pressed one, another app is using that shortcut, so try a different one.";
+      setNudge(hint); setAnnouncement(hint);
+    }
+    setLive(held);
+  }
 
   const shown = pending?.shortcut ?? current;
   const tokens = recording ? shortcutTokens(live.join("+"), platform) : shown ? shortcutTokens(shown, platform) : [];

@@ -56,7 +56,7 @@ function forPrompt(id: string, item: Item): Record<string, unknown> {
     note: item.note.slice(0, maxItemText) || undefined,
     from: item.source || undefined,
     url: item.url || undefined,
-    text: item.readableText.slice(0, maxItemText) || undefined,
+    text: (item.type !== 'file' && item.readableText.slice(0, maxItemText)) || undefined,
     saved: readableDate(item.createdAt)
   }
 }

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { MotionConfig, motion, type Transition } from 'motion/react'
 import { flushSync } from 'react-dom'
 import { Check } from 'lucide-react'
-import { Add01Icon, DashboardSquare01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Add01Icon, DashboardSquare01Icon, SquareLock02Icon, SquareUnlock02Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { acceleratorToShortcut } from '@/app/shortcuts'
 import { Button } from '@/components/arc/button/button'
 import { Icon } from '@/components/arc/lib/icons'
@@ -19,6 +19,7 @@ const IDLE_MS = 4000
 const READING_IDLE_MS = 12_000
 const TICK_MS = 1400
 const PROBLEM_MS = 6000
+const SHORTCUT_PROBLEM_MS = 12_000
 const SHADOW_ROOM = 18
 const HINT_MS = 1600
 const LEVEL_EVERY_MS = 100
@@ -54,7 +55,10 @@ function View({ showing, recording, onRecorded }: { showing: Showing; recording:
     case 'removed': return <Brief ms={TICK_MS}><div className="pill removed" data-solid="" role="status">Removed</div></Brief>
     case 'pages': return <Pages thumbs={showing.thumbs} />
     case 'recording': return <RecorderControl isSoundOnly={showing.isSoundOnly} isInsideRegion={showing.isInsideRegion} onRecorded={onRecorded} />
-    case 'problem': return showing.problem === 'permission' ? <NoPermission /> : <Brief ms={PROBLEM_MS}><div className="pill problem" data-solid="" role="alert">{showing.message}</div></Brief>
+    case 'problem':
+      if (showing.problem === 'permission') return <NoPermission />
+      if (showing.problem === 'shortcut') return <TakenShortcut accelerator={showing.accelerator} />
+      return <Brief ms={PROBLEM_MS}><div className="pill problem" data-solid="" role="alert">{showing.message}</div></Brief>
   }
 }
 
@@ -127,6 +131,17 @@ function NoPermission() {
   )
 }
 
+function TakenShortcut({ accelerator }: { accelerator: string }) {
+  return (
+    <Brief ms={SHORTCUT_PROBLEM_MS}>
+      <div className="pill problem" data-solid="" role="alert">
+        Another app uses {formatShortcut(acceleratorToShortcut(accelerator, crumbs.platform), crumbs.platform === 'darwin' ? 'mac' : 'other').text}
+        <Button size="sm" onClick={() => { dock.openSettings(); dock.dismiss() }}>Change shortcut</Button>
+      </div>
+    </Brief>
+  )
+}
+
 function Pages({ thumbs }: { thumbs: string[] }) {
   useEffect(() => {
     const finish = (event: globalThis.KeyboardEvent) => {
@@ -148,10 +163,12 @@ function Pages({ thumbs }: { thumbs: string[] }) {
 function NoteField({ saved, message, recording }: { saved: SavedLook; message: string; recording: Recorded | null }) {
   const [note, setNote] = useState('')
   const [board, setBoard] = useState<Board | null>(null)
+  const [isPrivate, setPrivate] = useState(false)
   const [isPicking, setPicking] = useState(false)
   const [activity, setActivity] = useState(0)
   const [words, setWords] = useState<ReadWords | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const lock = useRef<HTMLButtonElement>(null)
   const stay = () => setActivity((count) => count + 1)
 
   useEffect(() => {
@@ -163,19 +180,27 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
     return () => window.removeEventListener('focus', focus)
   }, [isPicking])
   useEffect(() => dock.onWords(setWords), [])
-  useEffect(() => { dock.changeDraft({ note, boardId: board?.id ?? '' }) }, [note, board])
+  useEffect(() => { dock.changeDraft({ note, boardId: board?.id ?? '', isPrivate }) }, [note, board, isPrivate])
   useEffect(() => {
     if (isPicking) return
     const timer = setTimeout(() => dock.closeNote(), words?.state === 'reading' || words?.state === 'read' ? READING_IDLE_MS : IDLE_MS)
     return () => clearTimeout(timer)
-  }, [note, board, isPicking, activity, words])
+  }, [note, board, isPrivate, isPicking, activity, words])
 
   const onKey = (event: KeyboardEvent) => {
     stay()
     if (event.nativeEvent.isComposing) return
-    if (event.key === 'Tab') setPicking(true)
+    if (event.key === 'Tab') event.shiftKey ? lock.current?.focus() : setPicking(true)
     else if (event.key === 'Enter' || event.key === 'Escape') dock.closeNote()
     else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !note) dock.undoSave()
+    else return
+    event.preventDefault()
+  }
+
+  const onLockKey = (event: KeyboardEvent) => {
+    stay()
+    if (event.key === 'Tab') event.shiftKey ? setPicking(true) : input.current?.focus()
+    else if (event.key === 'Escape') dock.closeNote()
     else return
     event.preventDefault()
   }
@@ -188,6 +213,9 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
       <motion.div className="pill field" data-solid="" initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring}>
         <Thumb saved={saved} recording={recording} />
         <input ref={input} value={note} maxLength={4000} aria-label="Note" placeholder="Add a note" onChange={(event) => setNote(event.target.value)} onKeyDown={onKey} />
+        <button ref={lock} type="button" className="pin lock" aria-label="Keep private" aria-pressed={isPrivate} title="Keep private" onClick={() => setPrivate(!isPrivate)} onKeyDown={onLockKey}>
+          <Icon icon={isPrivate ? SquareLock02Icon : SquareUnlock02Icon} size={18} />
+        </button>
         <button type="button" className="pin" data-chosen={board ? '' : undefined} aria-label={board ? `On ${board.name}` : 'Add to a board'} title={board?.name ?? 'Add to a board'} aria-expanded={isPicking} onClick={() => setPicking(!isPicking)}>
           {board ? <><BoardCover board={board} /><span>{board.name}</span></> : <Icon icon={DashboardSquare01Icon} size={18} />}
         </button>
@@ -202,7 +230,7 @@ function Words({ words }: { words: ReadWords }) {
     case 'off': return (
       <p className="pill message offer" data-solid="">
         Find by meaning can read this text.
-        <Button size="sm" onClick={() => dock.openTextSettings()}>Turn on</Button>
+        <Button size="sm" onClick={() => dock.openSettings()}>Turn on</Button>
       </p>
     )
     case 'downloading': return <p className="pill message" data-solid="" role="status">Find by meaning is still downloading</p>

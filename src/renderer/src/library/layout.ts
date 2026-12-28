@@ -29,7 +29,7 @@ export function tileKind(item: Item): TileKind {
 export function textLines(item: Item, width: number): number {
   const perLine = Math.max(12, Math.floor((width - TEXT_PAD) / 7.4))
   const kind = tileKind(item)
-  const text = kind === 'note' ? item.note || item.title : item.title
+  const text = kind === 'note' ? item.note || item.title : kind === 'link' ? linkLabel(item) : item.title
   return Math.min(kind === 'note' ? 8 : 3, Math.max(kind === 'note' ? 2 : 1, Math.ceil(text.length / perLine)))
 }
 
@@ -53,13 +53,27 @@ export function fitPicture(item: Pick<Item, 'width' | 'height'>, width: number):
   return { h: natural, pictureW: width, pictureH: natural, fills: true }
 }
 
-export function repeatedTitles(items: Pick<Item, 'title'>[]): ReadonlySet<string> {
+export function pageTitlesNotOwn(items: Pick<Item, 'title' | 'url'>[]): ReadonlySet<string> {
   const seen = new Set<string>(), repeated = new Set<string>()
-  for (const { title } of items) {
+  for (const { title, url } of items) {
+    if (!url) continue
     if (seen.has(title)) repeated.add(title)
     else seen.add(title)
   }
   return repeated
+}
+
+export function hasOwnTitle(item: Pick<Item, 'title' | 'url'>, pageTitles: ReadonlySet<string>): boolean {
+  return !item.url || !pageTitles.has(item.title)
+}
+
+export function linkLabel(item: Pick<Item, 'title' | 'url'>): string {
+  let address: URL
+  try { address = new URL(item.url) } catch { return item.title }
+  const host = address.hostname.replace(/^www\./, '')
+  if (item.title && item.title !== host && item.title !== address.hostname) return item.title
+  const rest = decodeURI(address.pathname).replace(/\/$/, '') + address.search
+  return rest ? `${host}${rest}` : host
 }
 
 export function fadesInto(color: string | undefined): 'light' | 'dark' | undefined {

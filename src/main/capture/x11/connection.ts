@@ -103,16 +103,20 @@ export class X11Connection {
 
   request(opcode: number, detail: number, payload: Buffer): Promise<Reply> {
     if (!this.isOpen) return Promise.reject(new Error('The display connection is closed'))
+    return new Promise((done, fail) => {
+      this.waiting.push({ done, fail })
+      this.socket.ref()
+      this.send(opcode, detail, payload)
+    })
+  }
+
+  send(opcode: number, detail: number, payload: Buffer): void {
     const packet = Buffer.alloc(4 + payload.length)
     packet[0] = opcode
     packet[1] = detail
     packet.writeUInt16LE(packet.length / 4, 2)
     payload.copy(packet, 4)
-    return new Promise((done, fail) => {
-      this.waiting.push({ done, fail })
-      this.socket.ref()
-      this.socket.write(packet)
-    })
+    this.socket.write(packet)
   }
 
   atom(name: string): Promise<number> {

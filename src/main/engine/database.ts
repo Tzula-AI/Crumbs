@@ -137,6 +137,24 @@ const migrations = [
     vector BLOB NOT NULL,
     PRIMARY KEY (item_seq, page)
   );
+  `,
+  `
+  ALTER TABLE styles ADD COLUMN suggested_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE styles ADD COLUMN suggested_description TEXT NOT NULL DEFAULT '';
+  ALTER TABLE styles ADD COLUMN named_from TEXT NOT NULL DEFAULT '[]';
+  UPDATE styles SET (suggested_name, suggested_description, named_from) =
+    (SELECT name, description, coalesce(look -> '$.namedFrom', '["unknown"]') FROM style_suggestions
+      WHERE state = 'accepted' AND (description = styles.description OR name = styles.name) LIMIT 1)
+    WHERE EXISTS (SELECT 1 FROM style_suggestions
+      WHERE state = 'accepted' AND (description = styles.description OR name = styles.name));
+  DELETE FROM embeddings WHERE item_seq IN (SELECT seq FROM items WHERE is_private = 1);
+  ALTER TABLE items ADD COLUMN thumb_ext TEXT NOT NULL DEFAULT 'jpg';
+  ALTER TABLE pages ADD COLUMN thumb_ext TEXT NOT NULL DEFAULT 'jpg';
+  UPDATE items SET thumb_ext = '' WHERE type = 'colour' OR media_ext = '';
+  CREATE TABLE file_texts (
+    item_seq INTEGER PRIMARY KEY REFERENCES items (seq) ON DELETE CASCADE,
+    text TEXT NOT NULL
+  );
   `
 ]
 

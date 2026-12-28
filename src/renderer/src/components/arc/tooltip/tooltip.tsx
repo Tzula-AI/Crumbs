@@ -11,6 +11,8 @@ export interface TooltipProps {
   content: ReactNode;
   children: ReactElement;
   side?: "top" | "bottom" | "left" | "right";
+  /** Keeps the bubble away while something the trigger opened is in the way, or has just closed. */
+  hidden?: boolean;
 }
 
 const DELAY = 180;
@@ -57,7 +59,7 @@ function TooltipText({ text }: { text: string }) {
   </motion.span>;
 }
 
-export function Tooltip({ content, children, side = "top" }: TooltipProps) {
+export function Tooltip({ content, children, side = "top", hidden = false }: TooltipProps) {
   const isWarm = useSyncExternalStore(warmth.subscribe, warmth.get, () => false);
   // Controlled so the instant flag lands in the same render that mounts the content (Radix reports uncontrolled changes a frame late).
   const [open, setOpen] = useState(false);
@@ -69,7 +71,7 @@ export function Tooltip({ content, children, side = "top" }: TooltipProps) {
     return warmth.closed;
   }, [open]);
   return <TooltipPrimitive.Provider delayDuration={DELAY} skipDelayDuration={0}>
-    <TooltipPrimitive.Root open={open} delayDuration={isWarm ? 0 : DELAY} onOpenChange={next => { if (next) setInstant(warmth.get()); setOpen(next); }}>
+    <TooltipPrimitive.Root open={open && !hidden} delayDuration={isWarm ? 0 : DELAY} onOpenChange={next => { if (next) setInstant(warmth.get()); setOpen(next); }}>
       <TooltipPrimitive.Trigger asChild className={styles.trigger}
         onPointerDown={event => {
           // Radix updates open on pointerdown and focus before the tap completes.

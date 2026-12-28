@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Item } from '@shared/types'
-import { GAP, MUSIC_CAPTION, SOUND_WAVE, fadesInto, fitPicture, layoutMasonry, repeatedTitles, tileKind } from '@/library/layout'
+import { GAP, MUSIC_CAPTION, SOUND_WAVE, fadesInto, fitPicture, hasOwnTitle, layoutMasonry, linkLabel, pageTitlesNotOwn, tileKind } from '@/library/layout'
 
 function item(patch: Partial<Item>): Item {
   return {
@@ -50,9 +50,25 @@ describe('fitPicture', () => {
 })
 
 describe('what a tile says', () => {
-  it('counts a title as repeated only when another save has it too', () => {
-    const repeated = repeatedTitles([{ title: 'Fern & Oak - furniture' }, { title: 'Buy now' }, { title: 'Fern & Oak - furniture' }])
-    expect([...repeated]).toEqual(['Fern & Oak - furniture'])
+  it('leaves out a title that several saves took from one page', () => {
+    const page = 'https://fernandoak.example/chairs'
+    const saves = [{ title: 'Fern & Oak - furniture', url: page }, { title: 'Buy now', url: page }, { title: 'Fern & Oak - furniture', url: page }]
+    const pageTitles = pageTitlesNotOwn(saves)
+    expect(saves.map(save => hasOwnTitle(save, pageTitles))).toEqual([false, true, false])
+  })
+
+  it('keeps the name of an imported file even when two files share it', () => {
+    const saves = [{ title: 'harbour', url: '' }, { title: 'harbour', url: '' }]
+    const pageTitles = pageTitlesNotOwn(saves)
+    expect(saves.map(save => hasOwnTitle(save, pageTitles))).toEqual([true, true])
+  })
+
+  it('tells untitled links from one site apart by their address', () => {
+    expect(linkLabel({ title: 'example.com', url: 'https://example.com/pricing/teams?plan=2' })).toBe('example.com/pricing/teams?plan=2')
+    expect(linkLabel({ title: 'example.com', url: 'https://www.example.com/' })).toBe('example.com')
+    expect(linkLabel({ title: '', url: 'https://example.com/a%20b/' })).toBe('example.com/a b')
+    expect(linkLabel({ title: 'The grid system', url: 'https://example.com/grid' })).toBe('The grid system')
+    expect(linkLabel({ title: 'A note', url: '' })).toBe('A note')
   })
 
   it('knows which pictures would vanish into a light or a dark page', () => {

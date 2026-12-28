@@ -77,6 +77,7 @@ export type DockView =
   | { view: 'pages'; thumbs: string[] }
   | { view: 'recording'; isSoundOnly: boolean; isInsideRegion: boolean }
   | { view: 'problem'; problem: 'permission' }
+  | { view: 'problem'; problem: 'shortcut'; accelerator: string }
   | { view: 'problem'; problem: 'failed'; message: string }
 
 export type ReadWords = { state: 'off' | 'downloading' | 'reading' | 'none' | 'failed' } | { state: 'read'; words: string }
@@ -94,6 +95,7 @@ export type Recorded = Extract<SaveInput, { kind: 'video' | 'sound' }>
 export interface NoteDraft {
   note: string
   boardId: string
+  isPrivate: boolean
 }
 
 type Listen<T> = (cb: (value: T) => void) => () => void
@@ -137,13 +139,14 @@ export interface DockApi {
   closeNote(): void
   undoSave(): void
   openSavedItem(): void
-  openTextSettings(): void
+  openSettings(): void
   finishPages(): void
   dismiss(): void
 }
 
 export interface ButtonApi {
   save(inputs: SaveInput[]): Promise<void>
+  dragEntered(): void
   moveBy(dx: number, dy: number): void
   finishMoving(): void
   openMenu(): void
@@ -151,6 +154,7 @@ export interface ButtonApi {
 
 export interface CaptureApi {
   open(): void
+  showProblem(message: string): void
   overlay: OverlayApi
   dock: DockApi
   button: ButtonApi

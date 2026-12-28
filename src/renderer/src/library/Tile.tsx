@@ -9,7 +9,7 @@ import { ServiceLogo, musicServiceOf } from '@/ui/brand'
 import { clock, fileKind } from '@/ui/format'
 import { PauseGlyph, PlayGlyph } from '@/ui/glyphs'
 import { Waveform } from '@/ui/Waveform'
-import { SOUND_WAVE, fadesInto, fitPicture, textLines, tileKind } from './layout'
+import { SOUND_WAVE, fadesInto, fitPicture, linkLabel, textLines, tileKind } from './layout'
 import type { Box } from './layout'
 import styles from './Tile.module.css'
 
@@ -36,7 +36,7 @@ function TileContent({ item, width, previewing, named }: { item: Item; width: nu
   if (kind === 'picture') {
     const fit = fitPicture(item, width)
     const fades = fadesInto(tint)
-    if (fit.fills) return <img className={styles.picture} data-fades={fades} src={item.thumb} alt="" loading="lazy" decoding="async" draggable={false} style={{ backgroundColor: tint }} />
+    if (fit.fills) return <img className={styles.picture} data-fades={fades} src={item.thumb} alt="" loading="lazy" decoding="async" draggable={false} style={{ backgroundColor: tint }} onLoad={event => { event.currentTarget.style.backgroundColor = 'transparent' }} />
     return <span className={styles.surface}>
       <img className={styles.whole} data-fades={fades} src={item.thumb} alt="" loading="lazy" decoding="async" draggable={false} style={{ width: fit.pictureW, height: fit.pictureH }} />
     </span>
@@ -65,7 +65,7 @@ function TileContent({ item, width, previewing, named }: { item: Item; width: nu
   }
   const clamp = { WebkitLineClamp: textLines(item, width) }
   if (kind === 'note') return <span className={styles.note} style={clamp}>{item.note || item.title}</span>
-  return <span className={styles.link}><span className={styles.linkTitle} style={clamp}>{item.title}</span><span className={styles.linkSource}>{kind === 'file' ? fileKind(item) : item.source}</span></span>
+  return <span className={styles.link}><span className={styles.linkTitle} style={clamp}>{kind === 'link' ? linkLabel(item) : item.title}</span><span className={styles.linkSource}>{kind === 'file' ? fileKind(item) : item.source}</span></span>
 }
 
 function SoundTile({ item, named, onOpen }: { item: Item; named: boolean; onOpen(event: MouseEvent<HTMLButtonElement>): void }) {

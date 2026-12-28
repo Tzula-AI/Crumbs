@@ -43,7 +43,6 @@ const launch = async () => {
     window.on('console', (message) => message.type() === 'error' && errors.push(`${part}: ${message.text()}`))
     return window
   }
-  await page('#dock')
   return {
     app, library: await page('library.html'), button: await page('#button'), overlay: await page('#overlay'),
     get dock() { return app.windows().find((window) => window.url().includes('#dock')) }
@@ -55,7 +54,7 @@ const items = (query = {}) => session.library.evaluate((q) => window.crumbs.quer
 const newest = async () => (await items({ limit: 1 })).items[0]
 const isShown = (part) => session.app.evaluate(({ BrowserWindow }, wanted) => {
   const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().includes(wanted))
-  return window.isVisible() && window.getOpacity() > 0
+  return !!window && window.isVisible() && window.getOpacity() > 0
 }, part)
 const screenShot = (name) => {
   if (!desktop) return
@@ -93,6 +92,7 @@ const openOverlay = async () => {
   else await session.button.evaluate(() => window.crumbs.capture.open())
   await session.overlay.locator('.bar').waitFor()
   await until('overlay shown', () => isShown('#overlay'))
+  await until('dock ready', () => session.dock)
   await sleep(250)
 }
 const closeNote = async (note = '') => {
@@ -110,7 +110,7 @@ const pixelsOf = (address) => session.library.evaluate(async (url) => {
   return { width: bitmap.width, height: bitmap.height, rgba: [...pen.getImageData(0, 0, bitmap.width, bitmap.height).data] }
 }, address)
 const openTestPage = () => session.app.evaluate(async ({ BrowserWindow }, { file, at }) => {
-  const window = new BrowserWindow({ ...at, width: 1000, height: 700, frame: false, title: 'Crumbs test page', webPreferences: { backgroundThrottling: false } })
+  const window = new BrowserWindow({ ...at, width: 1000, height: 700, frame: false, title: 'Crumbs test page', webPreferences: { partition: 'another-app', backgroundThrottling: false } })
   await window.loadFile(file)
   window.show()
 }, { file: join(import.meta.dirname, 'page.html'), at: PAGE })
@@ -123,8 +123,12 @@ try {
   console.log(`screen permission: ${permission}`)
   const canCapture = ['granted', 'not-needed'].includes(permission)
   const captureStep = canCapture ? step : async (name) => console.log(`--  ${name} (no screen permission)`)
+  await until('library shown', () => isShown('library.html'))
   await openTestPage()
   await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).hide())
+  if (desktop) await until('test page on the screen', () => execFileSync('ffmpeg', [
+    '-v', 'error', '-f', 'x11grab', '-video_size', '2x2', '-i', `${desktop.env.DISPLAY}+${PAGE.x + 160},${PAGE.y + 120}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'
+  ], { env: desktop.env }).subarray(0, 3).toString('hex') === '2743d8')
   await sleep(800)
 
   if (!canCapture) await step('without permission the shortcut says so', async () => {
@@ -438,7 +442,20 @@ try {
     const { rgba, width } = await pixelsOf(`media://thumb/${id}`)
     assert.ok(rgba[(width * 2 + 2) * 4] > 245)
     await session.library.evaluate((item) => window.crumbs.copyImage(item), id)
-    await session.library.evaluate((item) => window.crumbs.moveToBin([item]), id)
+    const windowId = await session.library.evaluate(async () => {
+      const canvas = new OffscreenCanvas(300, 200)
+      const pen = canvas.getContext('2d')
+      pen.fillStyle = '#204060'
+      pen.beginPath()
+      pen.roundRect(0, 0, 300, 200, 20)
+      pen.fill()
+      const blob = await canvas.convertToBlob({ type: 'image/png' })
+      return (await window.crumbs.save({ kind: 'image', bytes: new Uint8Array(await blob.arrayBuffer()) })).id
+    })
+    const shot = await pixelsOf(`media://thumb/${windowId}`)
+    assert.equal(shot.rgba[3], 0)
+    assert.equal(shot.rgba[(shot.width * 100 + 150) * 4 + 3], 255)
+    await session.library.evaluate((items) => window.crumbs.moveToBin(items), [id, windowId])
   })
 
   await step('a three hour sound keeps its player without filling the memory', async () => {

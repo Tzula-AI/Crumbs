@@ -110,6 +110,41 @@ test('a style suggested from private and shared things tells agents nothing abou
   expect(Object.keys(described.facts)).not.toEqual(expect.arrayContaining(['covers', 'count', 'center']))
 })
 
+test('agents lose the words a style took from an item once that item is private, while the person keeps them', async () => {
+  await engine.close()
+  let now = Date.UTC(2026, 0, 5)
+  engine = await space.open({}, { now: () => now })
+  desk = new LibraryDesk({ engine, save: (input) => engine.save(input), smallPicture: async () => picture })
+  server = new McpServer(desk, { version: '1', announcesChanges: false })
+  const saved: string[] = []
+  for (let index = 0; index < 9; index++) {
+    const { id } = await engine.save({ kind: 'image', title: `Letter ${index}`, bytes: fakePng(40, 30, index < 4 ? [[200, 90, 40], [250, 0, 250]] : [[200, 90, 40]]) })
+    await engine.update(id, { tags: index < 4 ? ['custody', 'paper', 'warm'] : ['paper', 'warm'] })
+    saved.push(id)
+    now += 12 * 60 * 60 * 1000
+  }
+  await engine.styleSuggestion()
+  now += 24 * 60 * 60 * 1000
+  const { id, name, description } = (await engine.styleSuggestion())!
+  expect(description).toContain('custody')
+  const accepted = await engine.acceptStyle(id, { name, description, itemIds: saved })
+  const own = await engine.createStyle('My custody file', saved)
+  expect((await call('describe_style', { style: name })).text).toContain('custody')
+
+  for (const item of saved.slice(0, 4)) await engine.update(item, { isPrivate: true })
+  const listed = await call('describe_style')
+  expect(listed.facts.styles).toEqual([{ name: 'Paper warm', description: 'Often tagged paper and warm.' }, { name: 'My custody file', description: '' }])
+  const described = await call('describe_style', { style: accepted.id })
+  expect(described.facts).toMatchObject({ itemsLookedAt: 5, tags: ['paper', 'warm'] })
+  expect(described.text).not.toMatch(/custody|Letter [0-3]/)
+  expect(await engine.style(accepted.id)).toMatchObject({ name, description, count: 9 })
+  expect(await engine.style(own.id)).toMatchObject({ name: 'My custody file' })
+
+  await engine.moveToBin(saved.slice(0, 4))
+  await engine.emptyBin()
+  expect((await call('describe_style', { style: accepted.id })).text).not.toContain('custody')
+})
+
 test('an item made private while it is read is not handed over', async () => {
   desk = new LibraryDesk({ engine, save: (input) => engine.save(input), smallPicture: async (id) => (await engine.update(id, { isPrivate: true }), picture) })
   server = new McpServer(desk, { version: '1', announcesChanges: false })

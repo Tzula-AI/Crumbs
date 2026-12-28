@@ -23,7 +23,7 @@ Save what you see, hear or copy on your computer and find it again. Runs on Linu
 | ? | Show or hide the letters |
 | Esc | Leave |
 
-- After a save, type a note or press Tab for a board. The same shortcut stops a recording.
+- After a save, type a note or press Tab for a board. Shift+Tab goes to the lock: a private save is never sent to AI. The same shortcut stops a recording.
 - Alt+Shift+F (⌥⇧F) searches from anywhere.
 - Search by words, meaning, type or colour. Press Return to ask a question.
 - Arrange anything on a board and export it as a picture.

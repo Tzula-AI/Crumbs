@@ -25,6 +25,7 @@ export interface ItemRow {
   artist: string
   artwork_url: string
   media_ext: MediaExt | ''
+  thumb_ext: MediaExt | ''
   width: number
   height: number
   created_at: number
@@ -54,7 +55,10 @@ export type NewItem = Pick<ItemRow, GivenField> & {
   original: (FileType & { bytes: Uint8Array }) | null
 }
 
-interface PageRow extends StoredPicture {
+interface PageRow {
+  key: string
+  ext: MediaExt
+  thumb_ext: MediaExt | ''
   item_seq: number
   page: number
   width: number
@@ -63,19 +67,31 @@ interface PageRow extends StoredPicture {
 
 type ItemChanges = Partial<Omit<ItemRow, 'seq' | 'id' | 'created_at'>>
 
+const maxShownFileText = 20_000
 const binLifetimeMs = 30 * 24 * 60 * 60 * 1000
-const mayLeave = 'binned_at IS NULL AND is_private = 0'
+export const mayLeave = 'binned_at IS NULL AND is_private = 0 AND items.id NOT IN (SELECT held_items.id FROM held_items)'
 
 export class Library {
   constructor(
     private readonly db: DatabaseSync,
     readonly now: () => number
-  ) {}
+  ) {
+    db.exec('CREATE TEMP TABLE held_items (id TEXT PRIMARY KEY)')
+  }
+
+  hold(id: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO held_items (id) VALUES (?)').run(id)
+  }
+
+  release(id: string): void {
+    this.db.prepare('DELETE FROM held_items WHERE id = ?').run(id)
+  }
 
   insert({ picture, original, ...given }: NewItem): ItemRow {
     const values = {
       ...given,
       media_ext: picture?.ext ?? '',
+      thumb_ext: picture?.thumbExt ?? '',
       width: picture?.width ?? 0,
       height: picture?.height ?? 0,
       palette: JSON.stringify(picture?.palette ?? []),
@@ -117,6 +133,14 @@ export class Library {
     return count === wanted.size
   }
 
+  areNotPrivate(ids: readonly string[]): boolean {
+    const wanted = new Set(ids)
+    const { count } = this.db
+      .prepare('SELECT count(*) AS count FROM items WHERE id IN (SELECT value FROM json_each(?)) AND is_private = 0')
+      .get(JSON.stringify([...wanted])) as { count: number }
+    return count === wanted.size
+  }
+
   itemsInOrder(seqs: readonly number[]): Item[] {
     if (!seqs.length) return []
     const wanted = JSON.stringify(seqs)
@@ -126,10 +150,14 @@ export class Library {
     const boards = this.groupsBySeq('SELECT item_seq, board_id AS id FROM placements', wanted)
     const styles = this.groupsBySeq('SELECT item_seq, style_id AS id FROM style_items', wanted)
     const pages = Map.groupBy(this.pageRows(wanted), ({ item_seq }) => item_seq)
+    const fileTexts = this.db
+      .prepare('SELECT item_seq, substr(text, 1, ?) AS text FROM file_texts WHERE item_seq IN (SELECT value FROM json_each(?))')
+      .all(maxShownFileText, wanted) as { item_seq: number; text: string }[]
+    const fileTextBySeq = new Map(fileTexts.map(({ item_seq, text }) => [item_seq, text]))
     const rowBySeq = new Map(rows.map((row) => [row.seq, row]))
     return seqs.flatMap((seq) => {
       const row = rowBySeq.get(seq)
-      return row ? [toItem(row, boards.get(seq) ?? [], styles.get(seq) ?? [], pages.get(seq) ?? [])] : []
+      return row ? [toItem(row, boards.get(seq) ?? [], styles.get(seq) ?? [], pages.get(seq) ?? [], fileTextBySeq.get(seq) ?? '')] : []
     })
   }
 
@@ -167,7 +195,10 @@ export class Library {
       changes.is_private = patch.isPrivate ? 1 : 0
       if (row.ai !== 'ready') Object.assign(changes, patch.isPrivate ? { ai: 'off', ai_error: '' } : aiWhenShared)
     }
-    this.change(row.seq, changes)
+    transaction(this.db, () => {
+      this.applyChanges(row.seq, changes)
+      if (changes.is_private) this.db.prepare('DELETE FROM embeddings WHERE item_seq = ?').run(row.seq)
+    })
   }
 
   mostUsedTags(limit: number): { tag: string; count: number }[] {
@@ -214,24 +245,24 @@ export class Library {
   }
 
   pictureOf(row: ItemRow, page: number): StoredPicture | null {
-    if (page === 0) return row.media_ext ? { key: '', ext: row.media_ext } : null
-    const found = this.db.prepare('SELECT key, ext FROM pages WHERE item_seq = ? AND page = ?').get(row.seq, page)
+    if (page === 0) return row.media_ext ? { key: '', ext: row.media_ext, thumbExt: row.thumb_ext } : null
+    const found = this.db.prepare('SELECT key, ext, thumb_ext AS thumbExt FROM pages WHERE item_seq = ? AND page = ?').get(row.seq, page)
     return (found as StoredPicture | undefined) ?? null
   }
 
   pagesOf(seq: number): (StoredPicture & { page: number })[] {
-    return this.pageRows(JSON.stringify([seq]))
+    return this.pageRows(JSON.stringify([seq])).map(({ page, key, ext, thumb_ext }) => ({ page, key, ext, thumbExt: thumb_ext }))
   }
 
   addPages(id: string, added: readonly { key: string; picture: Picture }[]): void {
     transaction(this.db, () => {
       const { seq } = this.visibleRow(id)
       const insert = this.db.prepare(
-        `INSERT INTO pages (item_seq, page, key, ext, width, height)
-         VALUES (?, (SELECT coalesce(max(page), 0) + 1 FROM pages WHERE item_seq = ?), ?, ?, ?, ?)`
+        `INSERT INTO pages (item_seq, page, key, ext, thumb_ext, width, height)
+         VALUES (?, (SELECT coalesce(max(page), 0) + 1 FROM pages WHERE item_seq = ?), ?, ?, ?, ?, ?)`
       )
       this.db.prepare(`UPDATE items SET local_space = '' WHERE seq = ?`).run(seq)
-      for (const { key, picture } of added) insert.run(seq, seq, key, picture.ext, picture.width, picture.height)
+      for (const { key, picture } of added) insert.run(seq, seq, key, picture.ext, picture.thumbExt, picture.width, picture.height)
     })
   }
 
@@ -239,6 +270,25 @@ export class Library {
     return this.db
       .prepare(`SELECT seq, id, media_ext AS ext FROM items WHERE size_bytes = 0 AND media_ext <> ''`)
       .all() as { seq: number; id: string; ext: MediaExt }[]
+  }
+
+  nextUnreadFile(): Pick<ItemRow, 'seq' | 'id' | 'file_ext'> | null {
+    const next = this.db
+      .prepare(
+        `SELECT seq, id, file_ext FROM items LEFT JOIN file_texts ON item_seq = seq
+         WHERE type = 'file' AND file_ext <> '' AND item_seq IS NULL ORDER BY seq DESC LIMIT 1`
+      )
+      .get() as Pick<ItemRow, 'seq' | 'id' | 'file_ext'> | undefined
+    return next ?? null
+  }
+
+  setFileText(seq: number, text: string): void {
+    transaction(this.db, () => {
+      const row = this.rowBySeq(seq)
+      if (!row) return
+      this.db.prepare('INSERT OR REPLACE INTO file_texts (item_seq, text) VALUES (?, ?)').run(seq, text)
+      if (text) this.indexWords(row)
+    })
   }
 
   setSize(seq: number, bytes: number): void {
@@ -315,17 +365,21 @@ export class Library {
 
   private filesOf(where: string, ...values: (string | number)[]): StoredFiles[] {
     const rows = this.db
-      .prepare(`SELECT seq, id, media_ext, file_ext FROM items WHERE ${where}`)
-      .all(...values) as unknown as Pick<ItemRow, 'seq' | 'id' | 'media_ext' | 'file_ext'>[]
+      .prepare(`SELECT seq, id, media_ext, thumb_ext, file_ext FROM items WHERE ${where}`)
+      .all(...values) as unknown as Pick<ItemRow, 'seq' | 'id' | 'media_ext' | 'thumb_ext' | 'file_ext'>[]
     const pages = Map.groupBy(this.pageRows(JSON.stringify(rows.map(({ seq }) => seq))), ({ item_seq }) => item_seq)
-    return rows.map(({ seq, id, media_ext, file_ext }) => ({
+    return rows.map(({ seq, id, media_ext, thumb_ext, file_ext }) => ({
       id,
-      pictures: [...(media_ext ? [{ key: '', ext: media_ext }] : []), ...(pages.get(seq) ?? [])],
+      pictures: [
+        ...(media_ext ? [{ key: '', ext: media_ext, thumbExt: thumb_ext }] : []),
+        ...(pages.get(seq) ?? []).map((page) => ({ key: page.key, ext: page.ext, thumbExt: page.thumb_ext }))
+      ],
       originalExt: file_ext
     }))
   }
 
   private indexWords(row: ItemRow): void {
+    const file = this.db.prepare('SELECT text FROM file_texts WHERE item_seq = ?').get(row.seq) as { text: string } | undefined
     this.db
       .prepare(
         `INSERT OR REPLACE INTO item_words (rowid, title, note, summary, tags, artist, source, url, readable_text, details)
@@ -333,19 +387,19 @@ export class Library {
       )
       .run(
         row.seq, row.title, row.note, row.summary, (JSON.parse(row.tags) as string[]).join('\n'),
-        row.artist, row.source, row.url, [row.readable_text, row.local_text].filter(Boolean).join('\n'), detailWords(row)
+        row.artist, row.source, row.url, [row.readable_text, row.local_text, file?.text].filter(Boolean).join('\n'), detailWords(row)
       )
   }
 }
 
-function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: PageRow[]): Item {
+function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: PageRow[], fileText: string): Item {
   return {
     id: row.id,
     type: row.type,
     title: row.title,
     note: row.note,
     aiSummary: row.summary,
-    readableText: row.readable_text || row.local_text,
+    readableText: fileText || row.readable_text || row.local_text,
     tags: JSON.parse(row.tags) as string[],
     colorsByDominance: JSON.parse(row.palette) as HexColor[],
     url: row.url,

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { CaptureApi } from '@shared/capture'
 import { connectMethods, dataMethods, shellMethods, type Reply } from '@shared/ipc'
 import type { CrumbsApi, Item } from '@shared/types'
@@ -25,8 +25,22 @@ const ask = (channel: string) => (...args: unknown[]) => call(channel, ...args) 
 
 const remote = Object.fromEntries([...dataMethods, ...shellMethods, ...connectMethods].map((name) => [name, ask(name)]))
 
+async function withFolderFiles(files: File[]): Promise<File[]> {
+  const found = await Promise.all(files.map(async (file) => {
+    const path = webUtils.getPathForFile(file)
+    const inside = path && (await call('folder:list', path)) as string[] | null
+    if (!inside) return [file]
+    return Promise.all(inside.map(async (inner) => {
+      const { bytes, name, mime } = (await call('folder:read', inner)) as { bytes: Uint8Array<ArrayBuffer>; name: string; mime: string }
+      return new File([bytes], name, { type: mime })
+    }))
+  }))
+  return found.flat()
+}
+
 const capture: CaptureApi = {
   open: tell('capture:open'),
+  showProblem: tell('capture:problem'),
   overlay: {
     onOpen: listen('overlay:open'),
     onExtras: listen('overlay:extras'),
@@ -41,7 +55,7 @@ const capture: CaptureApi = {
     setFrozen: tell('overlay:frozen'),
     save: tell('overlay:save'),
     saveDropped: tell('overlay:dropped'),
-    saveFiles: async (files) => ipcRenderer.send('overlay:dropped', await Promise.all(files.map(readFile))),
+    saveFiles: async (files) => ipcRenderer.send('overlay:dropped', await Promise.all((await withFolderFiles(files)).map(readFile))),
     record: tell('overlay:record'),
     repeatLastArea: tell('overlay:repeat'),
     undoLastSave: tell('overlay:undo'),
@@ -64,13 +78,14 @@ const capture: CaptureApi = {
     changeDraft: tell('dock:draft'),
     closeNote: tell('dock:close-note'),
     undoSave: tell('dock:undo'),
-    openTextSettings: tell('dock:text-settings'),
+    openSettings: tell('dock:settings'),
     openSavedItem: tell('dock:open-item'),
     finishPages: tell('capture:finish-pages'),
     dismiss: tell('dock:dismiss')
   },
   button: {
     save: ask('button:save'),
+    dragEntered: tell('button:drag-entered'),
     moveBy: tell('button:move'),
     finishMoving: tell('button:moved'),
     openMenu: tell('button:menu')
@@ -82,11 +97,12 @@ const api = {
   platform: process.platform as CrumbsApi['platform'],
   async saveFiles(files: File[], opts?: { boardId?: string; note?: string }) {
     const saved: Item[] = []
-    for (const file of files) saved.push((await call('save', { ...(await readFile(file)), ...opts })) as Item)
+    for (const file of await withFolderFiles(files)) saved.push((await call('save', { ...(await readFile(file)), ...opts })) as Item)
     return saved
   },
   startDrag: tell('drag'),
   onLibraryChange: listen('library:changed'),
+  onShortcutProblemsChange: listen('shortcuts:problems'),
   onLeaving(save: () => Promise<void>) {
     const handler = () => void save().finally(() => ipcRenderer.send('library:left'))
     ipcRenderer.on('library:leaving', handler)

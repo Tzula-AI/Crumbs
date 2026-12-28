@@ -50,6 +50,13 @@ export async function readPixels(area: Rect): Promise<PixelPicture> {
   return { width: area.width, height: area.height, bgra: body }
 }
 
+export async function nudgePointer(by: number): Promise<void> {
+  const x = await connection()
+  const payload = Buffer.alloc(20)
+  payload.writeInt16LE(by, 16)
+  x.send(41, 0, payload)
+}
+
 async function property(x: X11Connection, window: number, name: string): Promise<Buffer> {
   const payload = Buffer.alloc(20)
   payload.writeUInt32LE(window, 0)

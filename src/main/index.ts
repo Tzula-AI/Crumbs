@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import {
-  app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, session, shell, Tray
+  app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, session, shell, Tray, type NativeImage
 } from 'electron'
 import { createReadStream, readFileSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
@@ -16,9 +16,12 @@ import { CaptureMemory } from './capture/memory'
 import { createEngine } from './engine'
 import type { Engine } from './engine/contract'
 import { OnDeviceReader, readerScheme } from './local'
-import { closeDecoder, decodeImage, smallJpeg, toPng, warmUpDecoder } from './images'
+import { closeDecoder, decodeImage, smallJpeg, toPng } from './images'
 import { readPrivateAi } from './private-ai'
+import { filesInFolder, readFromFolder } from './folders'
 import { byteRange } from './media-range'
+import { copyWithOriginalName, opensSafely, removeOldCopies } from './originals'
+import { shortcutNames, Shortcuts } from './shortcuts'
 import { screenPermission } from './screenshot'
 import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
 
@@ -28,6 +31,7 @@ const PAGE_SAVE_LIMIT_MS = 2000
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 
 if (process.env['CRUMBS_USER_DATA']) app.setPath('userData', process.env['CRUMBS_USER_DATA'])
+app.commandLine.appendSwitch('process-per-site')
 protocol.registerSchemesAsPrivileged([
   { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: readerScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } }
@@ -35,6 +39,7 @@ protocol.registerSchemesAsPrivileged([
 
 let engine: Engine
 let capture: Capture
+let shortcuts: Shortcuts
 let connect: Connect
 let library: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -42,6 +47,7 @@ let trayMenu: Menu | null = null
 let quitting = false
 let isSettled = false
 let opensAgain = false
+const filesToRead = new Set<string>()
 const workInProgress = new Set<Promise<unknown>>()
 
 function reopen(): void {
@@ -60,7 +66,10 @@ function showLibrary(): BrowserWindow {
       const saved = untilDone(finishEdits(closing))
       if (process.platform !== 'darwin') void saved.then(() => closing?.destroy())
     })
-    library.on('closed', () => (library = null))
+    library.on('closed', () => {
+      library = null
+      shortcuts.setRecording(false)
+    })
   } else {
     library.show()
     library.focus()
@@ -128,21 +137,8 @@ function applySettings(settings: Settings): void {
   nativeTheme.themeSource = settings.theme
   capture.setButtonVisible(settings.showButton)
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.openAtLogin })
-  globalShortcut.unregisterAll()
-  const actions: [string, () => void][] = [
-    [settings.shortcutCapture, () => void capture.open()],
-    [settings.shortcutSearch, () => navigate({ view: 'search' })]
-  ]
-  for (const [accelerator, action] of actions) if (accelerator) registerShortcut(accelerator, action)
+  shortcuts.apply(settings)
   buildMenus(settings)
-}
-
-function registerShortcut(accelerator: string, action: () => void): boolean {
-  try {
-    return globalShortcut.register(accelerator, action)
-  } catch {
-    return false
-  }
 }
 
 async function updateSettings(patch: SettingsPatch): Promise<Settings> {
@@ -150,8 +146,8 @@ async function updateSettings(patch: SettingsPatch): Promise<Settings> {
   const after = await engine.updateSettings(patch)
   applySettings(after)
   await connect.accessChanged(after.agentAccess)
-  const changed = (['shortcutCapture', 'shortcutSearch'] as const).filter((key) => after[key] && after[key] !== before[key])
-  const taken = changed.filter((key) => !globalShortcut.isRegistered(after[key]))
+  const changed = shortcutNames.filter((key) => after[key] && after[key] !== before[key])
+  const taken = changed.filter((key) => shortcuts.problems.includes(key))
   if (taken.length) {
     applySettings(await engine.updateSettings(Object.fromEntries(taken.map((key) => [key, before[key]]))))
     throw new Error('Another app already uses that shortcut. Choose a different one.')
@@ -191,6 +187,15 @@ function buildMenus(settings: Settings): void {
   ]))
 }
 
+function smallPictureOf(id: string): NativeImage {
+  for (const kind of ['thumb', 'item'] as const) {
+    const file = engine.mediaFile(kind, id)
+    const picture = nativeImage.createFromPath(file?.path ?? '')
+    if (!picture.isEmpty()) return picture
+  }
+  return nativeImage.createEmpty()
+}
+
 function buildTray(): void {
   const icon = nativeImage.createFromPath(join(import.meta.dirname, '../../resources/trayTemplate.png'))
   icon.addRepresentation({ scaleFactor: 2, buffer: readFileSync(join(import.meta.dirname, '../../resources/trayTemplate@2x.png')) })
@@ -199,8 +204,20 @@ function buildTray(): void {
   tray.setToolTip('Crumbs')
 }
 
+const surfacePages = () => session.fromPartition('surfaces')
+const dockPages = () => session.fromPartition('dock')
+const ownPages = () => [session.defaultSession, surfacePages(), dockPages()]
+const copiesFolder = () => join(app.getPath('userData'), 'opened')
+
+async function originalOf(id: string): Promise<string> {
+  const item = await engine.get(id)
+  const file = engine.mediaFile('media', id) ?? engine.mediaFile('item', id)
+  if (!item || !file) throw new Error('This has no file.')
+  return copyWithOriginalName(copiesFolder(), item, file.path)
+}
+
 function serveMedia(): void {
-  protocol.handle('media', async (request) => {
+  const serve = async (request: Request): Promise<Response> => {
     const url = new URL(request.url)
     const kind = url.hostname
     const page = Number(url.searchParams.get('page') ?? 0)
@@ -220,11 +237,12 @@ function serveMedia(): void {
         ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {})
       }
     })
-  })
+  }
+  for (const { protocol } of ownPages()) protocol.handle('media', serve)
 }
 
 function lockDownPages(): void {
-  session.defaultSession.setPermissionRequestHandler((contents, permission, respond) =>
+  for (const pages of ownPages()) pages.setPermissionRequestHandler((contents, permission, respond) =>
     respond(isOwnPage(contents.getURL()) && (permission === 'clipboard-sanitized-write' || (capture.isRecorder(contents) && (permission === 'media' || permission === 'display-capture')))))
 }
 
@@ -249,6 +267,24 @@ function connectPages(): void {
   })
   for (const name of connectMethods) if (name !== 'showExtensionFolder') handle(name, (...args) => (connect[name] as (...rest: unknown[]) => unknown)(...args))
   handle('showExtensionFolder', () => shell.showItemInFolder(join(connect.extensionStatus().folder, 'manifest.json')))
+  handle('openFile', async (id: string) => {
+    const copy = await originalOf(id)
+    if (opensSafely(copy) && !(await shell.openPath(copy))) return 'opened'
+    shell.showItemInFolder(copy)
+    return 'shown-in-folder'
+  })
+  handle('showInFolder', async (id: string) => shell.showItemInFolder(await originalOf(id)))
+  handle('folder:list', async (path: string) => {
+    const files = await filesInFolder(path)
+    for (const file of files ?? []) filesToRead.add(file)
+    return files
+  })
+  handle('folder:read', (path: string) => {
+    if (!filesToRead.delete(path)) throw new Error('This file could not be read.')
+    return readFromFolder(path)
+  })
+  handle('shortcutProblems', () => shortcuts.problems)
+  handle('setRecordingShortcut', (isRecording: boolean) => shortcuts.setRecording(isRecording))
   handle('screenPermission', screenPermission)
   handle('openScreenPermissionSettings', () => shell.openExternal(PRIVACY_PANE))
   handle('openUrl', openInBrowser)
@@ -261,11 +297,14 @@ function connectPages(): void {
   })
   ipcMain.on('drag', (event, id: string) => {
     const file = engine.mediaFile('item', id)
-    const thumb = engine.mediaFile('thumb', id)
-    if (file && thumb) event.sender.startDrag({ file: file.path, icon: nativeImage.createFromPath(thumb.path).resize({ width: 96 }) })
+    if (!file) return
+    const picture = smallPictureOf(id)
+    const icon = picture.isEmpty() ? nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')) : picture
+    event.sender.startDrag({ file: file.path, icon: icon.resize({ width: 96 }) })
   })
 
   on('capture:open', () => void capture.open())
+  on('capture:problem', (message: string) => capture.tellProblem(message))
   on('capture:finish-pages', () => capture.finishPages())
   handle('overlay:parts', (point: Point, mode: PickMode) => capture.partsAt(point, mode))
   handle('overlay:picture', () => capture.picture())
@@ -288,9 +327,10 @@ function connectPages(): void {
   onDock('dock:close-note', () => capture.closeNote())
   onDock('dock:undo', () => capture.undoSave())
   onDock('dock:open-item', () => capture.openSavedItem())
-  onDock('dock:text-settings', () => capture.openTextSettings())
+  onDock('dock:settings', () => capture.openSettings())
   onDock('dock:dismiss', () => capture.dismissDock())
   handle('button:save', async (inputs: SaveInput[]) => void (await Promise.all(inputs.map((input) => capture.remember(engine.save(input))))))
+  on('button:drag-entered', () => void capture.answerDrag().catch(() => {}))
   on('button:move', (dx: number, dy: number) => capture.moveButtonBy(dx, dy))
   on('button:moved', () => capture.finishMovingButton())
   on('button:menu', () => trayMenu?.popup())
@@ -320,30 +360,43 @@ async function start(): Promise<void> {
       if (!quitting && library && !library.isDestroyed()) library.webContents.send('library:changed')
     }
   })
-  warmUpDecoder()
   serveMedia()
   lockDownPages()
   buildTray()
   connect = createConnect()
+  const memory = new CaptureMemory(join(app.getPath('userData'), 'capture.json'))
+  shortcuts = new Shortcuts({
+    actions: { shortcutCapture: () => void capture.open(), shortcutSearch: () => navigate({ view: 'search' }) },
+    problemsChanged: (problems) => {
+      if (!quitting && library && !library.isDestroyed()) library.webContents.send('shortcuts:problems', problems)
+    }
+  })
   capture = new Capture({
     engine,
     browsers: connect.browsers,
-    memory: new CaptureMemory(join(app.getPath('userData'), 'capture.json')),
+    memory,
+    surfacePages: surfacePages(),
+    dockPages: dockPages(),
     untilDone,
     openItem: (id) => navigate({ view: 'item', id }),
     openSettings: () => navigate({ view: 'settings' })
   })
   connectPages()
-  applySettings(await engine.settings())
+  const settings = await engine.settings()
+  applySettings(settings)
+  app.on('browser-window-focus', () => shortcuts.retryMissing())
+  void removeOldCopies(copiesFolder())
   await connect.start().catch((error) => console.error('Browsers and agents can not connect:', plainMessage(error)))
   showLibrary()
+  const taken = shortcuts.problems.map((name) => settings[name]).join()
+  if (taken && taken !== memory.current.toldTaken) capture.tellTakenShortcut(settings[shortcuts.problems[0]])
+  memory.change({ toldTaken: taken })
 }
 
 function createConnect(): Connect {
   const userData = app.getPath('userData')
   const runtime = process.env['APPIMAGE'] ?? process.execPath
   const macBundle = process.platform === 'darwin' && app.isPackaged ? process.execPath.replace(/\/Contents\/MacOS\/[^/]+$/, '') : ''
-  const save = (input: SaveInput) => capture.remember(engine.save(input))
   return new Connect({
     userData,
     engine,
@@ -368,7 +421,7 @@ function createConnect(): Connect {
       if (library && !library.isDestroyed()) library.webContents.send('extension:changed', status)
     },
     actions: {
-      save,
+      save: (input) => capture.savePageMedia(input),
       addNote: async (id, note) => {
         const item = await engine.get(id)
         if (item) await engine.update(id, { note: item.note ? `${item.note}\n\n${note}` : note })
@@ -378,9 +431,8 @@ function createConnect(): Connect {
       moveToBin: (id) => engine.moveToBin([id]),
       library: engine,
       coverOf: (id) => {
-        const thumb = engine.mediaFile('thumb', id)
-        const picture = thumb && nativeImage.createFromPath(thumb.path)
-        return picture && !picture.isEmpty() ? `data:image/jpeg;base64,${picture.resize({ width: 44 }).toJPEG(80).toString('base64')}` : ''
+        const picture = smallPictureOf(id)
+        return !picture.isEmpty() ? `data:image/jpeg;base64,${picture.resize({ width: 44 }).toJPEG(80).toString('base64')}` : ''
       },
       record: (wanted) => capture.recordForPage(wanted),
       openItem: (id) => navigate({ view: 'item', id }),
@@ -430,7 +482,7 @@ else {
     })
   })
   app.on('will-quit', () => {
-    globalShortcut.unregisterAll()
+    shortcuts?.release()
     connect?.stop()
     closeDecoder()
   })

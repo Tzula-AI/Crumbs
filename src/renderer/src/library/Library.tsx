@@ -49,6 +49,7 @@ export function useTileActions(extra?: (item: Item) => { label: string; onSelect
         { label: 'Add to board', onSelect: () => latest.current.pickBoard([item], at) },
         { label: 'Add to style', onSelect: () => latest.current.pickStyle([item], at) },
         ...(item.image ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : []),
+        ...(item.type === 'file' ? [{ label: 'Show in folder', onSelect: () => void window.crumbs.showInFolder(item.id) }] : []),
         ...(item.url ? [{ label: 'Open original page', onSelect: () => void window.crumbs.openUrl(item.url) }] : []),
         { label: selection.has(item.id) ? 'Deselect' : 'Select', onSelect: () => selection.toggle(item.id) },
         ...(latest.current.extra?.(item) ?? []),

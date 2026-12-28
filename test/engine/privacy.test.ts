@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Item, SaveInput } from '@shared/types'
 import type { Engine } from '../../src/main/engine/contract'
@@ -173,17 +175,48 @@ test('an item that is no longer private is read, and its page fetched', async ()
   expect(await settled(engine, id)).toMatchObject({ title: 'A chair', ai: 'ready' })
 })
 
-test('what AI already knew stays when an item becomes private, and later edits are not embedded', async () => {
-  const ai = fakeAi()
+test('a described item that becomes private stays described here, and nothing about it is sent again', async () => {
+  const ai = fakeAi((content) => (String(content).includes('question') ? { answer: 'Nothing.', ids: ['i1'] } : { ...goodDescription, title: 'Custody letter' }))
   const engine = await space.open({ privateAi: exampleAi, fetch: ai.fetch })
   const oldest = await engine.save({ kind: 'text', text: 'Open' })
   await settled(engine, oldest.id)
-  const { id } = await engine.save({ kind: 'text', text: 'Draft' })
+  const { id } = await engine.save({ kind: 'image', bytes: fakePng(10, 10), note: 'desk' })
   await settled(engine, id)
-  expect(await engine.update(id, { isPrivate: true, note: 'hush' })).toMatchObject({ ai: 'ready', aiSummary: goodDescription.summary })
+  const asked = await engine.ask('Which letter did I save?')
+  expect(asked.items.map((item) => item.id)).toEqual([id])
+
+  expect(await engine.update(id, { isPrivate: true, note: 'desk and hush' })).toMatchObject({ ai: 'ready', aiSummary: goodDescription.summary })
+  const sentBefore = ai.requests.length
+  await engine.update(oldest.id, { title: 'Something else' })
+  expect((await engine.ask('Which letter did I save yesterday?')).items.map((item) => item.id)).toEqual([oldest.id])
+  await engine.updateSettings({ aiEnabled: false })
+  await engine.updateSettings({ aiEnabled: true })
   await untilQueuesReach(engine, oldest.id)
-  expect(everythingSent(ai)).not.toContain('hush')
-  expect(await titles(engine.query({ text: 'hush' }))).toEqual(['Quiet corner'])
+  const sentAfter = ai.requests.slice(sentBefore)
+  expect(sentAfter.length).toBeGreaterThan(2)
+  expect(JSON.stringify(sentAfter)).not.toMatch(/Custody|hush|data:image/)
+  expect(await titles(engine.query({ text: 'hush' }))).toEqual(['Custody letter'])
+})
+
+test('the embedding a service made of an item is deleted when it becomes private, and made again when it is shared', async () => {
+  const ai = fakeAi()
+  const engine = await space.open({ privateAi: exampleAi, fetch: ai.fetch })
+  const { id } = await engine.save({ kind: 'text', text: 'An office desk' })
+  const other = await engine.save({ kind: 'text', text: 'A workspace' })
+  for (const item of [id, other.id]) await settled(engine, item)
+  const stored = () => {
+    const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+    const rows = db.prepare('SELECT items.id FROM embeddings JOIN items ON seq = item_seq').all() as { id: string }[]
+    db.close()
+    return rows.map((row) => row.id)
+  }
+  expect(stored()).toContain(id)
+  await engine.update(id, { isPrivate: true })
+  expect(stored()).toEqual([other.id])
+  const embedded = ai.embedded.length
+  await engine.update(id, { isPrivate: false })
+  await eventually(() => stored().includes(id))
+  expect(ai.embedded).toHaveLength(embedded + 1)
 })
 
 test('a ChatGPT request waiting for a new token is not sent once its item is private', async () => {

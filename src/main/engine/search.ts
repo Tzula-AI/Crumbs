@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Item, Query, QueryResult } from '@shared/types'
 import type { Enricher } from './ai/enricher'
 import { colorCloseness, hexToLab, paletteCloseness, type Lab } from './colors'
-import type { ItemRow, Library } from './library'
+import { mayLeave, type ItemRow, type Library } from './library'
 import type { LocalSearch } from './local'
 import { normalizeTag } from './text'
 import type { Scored, Vectors } from './vectors'
@@ -34,7 +34,7 @@ const visible = 'binned_at IS NULL'
 const binned = 'binned_at IS NOT NULL'
 const everythingIn = (scope: string): Filter => ({ scope, where: scope, values: [] })
 const everythingVisible = everythingIn(visible)
-const everythingForAi = everythingIn(`${visible} AND is_private = 0`)
+const everythingForAi = everythingIn(mayLeave)
 
 const fillerWords = new Set(
   `a about all an and any are as at be been but by can did do does find for from get give had has have how i in is it its

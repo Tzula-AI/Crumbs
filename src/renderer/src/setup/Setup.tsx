@@ -113,12 +113,14 @@ export function Setup() {
     <span className={styles.mark}><CrumbsMark size={48} /></span>
     <h1>Welcome to Crumbs</h1>
     <p>Save anything you see or hear, and find it again by describing it.</p>
-    {ready && <p>Crumbs will use the AI already set up on this {mac ? 'Mac' : 'computer'}.</p>}
+    {ready && <p>Crumbs will use the AI already set up on this {mac ? 'Mac' : 'computer'}, so what you save is sent to that service.</p>}
     {problem && <p className={styles.problem} role="alert">{problem}</p>}
     <div className={styles.actions}><Button onClick={() => {
       if (!ready) return setStep('choose')
       void saveSettings({ aiEnabled: true, aiProvider: 'private', aiAccess: 'key' }).then(() => { setProblem(''); afterAi() }, failed)
-    }}>Continue</Button></div>
+    }}>Continue</Button>
+      {ready && <Button variant="ghost" onClick={() => void saveSettings({ aiEnabled: false }).then(() => { setProblem(''); afterAi() }, failed)}>Continue without AI</Button>}
+    </div>
   </Frame>
 
   if (step === 'choose') return <Frame parts={parts} step={step} onBack={() => setStep('welcome')}>

@@ -73,7 +73,7 @@ function FlyingPicture({ flight: { thumb, from, to } }: { flight: Flight }) {
     <motion.img
       className="flight" src={thumb} alt="" style={placed(from)}
       initial={{ x: 0, y: 0, scale: 1, opacity: 1 }}
-      animate={{ x: to.x - 97 - (from.x + from.width / 2), y: to.y - (from.y + from.height / 2), scale: Math.min(44 / from.width, 30 / from.height), opacity: [1, 1, 0] }}
+      animate={{ x: to.x - 113 - (from.x + from.width / 2), y: to.y - (from.y + from.height / 2), scale: Math.min(44 / from.width, 30 / from.height), opacity: [1, 1, 0] }}
       transition={{ type: 'spring', stiffness: 260, damping: 30, opacity: { duration: 0.45, times: [0, 0.8, 1] } }}
     />
   )
@@ -205,7 +205,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
     if (!event.clipboardData) return
     event.preventDefault()
     const { files, inputs } = await readDropped(event.clipboardData)
-    if (files.length) await overlay.saveFiles(files)
+    if (files.length) await overlay.saveFiles(files).catch((error: unknown) => error instanceof Error && window.crumbs.capture.showProblem(error.message))
     else if (inputs.length) overlay.saveDropped(inputs)
   }
   const handlers = useRef({ onKey, onPaste })

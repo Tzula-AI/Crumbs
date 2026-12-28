@@ -15,13 +15,15 @@ export function isLight(hex: string) {
 
 export function ColorFilter({ value, onChange }: { value: HexColor | ''; onChange(next: HexColor | ''): void }) {
   const { palette } = useAppData()
-  const [open, setOpen] = useState(false)
+  const [open, setOpenNow] = useState(false)
+  const [quietTip, setQuietTip] = useState(false)
+  const setOpen = (next: boolean) => { setOpenNow(next); setQuietTip(true) }
   const custom = value && !palette.includes(value) ? value : ''
 
   return <Popover open={open} onOpenChange={setOpen}>
-    <Tooltip content={value ? 'Change colour' : 'Search by colour'}>
+    <Tooltip content={value ? 'Change colour' : 'Search by colour'} hidden={quietTip}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" iconOnly aria-label={value ? `Colour ${value}` : 'Search by colour'}>
+        <Button variant="ghost" size="sm" iconOnly aria-label={value ? `Colour ${value}` : 'Search by colour'} onPointerLeave={() => setQuietTip(false)} onBlur={() => setQuietTip(false)}>
           {value ? <span className={styles.current} style={{ backgroundColor: value }} /> : <Icon icon={PaintBoardIcon} />}
         </Button>
       </PopoverTrigger>

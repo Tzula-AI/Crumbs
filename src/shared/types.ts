@@ -185,6 +185,8 @@ export interface AgentConnection {
   http: { isOn: boolean; address: string; hasToken: boolean; problem: string }
 }
 
+export type ShortcutName = 'shortcutCapture' | 'shortcutSearch'
+
 export type PermissionState = 'granted' | 'denied' | 'unknown' | 'not-needed'
 
 export interface CrumbsApi {
@@ -254,7 +256,13 @@ export interface CrumbsApi {
 
   openUrl(url: string): Promise<void>
   copyImage(id: string): Promise<void>
+  openFile(id: string): Promise<'opened' | 'shown-in-folder'>
+  showInFolder(id: string): Promise<void>
   startDrag(id: string): void
+
+  shortcutProblems(): Promise<ShortcutName[]>
+  onShortcutProblemsChange(cb: (problems: ShortcutName[]) => void): () => void
+  setRecordingShortcut(isRecording: boolean): Promise<void>
 
   onLibraryChange(cb: () => void): () => void
   onLeaving(cb: () => Promise<void>): () => void

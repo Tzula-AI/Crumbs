@@ -19,7 +19,7 @@ export async function decodeFakePng(bytes: Uint8Array): Promise<DecodedImage> {
   return {
     width: bytes[8] * 256 + bytes[9],
     height: bytes[10] * 256 + bytes[11],
-    thumbJpeg: Uint8Array.of(0xff, 0xd8, 0xff),
+    thumb: Uint8Array.of(0xff, 0xd8, 0xff),
     sampleRgba: Uint8Array.from(sampleRgba)
   }
 }

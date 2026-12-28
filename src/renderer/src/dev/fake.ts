@@ -629,6 +629,14 @@ const api: CrumbsApi = {
     })
     return extension
   },
+  async openFile(id) {
+    Object.assign(window, { __crumbsOpened: `file:${id}` })
+    return 'opened'
+  },
+  async showInFolder(id) { Object.assign(window, { __crumbsOpened: `folder:${id}` }) },
+  async shortcutProblems() { return scenario.has('shortcuttaken') ? ['shortcutCapture'] : [] },
+  onShortcutProblemsChange() { return () => undefined },
+  async setRecordingShortcut() {},
   async showExtensionFolder() { Object.assign(window, { __crumbsOpened: extension.folder }) },
   onExtensionChange(cb) { extensionListeners.add(cb); return () => { extensionListeners.delete(cb) } },
 

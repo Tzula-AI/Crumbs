@@ -1,7 +1,7 @@
 import type { Board, Item, Query, Style } from '@shared/types'
 import type { Engine } from '../engine/contract'
 
-export type LibraryReader = Pick<Engine, 'query' | 'get' | 'boards' | 'styles'>
+export type LibraryReader = Pick<Engine, 'query' | 'get' | 'boards' | 'stylesForAgents'>
 
 const PAGE_SIZE = 200
 
@@ -29,8 +29,8 @@ export class SharedLibrary {
     return this.withoutHidden(await this.engine.boards(), (boardId) => ({ boardId }))
   }
 
-  async styles(): Promise<Style[]> {
-    return this.withoutHidden(await this.engine.styles(), (styleId) => ({ styleId }))
+  styles(): Promise<Style[]> {
+    return this.engine.stylesForAgents()
   }
 
   private async withoutHidden<T extends { id: string; count: number }>(groups: T[], queryFor: (id: string) => Query): Promise<T[]> {
