@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import type { ModelsFound } from '@shared/types'
 import { providerPresets, type AiProvider, type SignInProvider } from '@shared/providers'
 import { ComputerIcon, LinkSquare02Icon, ServerStack01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
@@ -9,6 +10,7 @@ import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { problemText } from '@/app/actions'
 import { useAppData } from '@/app/data'
 import { ProviderLogo } from '@/ui/brand'
+import { ModelPicker } from './ModelPicker'
 import styles from './ai.module.css'
 
 export const SERVICES: AiProvider[] = ['openai', 'openrouter', 'anthropic', 'other']
@@ -110,41 +112,63 @@ interface KeyFormProps {
 export function KeyForm({ provider, size, onConnected }: KeyFormProps) {
   const { saveSettings } = useAppData()
   const [address, setAddress] = useState('')
+  const [found, setFound] = useState<ModelsFound | null>(null)
   const [model, setModel] = useState('')
   const [key, setKey] = useState('')
   const [stage, setStage] = useState<'idle' | 'checking' | 'connected'>('idle')
   const [problem, setProblem] = useState('')
   const other = provider === 'other'
-  const filled = other ? !!address.trim() && !!model.trim() : !!key.trim()
+  const looksForModels = other && !found
+  const filled = !other ? !!key.trim() : looksForModels ? !!address.trim() : !!model.trim()
 
-  async function connect(event: FormEvent) {
+  function changeServer(change: () => void) {
+    change()
+    setFound(null)
+    setModel('')
+    setProblem('')
+  }
+
+  async function look() {
+    const server = await window.crumbs.findModels({ address: address.trim(), key: key.trim() })
+    setAddress(server.address)
+    setModel(server.suggested)
+    setFound(server)
+    setStage('idle')
+  }
+
+  async function connect() {
+    await saveSettings({ aiEnabled: true, aiProvider: provider, aiAccess: 'key', aiKey: key.trim(), ...(found ? { aiBaseUrl: found.address, aiModel: model.trim() } : {}) })
+    const result = await window.crumbs.checkAiConnection()
+    if (!result.ok) throw new Error(result.error || (other
+      ? 'That server did not answer. Check the address and the model, then connect again.'
+      : `${serviceName(provider)} did not accept this key. Copy the whole key from your ${serviceName(provider)} account and paste it again.`))
+    setStage('connected')
+    onConnected()
+  }
+
+  async function submit(event: FormEvent) {
     event.preventDefault()
     if (!filled || stage !== 'idle') return
     setStage('checking')
     setProblem('')
     try {
-      await saveSettings({ aiEnabled: true, aiProvider: provider, aiAccess: 'key', aiKey: key.trim(), ...(other ? { aiBaseUrl: address.trim(), aiModel: model.trim() } : {}) })
-      const result = await window.crumbs.checkAiConnection()
-      if (!result.ok) throw new Error(result.error || (other
-        ? 'That server did not answer. Check the address and the model, then connect again.'
-        : `${serviceName(provider)} did not accept this key. Copy the whole key from your ${serviceName(provider)} account and paste it again.`))
-      setStage('connected')
-      onConnected()
+      await (looksForModels ? look() : connect())
     } catch (error) {
       setStage('idle')
       setProblem(problemText(error))
     }
   }
 
-  return <form className={styles.form} onSubmit={event => void connect(event)}>
-    {other && <>
-      <Input label="Address" value={address} placeholder="https://" spellCheck={false} autoComplete="off" className={styles.field} readOnly={stage !== 'idle'} onChange={event => setAddress(event.target.value)} />
-      <Input label="Model" value={model} spellCheck={false} autoComplete="off" className={styles.field} readOnly={stage !== 'idle'} onChange={event => setModel(event.target.value)} />
-    </>}
+  return <form className={styles.form} onSubmit={event => void submit(event)}>
+    {other && <Input label="Address" value={address} placeholder="https://" spellCheck={false} autoComplete="off" className={styles.field} readOnly={stage !== 'idle'} onChange={event => changeServer(() => setAddress(event.target.value))} />}
     <Input label="Key" type="password" value={key} placeholder={other ? 'Paste your key, if the server needs one' : `Paste your ${serviceName(provider)} key`} spellCheck={false} autoComplete="off" className={styles.field}
-      readOnly={stage !== 'idle'} onChange={event => { setKey(event.target.value); setProblem('') }} error={problem || undefined} />
+      readOnly={stage !== 'idle'} onChange={event => changeServer(() => setKey(event.target.value))} error={(!found && problem) || undefined} />
+    {!!found?.models.length && <ModelPicker label="Model" models={found.models} value={model} disabled={stage !== 'idle'} onChoose={next => { setModel(next); setProblem('') }} />}
+    {found && !found.models.length && <Input label="Model" value={model} autoFocus spellCheck={false} autoComplete="off" className={styles.field} readOnly={stage !== 'idle'} description="This server does not list its models. Type the name."
+      onChange={event => { setModel(event.target.value); setProblem('') }} />}
+    {found && problem && <p className={styles.problem} role="alert">{problem}</p>}
     <div className={styles.actions}>
-      <Button type="submit" size={size} loading={stage === 'checking'} disabled={!filled}>{stage === 'connected' ? <><Icon icon={Tick02Icon} />Connected</> : 'Connect'}</Button>
+      <Button type="submit" size={size} loading={stage === 'checking'} disabled={!filled}>{stage === 'connected' ? <><Icon icon={Tick02Icon} />Connected</> : looksForModels ? 'Continue' : 'Connect'}</Button>
       {!other && <GetKey provider={provider} size={size} />}
     </div>
   </form>

@@ -408,7 +408,7 @@ function isShortcut(value: string): boolean {
   return keyPattern.test(key) && parts.every((part) => modifierPattern.test(part)) && (parts.length > 0 || isFunctionKey)
 }
 
-function validBaseUrl(value: unknown): string {
+export function validBaseUrl(value: unknown): string {
   const url = typeof value === 'string' ? URL.parse(value.trim()) : null
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
     throw new Error('Enter a web address for the AI service.')

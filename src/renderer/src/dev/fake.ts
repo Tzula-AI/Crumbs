@@ -622,6 +622,15 @@ const api: CrumbsApi = {
     if (scenario.has('badkey')) return { ok: false, error: `${settings.aiProvider in providerPresets ? providerPresets[settings.aiProvider as 'openai'].name : 'That server'} did not accept this key. Copy the whole key from your account and paste it again.` }
     return settings.hasKey ? { ok: true } : { ok: false, error: 'No key yet. Paste your key and connect again.' }
   },
+  async findModels(server) {
+    await wait(700)
+    if (scenario.has('badkey')) throw new Error('The key was not accepted.')
+    const address = server?.address ?? settings.aiBaseUrl
+    if (scenario.has('nomodels')) return { address, models: [], searchModels: [], suggested: '' }
+    const makers = ['anthropic/claude-haiku-5-5', 'anthropic/claude-opus-5-6', 'anthropic/claude-sonnet-5-5', 'google/gemini-4-flash', 'openai/gpt-6.2-luna', 'openai/gpt-6.2-sol', 'qwen/qwen3.8-flash']
+    const models = [...makers, ...Array.from({ length: 200 }, (_, index) => `local/model-${index + 1}`)]
+    return { address, models, searchModels: ['openai/text-embedding-3-large', 'openai/text-embedding-3-small'], suggested: makers[0] }
+  },
   async screenPermission(): Promise<PermissionState> { return permission },
   async openScreenPermissionSettings() {
     if (permission === 'unknown') void wait(1500).then(() => { permission = 'granted'; window.dispatchEvent(new Event('focus')) })

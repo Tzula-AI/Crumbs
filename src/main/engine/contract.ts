@@ -7,7 +7,7 @@ type DataMethods =
   | 'addToStyle' | 'removeFromStyle' | 'styleSuggestion' | 'acceptStyle' | 'declineStyle' | 'reopenStyle' | 'storage'
   | 'boards' | 'board' | 'createBoard' | 'renameBoard' | 'deleteBoardKeepingItems'
   | 'addToBoard' | 'removeFromBoard' | 'setPlacements'
-  | 'settings' | 'updateSettings' | 'checkAiConnection'
+  | 'settings' | 'updateSettings' | 'checkAiConnection' | 'findModels'
   | 'signInToAi' | 'cancelAiSignIn' | 'signOutOfAi' | 'localSearchStatus' | 'turnOnLocalSearch' | 'turnOffLocalSearch'
 
 export interface Engine extends Pick<CrumbsApi, DataMethods> {

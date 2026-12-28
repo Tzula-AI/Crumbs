@@ -4,6 +4,7 @@ interface JsonRequest {
   signal?: AbortSignal
   timeoutMs?: number
   bearer?: string
+  headers?: Record<string, string>
   form?: Record<string, string>
   json?: unknown
 }
@@ -13,7 +14,7 @@ const defaultTimeoutMs = 20_000
 export async function requestJson(
   fetcher: typeof fetch,
   url: string,
-  { signal, timeoutMs = defaultTimeoutMs, bearer, form, json }: JsonRequest
+  { signal, timeoutMs = defaultTimeoutMs, bearer, headers, form, json }: JsonRequest
 ): Promise<{ status: number; reply: Record<string, unknown> }> {
   const timeout = AbortSignal.timeout(timeoutMs)
   let status: number
@@ -24,6 +25,7 @@ export async function requestJson(
       headers: {
         accept: 'application/json',
         'user-agent': 'crumbs/0.1',
+        ...headers,
         ...(bearer && { authorization: `Bearer ${bearer}` }),
         ...(form && { 'content-type': 'application/x-www-form-urlencoded' }),
         ...(json !== undefined && { 'content-type': 'application/json' })

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { ask } from './ai/ask'
 import { checkConnection } from './ai/check'
+import { findModels } from './ai/models'
 import { Enricher } from './ai/enricher'
 import { Boards } from './boards'
 import { Chats } from './chat/chats'
@@ -409,6 +410,12 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : 'The AI service could not be reached.' }
       }
+    },
+    async findModels(server) {
+      if (server) return findModels(fetcher, server.address, server.key.trim())
+      const { aiAccess, aiBaseUrl } = settings.read()
+      if (aiAccess === 'account' || !aiBaseUrl) return { address: aiBaseUrl, models: [], searchModels: [], suggested: '' }
+      return findModels(fetcher, aiBaseUrl, settings.credential().key)
     },
 
     mediaFile(kind, id, page = 0) {

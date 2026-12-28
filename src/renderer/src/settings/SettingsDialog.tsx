@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { LocalSearchStatus, Settings, SettingsPatch, ShortcutName } from '@shared/types'
+import type { LocalSearchStatus, ModelsFound, Settings, SettingsPatch, ShortcutName } from '@shared/types'
 import { providerPresets, type AiProvider, type SignInProvider } from '@shared/providers'
 import { LinkSquare02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
@@ -15,6 +15,7 @@ import { useAppData } from '@/app/data'
 import { navigate } from '@/app/route'
 import { acceleratorToShortcut, shortcutToAccelerator } from '@/app/shortcuts'
 import { useScreenPermission } from '@/library/FirstRun'
+import { ModelPicker } from '@/setup/ModelPicker'
 import { ACCOUNT_WORDS, KeyForm, SERVICES, ServiceList, ServiceLogo, serviceName, signsIn, useSignIn } from '@/setup/ai'
 import { sizeText } from '@/ui/format'
 import { AgentDetails, BrowserExtension } from './Connections'
@@ -94,11 +95,33 @@ function TextSetting({ label, value, onSave }: { label: string; value: string; o
     onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
 }
 
+function Models({ settings, asksForSearch, save }: { settings: Settings; asksForSearch: boolean; save(patch: SettingsPatch): void }) {
+  const { aiModel, embedModel, aiBaseUrl, hasKey } = settings
+  const [found, setFound] = useState<ModelsFound | null>(null)
+
+  useEffect(() => {
+    let current = true
+    setFound(null)
+    void window.crumbs.findModels().then(models => { if (current) setFound(models) }, () => undefined)
+    return () => { current = false }
+  }, [aiBaseUrl, hasKey])
+
+  return <>
+    {found?.models.length
+      ? <ModelPicker label="Model for reading" models={found.models} value={aiModel} onChoose={next => save({ aiModel: next })} />
+      : <TextSetting label="Model for reading" value={aiModel} onSave={next => save({ aiModel: next })} />}
+    {asksForSearch && (found?.searchModels.length
+      ? <ModelPicker label="Model for search" models={found.searchModels} value={embedModel} none="None" onChoose={next => save({ embedModel: next })} />
+      : <TextSetting label="Model for search" value={embedModel} onSave={next => save({ embedModel: next })} />)}
+  </>
+}
+
 function Ai({ settings, save }: { settings: Settings; save(patch: SettingsPatch): void }) {
   const inUse = settings.aiProvider === 'not-chosen' ? '' : settings.aiProvider
   const [chosen, setChosen] = useState<AiProvider | ''>(inUse)
   const [byKey, setByKey] = useState(settings.aiAccess === 'key')
   const [replacing, setReplacing] = useState(false)
+  const [isAdvanced, setIsAdvanced] = useState(false)
   const services: AiProvider[] = settings.hasPrivateAi ? [...SERVICES, 'private'] : SERVICES
   const current = chosen === inUse
   const connected = current && (chosen === 'private' || (settings.aiAccess === 'account' ? !!settings.aiAccountName : settings.hasKey))
@@ -126,12 +149,11 @@ function Ai({ settings, save }: { settings: Settings; save(patch: SettingsPatch)
       </div>
       : <KeyForm key={chosen} provider={chosen} size="sm" onConnected={() => setReplacing(false)} />)}
     {showsKey && signsIn(chosen) && <div className={styles.quiet}><Button variant="ghost" size="sm" onClick={() => { setByKey(false); setReplacing(false) }}>Sign in instead</Button></div>}
-    {showsKey && connected && <details className={styles.advanced}>
+    {showsKey && connected && <details className={styles.advanced} onToggle={event => setIsAdvanced(event.currentTarget.open)}>
       <summary>Advanced</summary>
       <div className={styles.group}>
         {chosen === 'other' && <TextSetting label="Address" value={settings.aiBaseUrl} onSave={aiBaseUrl => save({ aiBaseUrl })} />}
-        <TextSetting label="Model for reading" value={settings.aiModel} onSave={aiModel => save({ aiModel })} />
-        {(chosen === 'other' || settings.embedModel) && <TextSetting label="Model for search" value={settings.embedModel} onSave={embedModel => save({ embedModel })} />}
+        {isAdvanced && <Models settings={settings} asksForSearch={chosen === 'other' || chosen === 'openai' || chosen === 'openrouter'} save={save} />}
       </div>
     </details>}
   </>

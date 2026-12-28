@@ -1,0 +1,9 @@
+.panel { box-sizing: border-box; width: var(--radix-popover-trigger-width); min-width: 260px; max-width: calc(100vw - 20px); padding: 6px; }
+.search label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.list { position: relative; display: grid; align-content: start; gap: 1px; --most: min(264px, calc(var(--radix-popover-content-available-height) - 64px)); min-height: min(var(--all-rows), var(--most)); max-height: var(--most); margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
+.model { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; box-sizing: border-box; padding: 6px var(--space-3); border-radius: max(8px, var(--radius-panel) - 7px); font-size: var(--text-sm); cursor: default; user-select: none; }
+.model[data-chosen] { background: var(--surface-muted); font-weight: 500; }
+.model[data-highlighted] { background: color-mix(in oklab, var(--foreground) 9%, transparent); }
+.model > svg { flex: none; }
+.name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nothing { margin: 0; padding: var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); }

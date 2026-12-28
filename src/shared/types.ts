@@ -220,6 +220,13 @@ export type ShortcutName = 'shortcutCapture' | 'shortcutSearch'
 
 export type PermissionState = 'granted' | 'denied' | 'unknown' | 'not-needed'
 
+export interface ModelsFound {
+  address: string
+  models: string[]
+  searchModels: string[]
+  suggested: string
+}
+
 export interface CrumbsApi {
   platform: 'darwin' | 'linux' | 'win32'
 
@@ -276,6 +283,7 @@ export interface CrumbsApi {
   cancelAiSignIn(): Promise<void>
   signOutOfAi(provider: SignInProvider): Promise<Settings>
   checkAiConnection(): Promise<{ ok: boolean; error?: string }>
+  findModels(server?: { address: string; key: string }): Promise<ModelsFound>
   localSearchStatus(): Promise<LocalSearchStatus>
   turnOnLocalSearch(): Promise<Settings>
   turnOffLocalSearch(): Promise<Settings>

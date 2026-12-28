@@ -7,5 +7,6 @@
 .check { display: grid; place-items: center; width: 16px; flex: none; color: var(--foreground); }
 .form { display: grid; gap: var(--space-3); width: 100%; }
 .field { width: 100%; box-sizing: border-box; }
+.problem { margin: 0; color: var(--danger); font-size: var(--text-sm); }
 .actions { display: flex; align-items: center; gap: var(--space-2); }
 @media (prefers-reduced-motion: reduce) { .service { transition: none; } }

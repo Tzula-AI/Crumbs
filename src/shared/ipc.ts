@@ -3,7 +3,7 @@ export const dataMethods = [
   'deleteForever', 'emptyBin', 'addPages', 'styles', 'style', 'createStyle', 'updateStyle', 'deleteStyleKeepingItems', 'addToStyle',
   'removeFromStyle', 'styleSuggestion', 'acceptStyle', 'declineStyle', 'reopenStyle', 'storage',
   'boards', 'board', 'createBoard', 'renameBoard', 'deleteBoardKeepingItems', 'addToBoard', 'removeFromBoard',
-  'setPlacements', 'settings', 'updateSettings', 'checkAiConnection',
+  'setPlacements', 'settings', 'updateSettings', 'checkAiConnection', 'findModels',
   'signInToAi', 'cancelAiSignIn', 'signOutOfAi', 'localSearchStatus', 'turnOnLocalSearch', 'turnOffLocalSearch'
 ] as const
 
