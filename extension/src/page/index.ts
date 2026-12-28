@@ -2,6 +2,7 @@ import type { Described, PageFacts, WebPart } from '@shared/bridge'
 import type { Point, Rect } from '@shared/capture'
 import { answerWith, askBackground, isCall } from '../messages'
 import { describeComponent } from './describe'
+import { aroundMedia, watchLoading } from './loaded'
 import { Mark } from './mark'
 import { isMedia, LoopPlayer, planFor, watchForProtection, type MediaFacts } from './media'
 import { frameDocument, isElement, partsAt, pictureAddress } from './parts'
@@ -20,10 +21,11 @@ const elements = new Map<string, WeakRef<Element>>()
 const blobs = new Map<string, Blob>()
 let player: LoopPlayer | null = null
 let scrolling: ScrollingPicture | null = null
+const thisPage = crypto.getRandomValues(new Uint32Array(2)).join('-')
 let count = 0
 
 const mark = new Mark({
-  howToSave: async (element) => (isMedia(element) ? (await planFor(element)).how : 'file'),
+  howToSave: async (element) => (isMedia(element) ? await askBackground<'file' | 'record' | 'protected'>('how-to-save', { id: idOf(element) }) : 'file'),
   save: (element, thumb) => askBackground('start-save', { id: idOf(element), thumb })
 })
 const isOwn = (element: Element) => element === mark.host
@@ -31,7 +33,7 @@ const isOwn = (element: Element) => element === mark.host
 function idOf(element: Element): string {
   let id = ids.get(element)
   if (!id) {
-    id = String(++count)
+    id = `${thisPage}-${++count}`
     ids.set(element, id)
     elements.set(id, new WeakRef(element))
   }
@@ -49,6 +51,11 @@ function mediaOf(id: string) {
   const element = elementOf(id)
   if (!isMedia(element)) throw new Error(NOT_HERE)
   return element
+}
+
+function withHosts(element: Element): Element[] {
+  const root = element.getRootNode()
+  return root instanceof ShadowRoot ? [element, ...withHosts(root.host)] : [element]
 }
 
 function pageFacts(): PageFacts {
@@ -109,8 +116,13 @@ const handlers = {
     const element = elementOf(id)
     return isMedia(element) ? planFor(element) : null
   },
-  'media-tag': ({ id, attribute, tag }: { id: string; attribute: string; tag: string }) => elementOf(id).setAttribute(attribute, tag),
-  'media-untag': ({ id, attribute }: { id: string; attribute: string }) => elementOf(id).removeAttribute(attribute),
+  'media-around': ({ id }: { id: string }) => aroundMedia(mediaOf(id)),
+  'media-tag'({ id, attribute, tag }: { id: string; attribute: string; tag: string }) {
+    for (const element of withHosts(elementOf(id))) element.setAttribute(attribute, tag)
+  },
+  'media-untag'({ id, attribute }: { id: string; attribute: string }) {
+    for (const element of withHosts(elementOf(id))) element.removeAttribute(attribute)
+  },
   async 'media-prepare'({ id, zoom }: { id: string; zoom: number }) {
     player?.restore()
     mark.setConcealed(true)
@@ -154,5 +166,6 @@ if (!started.crumbsStarted) {
   })
   map.watch()
   watchForProtection()
+  watchLoading()
   void askBackground<boolean>('may-show-mark').then((mayShow) => { if (mayShow && isElement(document.documentElement)) mark.watch() }, () => {})
 }

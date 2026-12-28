@@ -1,4 +1,5 @@
 import type { Rect } from '@shared/capture'
+import { isStreamList } from '../streams/lists'
 
 export type MediaElement = HTMLVideoElement | HTMLAudioElement
 
@@ -11,7 +12,6 @@ export interface MediaFacts {
 
 const LONGEST_MS = 60_000
 const SEEK_DEADLINE_MS = 2000
-const STREAM_LIST = /\.(m3u8|mpd)(\?|#|$)/i
 const encrypted = new WeakSet<Element>()
 
 export const isMedia = (element: Element | undefined): element is MediaElement => element?.localName === 'video' || element?.localName === 'audio'
@@ -26,7 +26,7 @@ function factsOf(media: MediaElement): MediaFacts {
   const poster = (media instanceof HTMLVideoElement && media.poster) || (metaPoster && URL.parse(metaPoster, document.baseURI)?.href) || ''
   const isProtected = !!media.mediaKeys || encrypted.has(media)
   const address = media.srcObject ? '' : media.currentSrc || media.src || media.querySelector('source')?.src || ''
-  const isFile = /^(https?|blob|data):/.test(address) && !STREAM_LIST.test(address)
+  const isFile = /^(https?|blob|data):/.test(address) && !isStreamList(address)
   return { kind, how: isProtected ? 'protected' : isFile ? 'file' : 'record', address: isFile ? address : '', poster }
 }
 

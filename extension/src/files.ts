@@ -1,5 +1,5 @@
 import { largestFirst } from './larger'
-import { CHUNK_BYTES, LARGEST_FILE_BYTES, type Line, type SentFile } from '@shared/bridge'
+import { CHUNK_BYTES, LARGEST_FILE_BYTES, TOO_LARGE, type Line, type SentFile } from '@shared/bridge'
 
 export type AskPage = <T>(name: string, value?: unknown) => Promise<T>
 
@@ -13,7 +13,7 @@ const MIME_BY_ENDING: Record<string, string> = {
 
 export type FileKind = keyof typeof WANTED
 
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   let letters = ''
   for (let at = 0; at < bytes.length; at += 8192) letters += String.fromCharCode(...bytes.subarray(at, at + 8192))
   return btoa(letters)
@@ -29,10 +29,10 @@ function nameOf(address: string): string {
   }
 }
 
-async function upload(line: Line, mime: string, name: string, send: (add: (data: string) => Promise<void>) => Promise<void>): Promise<SentFile> {
+export async function upload(line: Line, mime: string, name: string, send: (add: (data: string, at?: number) => Promise<void>) => Promise<void>): Promise<SentFile> {
   const file = await line.ask<string>('file-start')
   try {
-    await send((data) => line.ask('file-add', { file, data }, PIECE_DEADLINE_MS))
+    await send((data, at) => line.ask('file-add', { file, data, at }, PIECE_DEADLINE_MS))
     return { file, mime, name }
   } catch (error) {
     line.tell('file-drop', { file })
@@ -53,9 +53,11 @@ export async function sendAddress(line: Line, address: string, kind: FileKind, a
   const name = nameOf(address)
   const said = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
   const mime = WANTED[kind].test(said) ? said : /^(|application\/octet-stream|binary\/octet-stream)$/.test(said) ? MIME_BY_ENDING[name.split('.').at(-1)?.toLowerCase() ?? ''] ?? '' : ''
-  const isUsable = WANTED[kind].test(mime) && !STREAM_LISTS.test(said) && Number(response.headers.get('content-length') ?? 0) <= LARGEST_FILE_BYTES
-  if (!isUsable) {
+  const isWanted = WANTED[kind].test(mime) && !STREAM_LISTS.test(said)
+  const isTooLarge = isWanted && Number(response.headers.get('content-length') ?? 0) > LARGEST_FILE_BYTES
+  if (!isWanted || isTooLarge) {
     await response.body.cancel()
+    if (isTooLarge) throw new Error(TOO_LARGE)
     return null
   }
   const { body } = response

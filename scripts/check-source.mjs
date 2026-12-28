@@ -20,7 +20,7 @@ export const LAYERS = [
   { dir: 'src/main/engine/', mayUse: ['src/main/engine/', 'src/shared/'], node: true, electron: false, packages: true },
   { dir: 'src/bridge/', mayUse: ['src/bridge/', 'src/shared/'], node: true, electron: false, packages: false },
   { dir: 'src/main/', mayUse: ['src/main/', 'src/bridge/', 'src/shared/'], node: true, electron: true, packages: true },
-  { dir: 'extension/', mayUse: ['extension/', 'src/shared/'], node: false, electron: false, packages: false }
+  { dir: 'extension/', mayUse: ['extension/', 'src/shared/'], node: false, electron: false, packages: ['mediabunny'] }
 ]
 
 const lineAt = (source, offset) => source.slice(0, offset).split('\n').length
@@ -65,7 +65,7 @@ function refusal(layer, file, name) {
   }
   if (isBuiltin(name)) return layer.node ? '' : 'Node modules'
   if (name === 'electron' || name.startsWith('electron/')) return layer.electron ? '' : 'Electron'
-  return layer.packages ? '' : 'packages'
+  return layer.packages === true || (Array.isArray(layer.packages) && layer.packages.includes(name)) ? '' : 'packages'
 }
 
 export function sourceFiles(root) {

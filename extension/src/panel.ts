@@ -50,7 +50,7 @@ class Panel {
     this.form.addEventListener('pointermove', () => this.stay())
     this.note.addEventListener('input', () => this.tellDraft())
     this.boardButton.addEventListener('click', () => void this.toggleBoards())
-    this.undo.addEventListener('click', () => this.tell({ does: 'undo' }))
+    this.undo.addEventListener('click', () => this.tell({ does: this.isSaved ? 'undo' : 'stop' }))
     this.focus()
   }
 
@@ -61,6 +61,11 @@ class Panel {
     }
     if (message.show === 'sight') return this.sight.saw(message.isClear)
     if (message.show === 'problem') return this.showProblem(message.message, message.offersOpen)
+    if (message.show === 'progress') {
+      this.undo.textContent = 'Stop'
+      this.undo.hidden = false
+      return this.say(`Saving the original, ${Math.floor(message.share * 100)}%`)
+    }
     if (message.show === 'removed') {
       this.showWords(make('p', { role: 'status' }, 'Removed'))
       setTimeout(() => this.tell({ does: 'finish' }), REMOVED_MS)
@@ -68,7 +73,8 @@ class Panel {
     }
     this.isSaved = message.isSaved
     this.undo.hidden = !message.isSaved
-    if (message.message) this.say(message.message)
+    this.undo.textContent = 'Undo'
+    this.say(message.message)
     this.stay()
   }
 
@@ -109,7 +115,7 @@ class Panel {
 
   private say(message: string): void {
     this.message.textContent = message
-    this.message.hidden = false
+    this.message.hidden = !message
   }
 
   private stay(): void {
