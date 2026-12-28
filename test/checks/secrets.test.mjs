@@ -17,8 +17,9 @@ const made = {
 }
 
 let folder
-const git = (...args) => execFileSync('git', args, { cwd: folder, encoding: 'utf8' })
-const check = (input, ...args) => spawnSync('node', ['scripts/check-secrets.mjs', ...args], { cwd: folder, input, encoding: 'utf8', env: { ...process.env, HOME: folder } })
+const apart = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')))
+const git = (...args) => execFileSync('git', args, { cwd: folder, encoding: 'utf8', env: apart })
+const check = (input, ...args) => spawnSync('node', ['scripts/check-secrets.mjs', ...args], { cwd: folder, input, encoding: 'utf8', env: { ...apart, HOME: folder } })
 const save = (name, text) => { writeFileSync(join(folder, name), text); git('add', '-A') }
 const commit = (message) => git('-c', 'core.hooksPath=none', 'commit', '-qm', message)
 

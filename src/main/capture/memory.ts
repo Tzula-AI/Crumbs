@@ -8,15 +8,13 @@ interface AreaOnDisplay {
 }
 
 export interface Remembered {
-  openings: number
-  lettersChoice: 'shown' | 'hidden' | 'not-chosen'
+  hidesLetters: boolean
   lastArea: AreaOnDisplay | null
   buttonCenter: Point | null
   toldTaken: string
   extensionOffers: number
 }
 
-const LETTERS_SHOWN_FOR = 5
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
 function validPoint(value: Partial<Point> | null | undefined): Point | null {
@@ -43,10 +41,9 @@ export class CaptureMemory {
   private writing: Promise<void> = Promise.resolve()
 
   constructor(private readonly file: string) {
-    const { openings, lettersChoice, lastArea, buttonCenter, toldTaken, extensionOffers } = read(file)
+    const { hidesLetters, lastArea, buttonCenter, toldTaken, extensionOffers } = read(file)
     this.kept = {
-      openings: isNumber(openings) ? openings : 0,
-      lettersChoice: lettersChoice === 'shown' || lettersChoice === 'hidden' ? lettersChoice : 'not-chosen',
+      hidesLetters: hidesLetters === true,
       lastArea: validArea(lastArea),
       buttonCenter: validPoint(buttonCenter),
       toldTaken: typeof toldTaken === 'string' ? toldTaken : '',
@@ -56,11 +53,6 @@ export class CaptureMemory {
 
   get current(): Readonly<Remembered> {
     return this.kept
-  }
-
-  get showsLetters(): boolean {
-    const { lettersChoice, openings } = this.kept
-    return lettersChoice === 'shown' || (lettersChoice === 'not-chosen' && openings < LETTERS_SHOWN_FOR)
   }
 
   change(patch: Partial<Remembered>): void {

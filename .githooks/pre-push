@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset $(git rev-parse --local-env-vars)
 node scripts/check-secrets.mjs --push
 npm run --silent check
 npm run --silent check:changes

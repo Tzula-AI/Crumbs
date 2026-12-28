@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { _electron } from 'playwright'
+
+if (process.platform !== 'darwin') throw new Error('This check runs on a Mac.')
+const shots = join(import.meta.dirname, 'shots')
+await mkdir(shots, { recursive: true })
+const place = await mkdtemp(join(tmpdir(), 'crumbs-mac-'))
+const tool = join(place, 'input')
+execFileSync('swiftc', ['-O', join(import.meta.dirname, 'mac-input.swift'), '-o', tool])
+const system = (...args) => execFileSync(tool, args.map(String), { encoding: 'utf8' }).trim()
+const shoot = (name) => {
+  try { execFileSync('screencapture', ['-x', join(shots, `mac-${name}.png`)]) } catch (error) { console.log(`    no picture of ${name}: ${error.message}`) }
+}
+const until = async (what, check) => {
+  for (let tries = 0; tries < 150; tries++) {
+    const found = await check()
+    if (found) return found
+    await sleep(100)
+  }
+  throw new Error(`Timed out: ${what}`)
+}
+
+const app = await _electron.launch({ executablePath: process.env.CRUMBS_APP, timeout: 60_000, env: { ...process.env, CRUMBS_USER_DATA: join(place, 'data') } }).catch((error) => { shoot('did-not-start'); throw error })
+let failures = 0
+const step = async (name, run) => {
+  try { console.log(`ok  ${name}`, (await run()) ?? '') } catch (error) { failures++; console.log(`BAD ${name}: ${error.message}`) }
+}
+
+try {
+  const page = (part) => until(`${part} window`, () => app.windows().find((window) => window.url().includes(part)))
+  const [library, button] = [await page('library.html'), await page('#button')]
+  await library.evaluate(() => window.crumbs.updateSettings({ showButton: true }))
+  const boundsOf = (part) => app.evaluate(({ BrowserWindow }, wanted) => {
+    const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes(wanted))
+    return window.isVisible() ? window.getBounds() : null
+  }, part)
+  const orb = await until('floating button', () => boundsOf('#button'))
+  const libraryBounds = await until('library', () => boundsOf('library.html'))
+  const crumbsPid = await app.evaluate(() => process.pid)
+  console.log('macOS', execFileSync('sw_vers', ['-productVersion'], { encoding: 'utf8' }).trim(), 'screen permission', await library.evaluate(() => window.crumbs.screenPermission()))
+
+  await step('the floating button uses the glass this macOS has', async () => {
+    const [major] = execFileSync('sw_vers', ['-productVersion'], { encoding: 'utf8' }).split('.').map(Number)
+    const look = await button.evaluate(() => document.documentElement.dataset.look ?? 'drawn')
+    assert.equal(look, major >= 26 ? 'glass' : 'drawn')
+    return look
+  })
+
+  await sleep(1500)
+  shoot('launch')
+
+  await step('the tutorial saves its picture with the real pointer', async () => {
+    await library.getByRole('button', { name: 'Continue' }).click()
+    await library.getByRole('button', { name: 'Set up later' }).click()
+    const picture = library.locator('img[data-practice]')
+    await picture.waitFor()
+    await sleep(800)
+    const box = await picture.boundingBox()
+    const content = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes('library.html')).getContentBounds())
+    const middle = [content.x + box.x + box.width / 2, content.y + box.y + box.height / 2]
+    system('click', orb.x + orb.width / 2, orb.y + orb.height / 2)
+    const overlay = await page('#overlay')
+    await overlay.locator('.bar').waitFor()
+    system('move', ...middle)
+    const outline = overlay.locator('.part')
+    const outlined = await until('the picture outlined', async () => {
+      const part = await outline.boundingBox().catch(() => null)
+      return part && Math.abs(part.width - box.width) <= 4 && part
+    }).catch(async () => { throw new Error(`outlined ${JSON.stringify(await outline.boundingBox().catch(() => null))} instead of ${JSON.stringify(box)}`) })
+    shoot('overlay')
+    system('click', ...middle)
+    const dock = await page('#dock')
+    await dock.getByRole('textbox', { name: 'Note' }).waitFor()
+    await sleep(400)
+    shoot('note')
+    await dock.keyboard.press('Enter')
+    await library.getByRole('heading', { name: 'Saved' }).waitFor()
+    const { items: [saved] } = await library.evaluate(() => window.crumbs.query({ limit: 1 }))
+    assert.ok(Math.abs(saved.width - outlined.width * await library.evaluate(() => devicePixelRatio)) <= 4, `${saved.width}x${saved.height}`)
+    await sleep(1500)
+    shoot('saved')
+    return `${saved.width}x${saved.height} ${saved.title}`
+  })
+
+  const note = join(place, 'Another app.txt')
+  await writeFile(note, 'This window belongs to another app.\n'.repeat(12))
+  execFileSync('open', ['-a', 'TextEdit', note])
+  const order = () => {
+    const windows = JSON.parse(system('windows'))
+    const place = (matches) => windows.findIndex(matches)
+    return {
+      other: place(({ app: name, layer }) => name === 'TextEdit' && layer === 0),
+      library: place(({ pid, bounds }) => pid === crumbsPid && bounds.Width === libraryBounds.width && bounds.Height === libraryBounds.height)
+    }
+  }
+
+  await step('a click on the floating button leaves the library behind the other app', async () => {
+    await until('TextEdit in front', () => system('front') === 'TextEdit' && order().other >= 0)
+    await sleep(600)
+    shoot('before-click')
+    const before = order()
+    assert.ok(before.other >= 0 && before.other < before.library, `before: ${JSON.stringify(before)}`)
+    const states = []
+    system('click', orb.x + orb.width / 2, orb.y + orb.height / 2)
+    for (let tries = 0; tries < 10; tries++) {
+      states.push({ front: system('front'), ...order() })
+      await sleep(150)
+    }
+    shoot('after-click')
+    const reacted = await boundsOf('#overlay') ?? await boundsOf('#dock')
+    assert.ok(reacted, 'the button did not react to the click')
+    assert.ok(states.every(({ library, other }) => library === -1 || other < library), JSON.stringify(states))
+    return JSON.stringify(states.at(-1))
+  })
+} finally {
+  await app.evaluate(({ app: running }) => running.exit(0)).catch(() => {})
+  try { execFileSync('killall', ['TextEdit']) } catch { console.log('    TextEdit was already closed') }
+  await rm(place, { recursive: true, force: true })
+}
+process.exitCode = failures ? 1 : 0

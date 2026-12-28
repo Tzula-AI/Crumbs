@@ -26,7 +26,9 @@ const FACTS_DEADLINE_MS = 250
 const RECORD_DEADLINE_MS = 20_000
 const SAVE_DEADLINE_MS = 120_000
 const JUST_LEFT_MS = 2000
-const OWN_ORIGIN = `chrome-extension://${chrome.runtime.id}`
+const OWN_ORIGIN = location.origin.toLowerCase()
+
+const isOwnPage = (sender?: ChromeSender) => sender?.origin?.toLowerCase() === OWN_ORIGIN
 
 const zooms = new Map<number, number>()
 let lastFocus = { windowId: -1, leftAt: 0 }
@@ -204,6 +206,7 @@ const fromPages: Calls = {
     return saves.start(tabId!, frameId, saveWhenReady({ tabId: tabId!, id }, frameId), picture)
   },
   'save-ended': ({ token }: { token: string }, { tab }) => saves.ended(token, tab!.id!),
+  'panel-sight': ({ token, isClear }: { token: string; isClear: boolean }, { tab }) => saves.showSight(token, tab!.id!, isClear),
   'open-saved': ({ token }: { token: string }, { tab }) => saves.open(token, tab!.id!)
 }
 
@@ -218,14 +221,14 @@ const fromOwnPages: Calls = {
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !isCall(message)) return
-  const isOwnPage = sender.origin === OWN_ORIGIN
-  const calls = isOwnPage ? fromOwnPages : fromPages
-  if (!Object.hasOwn(calls, message.crumbs) || (!isOwnPage && sender.tab?.id === undefined)) return
+  const isOwn = isOwnPage(sender)
+  const calls = isOwn ? fromOwnPages : fromPages
+  if (!Object.hasOwn(calls, message.crumbs) || (!isOwn && sender.tab?.id === undefined)) return
   answerWith(() => calls[message.crumbs](message.with as never, sender), reply)
   return true
 })
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name === PANEL_PORT && port.sender?.origin === OWN_ORIGIN) saves.meet(port)
+  if (port.name === PANEL_PORT && isOwnPage(port.sender)) saves.meet(port)
   else port.disconnect()
 })
 

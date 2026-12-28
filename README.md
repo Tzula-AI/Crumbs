@@ -25,6 +25,8 @@
 
 **Arrange.** Put anything on a board, move it around and export the board as a picture.
 
+**Learn it.** A short tutorial at the first start lets you save, find and use something yourself, and sets up the browser extension. Settings opens it again.
+
 **Hand it to an AI agent.** "Send to agent" opens Claude, Claude Code in the terminal or Codex with the things you chose and a prompt that is written but not sent. Agents can also search your library over MCP once you allow it in Settings.
 
 <p>
@@ -58,11 +60,27 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.2-linux-x64.tar.gz
-./Crumbs-0.1.2-linux-x64/install.sh
+tar -xzf Crumbs-0.1.6-linux-x64.tar.gz
+./Crumbs-0.1.6-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
+
+## Updates
+
+From 0.1.3, Crumbs looks for a new release when it starts and every six hours, and offers to install it. Settings has "Check for updates". The download is checked before it replaces anything, and your library stays where it is. On a Mac, macOS may ask for screen recording again after an update.
+
+## Browser extension
+
+The extension saves pictures in their full size, videos on X as their original file, and whole scrolling pages. Turn it on in the tutorial or in Settings. Crumbs then shows the steps for each browser it finds on your computer.
+
+- **Chrome, Edge, Brave, Vivaldi, Opera, Arc, Dia, Comet, ChatGPT Atlas, Helium, Thorium and Chromium.** The extension stays after a restart. After an update of Crumbs, press the reload arrow on its card on the extensions page once.
+- **Firefox, Zen, LibreWolf, Waterfox and Floorp**, version 140 or newer. Firefox removes the extension when it closes, so you add it again after each restart. That ends once Mozilla has [signed it](docs/extension-signing.md).
+- **Safari** is not supported.
+
+On Linux, a browser from Flatpak or a Chromium browser from Snap cannot reach Crumbs. Use the normal version of that browser.
+
+Chromium and Firefox are tested on Linux. The others are set up from the folders they are known to use, and have not been tried yet.
 
 ## Shortcuts
 
@@ -113,6 +131,8 @@ npm rebuild electron --ignore-scripts=false
 npm run dev
 npm test
 npm run test:app
+npm run test:extension
+npm run test:firefox
 npm run mac
 npm run linux
 npm run windows

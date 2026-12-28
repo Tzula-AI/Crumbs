@@ -9,7 +9,7 @@ import { connectMethods, dataMethods, type Reply } from '@shared/ipc'
 import type { SignInProvider } from '@shared/providers'
 import { updateMethods } from '@shared/updates'
 import type { GlassArea, NoteDraft, OverlayChoice, PickMode, Point, Recorded, Rect } from '@shared/capture'
-import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
+import type { ExtensionKind, SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { Capture } from './capture'
 import { sniffPicture } from './engine/media'
 import { Connect } from './connect'
@@ -281,7 +281,10 @@ function connectPages(): void {
     return 'saved'
   })
   for (const name of connectMethods) if (name !== 'showExtensionFolder') handle(name, (...args) => (connect[name] as (...rest: unknown[]) => unknown)(...args))
-  handle('showExtensionFolder', () => shell.showItemInFolder(join(connect.extensionStatus().folder, 'manifest.json')))
+  handle('showExtensionFolder', (kind: ExtensionKind) => {
+    const { chromium, firefox } = connect.extensionStatus().paths
+    shell.showItemInFolder(kind === 'firefox' ? firefox : join(chromium, 'manifest.json'))
+  })
   handle('openFile', async (id: string) => {
     const copy = await originalOf(id)
     if (opensSafely(copy) && !(await shell.openPath(copy))) return 'opened'
@@ -331,6 +334,7 @@ function connectPages(): void {
   on('capture:problem', (message: string) => capture.tellProblem(message))
   on('capture:finish-pages', () => capture.finishPages())
   handle('overlay:parts', (point: Point, mode: PickMode) => capture.partsAt(point, mode))
+  on('overlay:outlined', (area: Rect) => capture.outlined(area))
   handle('overlay:picture', () => capture.picture())
   on('overlay:frozen', (isFrozen: boolean, isAskedFor: boolean) => capture.setFrozen(isFrozen, isAskedFor))
   on('overlay:save', (choice: OverlayChoice, addsPage: boolean) => void capture.choose(choice, addsPage))
@@ -415,7 +419,7 @@ async function start(): Promise<void> {
     browsers: connect.browsers,
     lacksExtension: () => {
       const { isSupported, browsersFound, connected } = connect.extensionStatus()
-      return isSupported && browsersFound.length > 0 && !connected.length
+      return isSupported && browsersFound.some(({ isClosedOff }) => !isClosedOff) && !connected.length
     },
     memory,
     surfacePages: surfacePages(),
@@ -448,6 +452,7 @@ function createConnect(): Connect {
     engine,
     builtBridge: join(import.meta.dirname, '../bridge'),
     builtExtension: join(import.meta.dirname, '../extension'),
+    builtFirefox: join(import.meta.dirname, '../firefox'),
     version: app.getVersion(),
     runtime,
     open: {

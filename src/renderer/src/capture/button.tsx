@@ -16,7 +16,10 @@ export function CaptureButton() {
   const [face, setFace] = useState<Face>('mark')
   const [hovering, setHovering] = useState(false)
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null)
-  useEffect(() => { capture.setGlass([ORB]) }, [])
+  useEffect(() => {
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => capture.setGlass([ORB])) })
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   const down = (event: PointerEvent) => {
     if (event.button !== 0) return

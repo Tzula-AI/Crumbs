@@ -13,6 +13,7 @@ export interface PartSource {
   scrollingPageAt?(screenPoint: Point): Promise<Part | null>
 }
 
+const READY_DEADLINE_MS = 3000
 const ANSWER_DEADLINE_MS = 700
 const SAVE_DEADLINE_MS = 5000
 const EDGE_SLACK = 4
@@ -80,8 +81,8 @@ export class Parts {
   }
 
   private async ask<T>(source: PartSource, question: () => Promise<T>): Promise<T | null> {
-    const answer = async () => ((await this.begun.get(source)) ? question() : null)
-    return withDeadline(answer().catch(() => null), ANSWER_DEADLINE_MS)
+    const isReady = await withDeadline(this.begun.get(source) ?? Promise.resolve(false), READY_DEADLINE_MS)
+    return isReady ? withDeadline(question().catch(() => null), ANSWER_DEADLINE_MS) : null
   }
 }
 

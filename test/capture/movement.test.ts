@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { findMovement } from '../../src/main/capture/movement'
+import { drawnFor, findMovement } from '../../src/main/capture/movement'
 
 const WIDTH = 960
 const HEIGHT = 600
@@ -32,6 +32,20 @@ test('the toolbar over a picture and a page that comes to rest do not make a vid
   expect(findMovement([screen(photo), underBar, underBar]).isIn(player)).toBe(false)
   const rested = screen(photo)
   expect(findMovement([screen((x, y) => photo(x, y + 40)), rested, rested]).isIn(player)).toBe(false)
+})
+
+test('the outline of Crumbs itself does not make a video, but a video under it stays one', () => {
+  const ringed = ({ x, y, width, height }: typeof player, under: (x: number, y: number) => number = photo) => screen((across, down) => {
+    const [fromSide, fromEnd] = [Math.min(Math.abs(across - x), Math.abs(across - x - width)), Math.min(Math.abs(down - y), Math.abs(down - y - height))]
+    const isNear = across > x - 6 && across < x + width + 6 && down > y - 6 && down < y + height + 6
+    return isNear && Math.min(fromSide, fromEnd) < 5 ? 255 : under(across, down)
+  })
+  const [wide, tight] = [{ x: 240, y: 130, width: 390, height: 200 }, { x: 300, y: 160, width: 260, height: 140 }]
+  const drawn = [wide, tight].flatMap(drawnFor)
+  expect(findMovement([screen(photo), ringed(wide), ringed(tight)]).isIn(player)).toBe(true)
+  expect(findMovement([screen(photo), ringed(wide), ringed(tight)], drawn).isIn(player)).toBe(false)
+  const plays = [screen(personAt(380)), ringed(wide, personAt(420)), ringed(wide, personAt(460))] as const
+  expect(findMovement(plays, drawnFor(wide)).isIn(player)).toBe(true)
 })
 
 test('a screen that changed its size is left alone', () => {

@@ -1,0 +1,14 @@
+{
+  "key": null,
+  "minimum_chrome_version": null,
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "crumbs@tzula.ai",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["browsingActivity", "websiteContent"] }
+    }
+  },
+  "background": { "scripts": ["background.js"] },
+  "content_security_policy": { "extension_pages": "script-src 'self'" },
+  "web_accessible_resources": [{ "resources": ["panel.html"], "matches": ["<all_urls>"] }]
+}

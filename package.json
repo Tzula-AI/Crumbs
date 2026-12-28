@@ -1,7 +1,7 @@
 {
   "name": "crumbs",
   "productName": "Crumbs",
-  "version": "0.1.2",
+  "version": "0.1.6",
   "private": true,
   "description": "Save what you see and find it again",
   "author": "Tzula AI",
@@ -22,6 +22,7 @@
     "test:hands": "npm run build && node e2e/hands.mjs",
     "test:updates": "node e2e/updates.mjs",
     "test:extension": "npm run build && node e2e/extension.mjs",
+    "test:firefox": "npm run build && node e2e/firefox.mjs",
     "mac": "scripts/pack-mac.sh",
     "linux": "scripts/pack-linux.sh",
     "windows": "scripts/pack-windows.sh",

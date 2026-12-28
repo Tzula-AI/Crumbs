@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type WheelEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject, type WheelEvent } from 'react'
 import { motion } from 'motion/react'
 import { AppWindow, ArrowDownToLine, AudioLines, Monitor, Music, Pipette, Repeat, Snowflake, Type, Video, type LucideIcon } from 'lucide-react'
 import { flushSync } from 'react-dom'
@@ -100,14 +100,18 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   const [isFrozen, setFrozen] = useState(false)
   const [target, setTarget] = useState<Target | null>(null)
   const [pointer, setPointer] = useState(opening.pointer)
+  const pointerNow = useRef(opening.pointer)
+  const [isSettled, setSettled] = useState(false)
   const [drag, setDrag] = useState<Rect | null>(null)
   const [wasRemoved, setRemoved] = useState(false)
   const { pixels, load } = usePixels()
   const press = useRef<(Point & { moved: boolean }) | null>(null)
   const lastWheel = useRef(0)
   const asked = useRef(0)
+  const askedAt = useRef(opening.pointer)
   const answer = useRef<Promise<void>>(Promise.resolve())
   const shown = useRef<Target | null>(null)
+  const bar = useRef<HTMLDivElement>(null)
 
   const show = (next: Target | null) => {
     shown.current = next
@@ -117,6 +121,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   const lookAt = (point: Point, wanted: PickMode) => {
     if (wanted === 'colour') return
     const question = ++asked.current
+    askedAt.current = point
     answer.current = overlay.partsAt(point, wanted).catch(() => []).then((levels) => {
       const current = shown.current
       if (question !== asked.current) return
@@ -126,12 +131,19 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   }
 
   useEffect(() => { lookAt(opening.pointer, opening.mode) }, [])
+  useEffect(() => {
+    const idle = requestIdleCallback(() => void load())
+    return () => cancelIdleCallback(idle)
+  }, [])
   const freezeNow = useRef(() => {})
   freezeNow.current = () => { if (!isFrozen && !press.current) void freeze(false) }
   useEffect(() => overlay.onFreeze(() => freezeNow.current()), [])
   const lookAgain = useRef(() => {})
-  lookAgain.current = () => { if (!press.current && !shown.current?.showsTrail) lookAt(pointer, mode) }
-  useEffect(() => overlay.onPartsReady(() => lookAgain.current()), [])
+  lookAgain.current = () => { if (!press.current && !shown.current?.showsTrail) lookAt(pointerNow.current, mode) }
+  useEffect(() => overlay.onPartsReady((isLast) => {
+    if (isLast) setSettled(true)
+    lookAgain.current()
+  }), [])
   useEffect(() => overlay.onRemoved(() => setRemoved(true)), [])
   useEffect(() => {
     if (!wasRemoved) return
@@ -155,7 +167,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
     setMode(next)
     setDrag(null)
     show(null)
-    lookAt(pointer, next)
+    lookAt(pointerNow.current, next)
   }
 
   const step = (by: 1 | -1) => {
@@ -167,7 +179,11 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
 
   const takeTarget = async (point: Point, addsPage: boolean) => {
     if (mode === 'colour') return void (pixels && overlay.save({ what: 'colours', colors: [colorAt(pixels, point, size)] }, false))
-    await answer.current
+    if (Math.hypot(point.x - askedAt.current.x, point.y - askedAt.current.y) >= DRAG_THRESHOLD) lookAt(point, mode)
+    for (let question = -1; question !== asked.current;) {
+      question = asked.current
+      await answer.current
+    }
     const part = shown.current?.levels[shown.current.index]
     if (!part) return
     if (mode === 'video') overlay.record(part.bounds)
@@ -233,6 +249,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   const move = (event: PointerEvent) => {
     const point = { x: event.clientX, y: event.clientY }
     const from = press.current
+    pointerNow.current = point
     setPointer(point)
     if (from) {
       if (mode === 'window' || mode === 'scrolling') return
@@ -260,11 +277,12 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   }
 
   const part = !drag && mode !== 'colour' && target ? target.levels[target.index] : null
+  useLayoutEffect(() => { if (part && !isSettled) overlay.outlined(part.bounds) }, [part, isSettled])
   const palette = drag && mode === 'colour' && pixels ? paletteIn(pixels, drag, size) : []
   const showsPicture = pixels && (isFrozen || mode === 'colour')
 
   return (
-    <div className="overlay" data-mode={mode} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { press.current = null; setDrag(null) }} onWheel={wheel}>
+    <div className="overlay" data-mode={mode} data-settled={isSettled || undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { press.current = null; setDrag(null) }} onWheel={wheel}>
       {showsPicture && <Still pixels={pixels} />}
       {!part && !drag && <div className="dimmed" />}
       {part && <div className="part" style={placed(part.bounds)} />}
@@ -272,7 +290,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
       {lastArea && !drag && showsLastArea && <div className="last-area" style={placed(lastArea)} />}
       {drag && <div className="dragged" style={placed(drag)} />}
       {drag && palette.length > 0 && (
-        <div className="palette" style={{ left: Math.min(drag.x + drag.width + 12, size.width - 150), top: clamp(drag.y + drag.height - 28, 8, size.height - 40) }}>
+        <div className="palette" data-glass="drawn" style={{ left: Math.min(drag.x + drag.width + 12, size.width - 150), top: clamp(drag.y + drag.height - 28, 8, size.height - 40) }}>
           {palette.map((color) => <i key={color} style={{ background: color }} />)}
         </div>
       )}
@@ -283,29 +301,30 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
         </button>
       )}
       {pageThumbs.length > 0 && (
-        <div className="pill pages" data-control="" role="group" aria-label="Pages" style={{ left: barCenter.x, top: barCenter.y - 54 }}>
+        <div className="pill pages" data-glass="drawn" data-control="" role="group" aria-label="Pages" style={{ left: barCenter.x, top: barCenter.y - 54 }}>
           {pageThumbs.map((thumb, index) => <img key={index} className="thumb" src={thumb} alt="" />)}
           <Button size="sm" onClick={() => overlay.finishPages()}>Done</Button>
         </div>
       )}
-      {wasRemoved && <div className="pill removed" role="status" style={{ left: barCenter.x, top: barCenter.y - (pageThumbs.length ? 108 : 54) }}>Removed</div>}
-      <div className="pill bar" data-control="" role="toolbar" aria-label="Capture" style={{ left: barCenter.x, top: barCenter.y }}>
+      {wasRemoved && <div className="pill removed" data-glass="drawn" role="status" style={{ left: barCenter.x, top: barCenter.y - (pageThumbs.length ? 108 : 54) }}>Removed</div>}
+      {pixels && <Behind pixels={pixels} size={size} bar={bar} />}
+      <div ref={bar} className="pill bar" data-glass={pixels ? '' : 'drawn'} data-control="" role="toolbar" aria-label="Capture" style={{ left: barCenter.x, top: barCenter.y }}>
         {TOOLS.filter(({ id }) => (id !== 'song' || extras.song) && (id !== 'scrolling' || extras.offersScrollingPage)).map(({ id, name, cap, icon: ToolIcon }) => {
           const label = id === 'song' && extras.song ? [extras.song.title, extras.song.artist].filter(Boolean).join(' by ') : name
           return (
-            <button key={id} type="button" tabIndex={-1} aria-pressed={id === mode} aria-label={label} title={label} onClick={(event) => use(id, event.shiftKey)}>
+            <button key={id} type="button" tabIndex={-1} aria-pressed={id === mode} aria-label={label} onClick={(event) => use(id, event.shiftKey)}>
               {id === 'song' && extras.song?.artworkUrl ? <img src={extras.song.artworkUrl} alt="" /> : <ToolIcon size={17} strokeWidth={1.75} />}
               {letters && <kbd>{cap}</kbd>}
             </button>
           )
         })}
         {lastArea && (
-          <button type="button" tabIndex={-1} aria-label="Same area again" title="Same area again" onPointerEnter={() => setShowsLastArea(true)} onPointerLeave={() => setShowsLastArea(false)} onClick={() => overlay.repeatLastArea()}>
+          <button type="button" tabIndex={-1} aria-label="Same area again" onPointerEnter={() => setShowsLastArea(true)} onPointerLeave={() => setShowsLastArea(false)} onClick={() => overlay.repeatLastArea()}>
             <Repeat size={17} strokeWidth={1.75} />
             {letters && <kbd>R</kbd>}
           </button>
         )}
-        <button type="button" tabIndex={-1} aria-pressed={isFrozen} aria-label="Freeze the screen" title="Freeze the screen" onClick={() => void freeze()}>
+        <button type="button" tabIndex={-1} aria-pressed={isFrozen} aria-label="Freeze the screen" onClick={() => void freeze()}>
           <Snowflake size={17} strokeWidth={1.75} />
           {letters && <kbd>E</kbd>}
         </button>
@@ -320,10 +339,31 @@ function Label({ target: { levels, index, showsTrail }, mode, bounds, size }: { 
   const isInside = bounds.y < LABEL_HEIGHT || bounds.height > size.height * 0.62
   const place = isInside ? { left: Math.max(bounds.x, 0) + 8, top: Math.max(bounds.y, 0) + 8 } : { left: Math.max(bounds.x, 4), top: bounds.y - LABEL_HEIGHT }
   return (
-    <div className="part-label" style={place}>
+    <div className="part-label" data-glass="dark drawn" style={place}>
       {names.map((part) => <span key={part.id} data-on={part === levels[index] || undefined}>{mode === 'text' ? 'Text' : part.name}</span>)}
     </div>
   )
+}
+
+function Behind({ pixels, size, bar }: { pixels: Pixels; size: Size; bar: RefObject<HTMLDivElement | null> }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const draw = () => {
+      const { left, top, width, height } = bar.current!.getBoundingClientRect()
+      const scale = pixels.width / size.width
+      const x = Math.round(left * scale)
+      const y = Math.round(top * scale)
+      const sheet = canvas.current!
+      sheet.width = Math.round(width * scale)
+      sheet.height = Math.round(height * scale)
+      Object.assign(sheet.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` })
+      sheet.getContext('2d')!.putImageData(new ImageData(pixels.rgba, pixels.width, pixels.height), -x, -y, x, y, sheet.width, sheet.height)
+    }
+    const resizes = new ResizeObserver(draw)
+    resizes.observe(bar.current!)
+    return () => resizes.disconnect()
+  }, [pixels, size, bar])
+  return <canvas ref={canvas} className="behind" />
 }
 
 function Still({ pixels }: { pixels: Pixels }) {
@@ -354,7 +394,7 @@ function Loupe({ pixels, pointer, size }: { pixels: Pixels; pointer: Point; size
   return (
     <div className="loupe" style={{ left, top }}>
       <span><canvas ref={canvas} width={LOUPE_CELLS} height={LOUPE_CELLS} /><i /></span>
-      <code>{colorAt(pixels, pointer, size).toUpperCase()}</code>
+      <code data-glass="dark drawn">{colorAt(pixels, pointer, size).toUpperCase()}</code>
     </div>
   )
 }

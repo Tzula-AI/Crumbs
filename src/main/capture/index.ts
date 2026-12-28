@@ -95,6 +95,7 @@ export class Capture {
   private mediaBeingSaved = 0
   private isQuitting = false
   private readonly glass = new MacGlass()
+  private outlines: Rect[] = []
 
   constructor(private readonly options: CaptureOptions) {
     const surface = (name: SurfaceName, width: number, height: number) => new Surface(name, {
@@ -107,7 +108,7 @@ export class Capture {
     this.overlay = surface('overlay', this.display.bounds.width, this.display.bounds.height)
     this.dock = surface('dock', DOCK.width, DOCK.height)
     this.glass.keepInBackground(this.button.window)
-    if (this.glass.isAvailable) for (const each of [this.button, this.overlay, this.dock]) each.markAs('glass')
+    if (this.glass.isAvailable) this.button.markAs('glass')
     this.overlay.window.on('blur', () => void this.leaveWhenFocusMoved())
 
     this.windowParts = new WindowParts({
@@ -136,8 +137,7 @@ export class Capture {
   }
 
   setGlass(contents: Electron.WebContents, areas: readonly GlassArea[]): void {
-    const surface = [this.button, this.overlay, this.dock].find((each) => each.owns(contents))
-    if (surface) this.glass.put(surface.window, areas)
+    if (this.button.owns(contents)) this.glass.put(this.button.window, areas)
   }
 
   ownsDock(contents: Electron.WebContents): boolean {
@@ -183,10 +183,11 @@ export class Capture {
     this.setFrozen(false, false)
     this.openingPicture = shootDisplay(this.display)
     await this.openingPicture
-    this.parts.begin(() => this.overlay.send('overlay:parts-ready'))
+    this.outlines = []
+    this.parts.begin(() => this.overlay.send('overlay:parts-ready', false))
 
     const { memory } = this.options
-    const { lastArea, openings } = memory.current
+    const { lastArea, hidesLetters } = memory.current
     const fitsHere = lastArea?.displayId === this.display.id && encloses({ x: 0, y: 0, ...this.display.size }, lastArea.area)
     const opening: OverlayOpening = {
       mode,
@@ -194,7 +195,7 @@ export class Capture {
       pointer: this.onDisplay(pointer),
       barCenter: this.pillCenterOnDisplay(),
       buttonCenter: isButtonHere ? this.onDisplay(this.buttonCenter()) : null,
-      showsLetters: memory.showsLetters,
+      showsLetters: !hidesLetters,
       lastArea: fitsHere ? lastArea.area : null,
       pageThumbs: this.pages?.thumbs ?? []
     }
@@ -203,7 +204,6 @@ export class Capture {
     this.overlay.show(bounds, true)
     this.stage = 'choosing'
     this.dock.prepare()
-    memory.change({ openings: openings + 1 })
     this.findExtras(pointer)
     void this.keepWhatVanished(opening).catch(() => {})
     void this.findVideos().catch(() => {})
@@ -212,8 +212,8 @@ export class Capture {
   private async findVideos(): Promise<void> {
     const looks = await lookTwice({ display: this.display, afterMs: LOOK_FOR_VIDEO_MS, gapMs: LOOK_FOR_VIDEO_MS, isWanted: this.untilItChanges() })
     if (!looks) return
-    this.detectedParts.compareWith(...looks)
-    this.overlay.send('overlay:parts-ready')
+    this.detectedParts.compareWith(...looks, this.outlines)
+    this.overlay.send('overlay:parts-ready', true)
   }
 
   private untilItChanges(): () => boolean {
@@ -265,6 +265,10 @@ export class Capture {
     return chain
   }
 
+  outlined(area: Rect): void {
+    if (this.stage === 'choosing') this.outlines.push(area)
+  }
+
   async picture(): Promise<RawPicture> {
     const { width, height, bgra } = await this.openingPicture
     return { width, height, bgra }
@@ -276,7 +280,7 @@ export class Capture {
   }
 
   setLettersShown(isShown: boolean): void {
-    this.options.memory.change({ lettersChoice: isShown ? 'shown' : 'hidden' })
+    this.options.memory.change({ hidesLetters: !isShown })
   }
 
   async choose(choice: OverlayChoice, addsPage: boolean): Promise<void> {

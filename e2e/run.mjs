@@ -63,14 +63,18 @@ const isShown = (part) => session.app.evaluate(({ BrowserWindow }, wanted) => {
   return !!window && window.isVisible() && window.getOpacity() > 0
 }, part)
 const screenShot = (name) => {
-  if (!desktop) return
   try {
+    if (process.platform === 'darwin') return void execFileSync('screencapture', ['-x', join(shots, `${name}.png`)])
+    if (!desktop) return
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'x11grab', '-video_size', '1440x900', '-i', desktop.env.DISPLAY, '-frames:v', '1', join(shots, `${name}.png`)], { env: desktop.env })
   } catch (error) {
     console.log(`    no screenshot of ${name}: ${error.message}`)
   }
 }
 
+const colourOnScreen = (x, y) => execFileSync('ffmpeg', [
+  '-v', 'error', '-f', 'x11grab', '-video_size', '2x2', '-i', `${desktop.env.DISPLAY}+${Math.round(x)},${Math.round(y)}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'
+], { env: desktop.env }).subarray(0, 3).toString('hex')
 const press = (key) => (desktop ? desktop.input('key', key) : session.overlay.keyboard.press(key.replace('Return', 'Enter')))
 const pointAt = async (x, y) => {
   if (desktop) desktop.input('mousemove', PAGE.x + x, PAGE.y + y)
@@ -101,9 +105,12 @@ const openOverlay = async () => {
   await until('dock ready', () => session.dock)
   await sleep(250)
 }
-const closeNote = async (note = '') => {
+const untilNoteIsReady = async () => {
   await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
   await until('note focused', () => session.dock.evaluate(() => document.hasFocus() && document.activeElement?.tagName === 'INPUT'))
+}
+const closeNote = async (note = '') => {
+  await untilNoteIsReady()
   if (note) await session.dock.keyboard.type(note)
   if (desktop) press('Return')
   else await session.dock.keyboard.press('Enter')
@@ -127,8 +134,10 @@ const countOf = async () => (await items()).total
 try {
   const permission = await session.library.evaluate(() => window.crumbs.screenPermission())
   console.log(`screen permission: ${permission}`)
-  const canCapture = ['granted', 'not-needed'].includes(permission)
-  const captureStep = canCapture ? step : async (name) => console.log(`--  ${name} (no screen permission)`)
+  const isAllowed = ['granted', 'not-needed'].includes(permission)
+  const isRoomy = await session.app.evaluate(({ screen }, needed) => screen.getPrimaryDisplay().bounds.width >= needed, PAGE.x + 1000 + 120)
+  const canCapture = isAllowed && isRoomy
+  const captureStep = canCapture ? step : async (name) => console.log(`--  ${name} (${isAllowed ? 'the screen is too small' : 'no screen permission'})`)
   await until('library shown', () => isShown('library.html'))
 
   await captureStep('the tutorial saves its practice picture and finds it again', async () => {
@@ -141,6 +150,8 @@ try {
     const box = await picture.boundingBox()
     const content = await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).getContentBounds())
     const middle = [content.x + box.x + box.width / 2 - PAGE.x, content.y + box.y + box.height / 2 - PAGE.y]
+    if (desktop) await until('the picture on the screen', () => /^b[0-9a-f]4[0-9a-f]2/.test(colourOnScreen(content.x + box.x + box.width / 2, content.y + box.y + box.height * 0.96)))
+    await sleep(400)
     await openOverlay()
     await pointAt(...middle)
     await session.overlay.locator('.part').waitFor()
@@ -170,12 +181,10 @@ try {
   })
   await openTestPage()
   await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).hide())
-  if (desktop) await until('test page on the screen', () => execFileSync('ffmpeg', [
-    '-v', 'error', '-f', 'x11grab', '-video_size', '2x2', '-i', `${desktop.env.DISPLAY}+${PAGE.x + 160},${PAGE.y + 120}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'
-  ], { env: desktop.env }).subarray(0, 3).toString('hex') === '2743d8')
+  if (desktop) await until('test page on the screen', () => colourOnScreen(PAGE.x + 160, PAGE.y + 120) === '2743d8')
   await sleep(800)
 
-  if (!canCapture) await step('without permission the shortcut says so', async () => {
+  if (!isAllowed) await step('without permission the shortcut says so', async () => {
     await session.button.evaluate(() => window.crumbs.capture.open())
     await session.dock.getByRole('button', { name: 'Allow access' }).waitFor()
   })
@@ -286,16 +295,15 @@ try {
     screenShot('colour')
     await click(200, 100)
     await closeNote()
-    const item = await newest()
-    assert.deepEqual([item.type, item.colorsByDominance[0]], ['colour', '#2743d8'])
+    const item = await until('the colour saved', async () => { const item = await newest(); return item.type === 'colour' && item })
+    assert.equal(item.colorsByDominance[0], '#2743d8')
   })
 
   await captureStep('undo takes back the save, in the field and later in the overlay', async () => {
     const before = await countOf()
     await openOverlay()
     await click(160, 120)
-    await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
-    await until('note focused', () => session.dock.evaluate(() => document.hasFocus()))
+    await untilNoteIsReady()
     if (desktop) press('ctrl+z')
     else await session.dock.keyboard.press('ControlOrMeta+z')
     await session.dock.getByText('Removed').waitFor()
@@ -331,8 +339,7 @@ try {
   await captureStep('Tab puts the save on a new board', async () => {
     await openOverlay()
     await click(160, 120)
-    await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
-    await until('note focused', () => session.dock.evaluate(() => document.hasFocus()))
+    await untilNoteIsReady()
     await session.dock.keyboard.type('for the fair')
     await session.dock.keyboard.press('Tab')
     await session.dock.keyboard.type('Posters')
@@ -596,11 +603,44 @@ try {
     await session.library.getByRole('dialog').getByRole('button', { name: /^Title:/ }).click()
     await session.library.getByRole('textbox', { name: 'Title' }).fill('A title still open')
     await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).close())
-    await until('the window to close', () => session.library.isClosed())
+    await until('the window to close', async () => session.library.isClosed() || (process.platform === 'darwin' && !(await isShown('library.html'))))
     await session.app.close()
     session = await launch()
     assert.equal((await read(first.id)).title, 'A title still open')
     await session.library.evaluate((ids) => window.crumbs.moveToBin(ids), [first.id, second.id])
+  })
+
+  await step('a selection goes into a new board and a new style, and into the ones there are', async () => {
+    const { library } = session
+    await library.evaluate(() => { location.hash = '#/' })
+    const saved = await library.evaluate(() => Promise.all(['One', 'Two', 'Three'].map((text) => window.crumbs.save({ kind: 'text', text: `${text} to group` }))))
+    const choose = async (count) => {
+      for (const { id } of saved.slice(0, count)) await library.locator(`[data-id="${id}"] button[data-check]`).click({ force: true })
+      return library.getByRole('toolbar', { name: 'Selected items' })
+    }
+    const inside = async (field, name) => {
+      const found = await library.evaluate((wanted) => window.crumbs[wanted](), field)
+      return found.find((each) => each.name === name)?.count
+    }
+    for (const [word, field] of [['board', 'boards'], ['style', 'styles']]) {
+      const name = `Grouped ${word}`
+      await (await choose(2)).getByRole('button', { name: `Add to ${word}` }).click()
+      const isFirst = !(await library.evaluate((wanted) => window.crumbs[wanted](), field)).length
+      const naming = library.getByRole('textbox', { name: `Name the new ${word}` })
+      const finding = library.getByRole('combobox', { name: `Find a ${word}` })
+      await (isFirst ? naming : finding).fill(name)
+      await library.keyboard.press('Enter')
+      await until(`a ${word} with two`, async () => (await inside(field, name)) === 2)
+      await (await choose(3)).getByRole('button', { name: `Add to ${word}` }).click()
+      await library.getByRole('option', { name }).filter({ hasText: '2 of 3' }).click()
+      await until(`a ${word} with three`, async () => (await inside(field, name)) === 3)
+      await library.getByRole('toolbar', { name: 'Selected items' }).waitFor({ state: 'detached' })
+    }
+    await library.evaluate(async (ids) => {
+      const board = (await window.crumbs.boards()).find(({ name }) => name === 'Grouped board')
+      await window.crumbs.deleteBoardKeepingItems(board.id)
+      await window.crumbs.moveToBin(ids)
+    }, saved.map(({ id }) => id))
   })
 
   await captureStep('quitting while recording keeps the clip', async () => {

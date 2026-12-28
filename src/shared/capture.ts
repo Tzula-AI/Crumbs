@@ -103,13 +103,14 @@ type Listen<T> = (cb: (value: T) => void) => () => void
 export interface OverlayApi {
   onOpen: Listen<OverlayOpening>
   onExtras: Listen<OverlayExtras>
-  onPartsReady: Listen<void>
+  onPartsReady: Listen<boolean>
   onFreeze: Listen<void>
   onRemoved: Listen<void>
   onFlight: Listen<Flight>
   onRecording: Listen<Rect>
   onClear: Listen<void>
   partsAt(point: Point, mode: PickMode): Promise<Part[]>
+  outlined(area: Rect): void
   picture(): Promise<RawPicture>
   setFrozen(isFrozen: boolean, isAskedFor: boolean): void
   save(choice: OverlayChoice, addsPage: boolean): void

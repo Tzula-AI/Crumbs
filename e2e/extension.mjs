@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { mkdir, mkdtemp, readlink, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readlink, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
@@ -49,7 +49,8 @@ const desktop = await openPrivateDesktop()
 const userData = await mkdtemp(join(tmpdir(), 'crumbs-ext-'))
 const profile = join(desktop.env.XDG_CONFIG_HOME, 'chromium')
 await mkdir(profile, { recursive: true })
-const env = { ...desktop.env, CRUMBS_USER_DATA: userData }
+await writeFile(join(profile, 'Local State'), '{}')
+const env = { ...desktop.env, HOME: join(desktop.env.XDG_CONFIG_HOME, '..'), CRUMBS_USER_DATA: userData }
 const shoot = (name) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'x11grab', '-video_size', '1440x900', '-i', desktop.env.DISPLAY, '-frames:v', '1', join(shots, `ext-${name}.png`)], { env: desktop.env })
 
 let app
@@ -89,8 +90,9 @@ try {
   await step('turning the extension on gives a folder to load', async () => {
     assert.equal((await library.evaluate(() => window.crumbs.extensionStatus())).isOn, false)
     const status = await library.evaluate(() => window.crumbs.setExtensionOn(true))
-    folder = status.folder
-    assert.deepEqual([status.isOn, status.browsersFound], [true, ['Chromium']])
+    folder = status.paths.chromium
+    assert.equal(status.isOn, true)
+    assert.deepEqual(status.browsersFound, [{ name: 'Chromium', kind: 'chromium', address: 'chrome://extensions', isLasting: true, isClosedOff: false }])
   })
 
   browser = await chromium.launchPersistentContext(profile, {

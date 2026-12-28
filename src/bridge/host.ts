@@ -1,6 +1,7 @@
 import { watch } from 'node:fs'
 import { connect, type Socket } from 'node:net'
-import { EXTENSION_ID, type BridgePlace } from '../shared/bridge'
+import { basename, isAbsolute } from 'node:path'
+import { EXTENSION_ID, FIREFOX_ID, HOST_NAME, type BridgePlace } from '../shared/bridge'
 import { frame, FrameReader } from './framing'
 import { openCrumbs, readPlace } from './place'
 
@@ -8,7 +9,12 @@ const NEWS_SETTLES_MS = 100
 const SLOW_RETRY_MS = 30_000
 const LONGEST_COMMAND = 64
 
-if (process.argv[2] !== `chrome-extension://${EXTENSION_ID}/`) process.exit(1)
+function isOurExtension([caller = '', addon, ...more]: string[]): boolean {
+  if (caller === `chrome-extension://${EXTENSION_ID}/`) return true
+  return addon === FIREFOX_ID && !more.length && isAbsolute(caller) && basename(caller) === `${HOST_NAME}.json`
+}
+
+if (!isOurExtension(process.argv.slice(2))) process.exit(1)
 
 let app: Socket | null = null
 let joining: Socket | null = null
@@ -92,6 +98,6 @@ process.stdin.on('data', (bytes: Buffer) => reader.push(bytes))
 process.stdin.on('end', () => process.exit(0))
 process.stdout.on('error', () => process.exit(0))
 watch(process.env['CRUMBS_BRIDGE'] ?? '', (_event, name) => {
-  if (name === 'place.json' || (name === 'app.sock' && !app)) soon(NEWS_SETTLES_MS)
+  if (name === 'place.json') soon(NEWS_SETTLES_MS)
 }).on('error', () => {})
 join()

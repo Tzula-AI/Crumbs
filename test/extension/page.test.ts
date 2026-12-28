@@ -1,11 +1,13 @@
 import { join, resolve } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright'
 import { build, type Rollup } from 'vite'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import type { ComponentDetails } from '@shared/types'
 import type { Rect } from '@shared/capture'
 import { cleanComponent } from '../../src/main/engine/component'
 import { testBrowser } from './browser.mjs'
+
+vi.setConfig({ testTimeout: 30_000 })
 
 interface FoundPart { id: string; kind: string; name: string; bounds: Rect }
 

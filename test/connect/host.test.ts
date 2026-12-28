@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { build } from 'vite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
-import { EXTENSION_ID } from '@shared/bridge'
+import { EXTENSION_ID, FIREFOX_ID, HOST_NAME } from '@shared/bridge'
 
 let built: string
 let dir: string
@@ -28,8 +28,9 @@ afterEach(() => {
 })
 
 const place = (isExtensionOn: boolean) => writeFileSync(join(dir, 'place.json'), JSON.stringify({ socket: join(dir, 'app.sock'), isExtensionOn, open: { command: '/bin/true', args: [], env: {} } }))
-function start() {
-  host = spawn(process.execPath, [join(built, 'host.cjs'), `chrome-extension://${EXTENSION_ID}/`], { env: { ...process.env, CRUMBS_BRIDGE: dir } })
+const OURS = [`chrome-extension://${EXTENSION_ID}/`]
+function start(args = OURS) {
+  host = spawn(process.execPath, [join(built, 'host.cjs'), ...args], { env: { ...process.env, CRUMBS_BRIDGE: dir } })
   return new Promise<number | null>((done) => host!.once('exit', done))
 }
 async function listen(onVisit: (socket: Socket) => void) {
@@ -58,6 +59,7 @@ test('a refusal is not followed by one call after another, and turning off ends 
     visits++
     socket.end()
   })
+  place(true)
   await pause(2600)
   expect(visits).toBe(1)
   place(false)
@@ -75,4 +77,28 @@ test('a host in use ends as soon as the app turns the extension off and hangs up
   const started = performance.now()
   expect(await ended).toBe(0)
   expect(performance.now() - started).toBeLessThan(2000)
+})
+
+const manifest = `/home/ilse/.mozilla/native-messaging-hosts/${HOST_NAME}.json`
+test.each([
+  ['our extension in Chrome', OURS],
+  ['our extension in Chrome on Windows', [...OURS, '--parent-window=0']],
+  ['our extension in Firefox', [manifest, FIREFOX_ID]]
+])('%s is let in', async (_, args) => {
+  place(false)
+  expect(await start(args)).toBe(0)
+})
+
+test.each([
+  ['nobody', []],
+  ['another extension in Chrome', ['chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/']],
+  ['another extension in Firefox', [manifest, 'someone@example.org']],
+  ['our name without a manifest', [FIREFOX_ID]],
+  ['the manifest of another program', ['/home/ilse/.mozilla/native-messaging-hosts/other.json', FIREFOX_ID]],
+  ['a manifest without its place', [`${HOST_NAME}.json`, FIREFOX_ID]],
+  ['our name with more after it', [manifest, FIREFOX_ID, 'more']],
+  ['a page that uses the name of our extension', ['https://example.org/', FIREFOX_ID]]
+])('%s is refused', async (_, args) => {
+  place(false)
+  expect(await start(args)).toBe(1)
 })

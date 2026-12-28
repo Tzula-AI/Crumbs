@@ -540,6 +540,34 @@ test('a refused sign-in names the step and the reason, and never a secret', asyn
   await expect(engine.signInToAi('openai')).rejects.toThrow('(code, 400, invalid_client)')
 })
 
+test('a refused code is followed by one more round with the same registration', async () => {
+  const engine = await space.open()
+  let refusals = 1
+  accounts.beforeToken = () => (refusals-- > 0 ? refused(400, 'invalid_grant') : undefined)
+  expect(await engine.signInToAi('openai')).toMatchObject({ aiAccountName: 'ana@example.com' })
+  const asked = accounts.opened.map(({ searchParams }) => [searchParams.get('client_id'), searchParams.get('agent_name_hint'), searchParams.has('ext_agent_host_id')])
+  expect(asked).toEqual([['dynamic_agent_client', 'Crumbs', true], ['oaiapp_1', null, false]])
+  const [first, second] = accounts.opened.map(({ searchParams }) => ['state', 'nonce', 'code_challenge'].map((name) => searchParams.get(name)))
+  for (const [index, value] of first.entries()) expect(second[index]).not.toBe(value)
+})
+
+test.each([
+  ['refuses the second code too', () => accounts.approve],
+  ['only lets them cancel', () => accounts.deny]
+])('an account without a paid plan is told so when ChatGPT %s, and another one can sign in', async (_, secondAnswer) => {
+  const engine = await space.open()
+  accounts.beforeToken = () => refused(400, 'invalid_grant')
+  accounts.browser = (url) => (accounts.opened.length === 1 ? accounts.approve(url) : secondAnswer().call(accounts, url))
+  await expect(engine.signInToAi('openai')).rejects.toThrow('That takes a ChatGPT Go, Plus, Pro or Business plan')
+  expect(accounts.opened).toHaveLength(2)
+  accounts.beforeToken = () => undefined
+  accounts.browser = (url) => accounts.approve(url)
+  accounts.subject = 'user-2'
+  accounts.email = 'paid@example.com'
+  expect(await engine.signInToAi('openai')).toMatchObject({ aiAccountName: 'paid@example.com' })
+  expect(accounts.opened[2].searchParams.get('client_id')).toBe('dynamic_agent_client')
+})
+
 test('a registration that stopped working is replaced on the next try', async () => {
   const engine = await space.open()
   await engine.signInToAi('openai')
