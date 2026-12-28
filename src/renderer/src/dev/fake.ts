@@ -222,7 +222,7 @@ let settings: Settings = {
 const home = platform === 'darwin' ? '/Users/ilse/Library/Application Support/Crumbs' : '/home/ilse/.config/Crumbs'
 const extensionListeners = new Set<(status: ExtensionStatus) => void>()
 let extension: ExtensionStatus = {
-  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), folder: `${home}/extension`, browsersFound: scenario.has('nobrowser') ? [] : ['Chrome'],
+  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), folder: `${home}/extension`, safariFolder: scenario.has('safari') ? `${home}/safari-extension` : '', browsersFound: [...(scenario.has('nobrowser') ? [] : ['Chrome']), ...(scenario.has('safari') ? ['Safari'] : [])],
   connected: scenario.has('extension') ? [{ browser: 'Chrome', canReadPages: !scenario.has('extensionblind') }] : []
 }
 let agents: AgentConnection = {

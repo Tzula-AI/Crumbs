@@ -177,7 +177,7 @@ const saves = new Saves({
 async function saveWhenReady(target: Target, frameId: number): Promise<MediaOutcome> {
   const state = await connection.currentState()
   if (state === 'closed') throw new Problem(NOT_OPEN, true)
-  if (state !== 'ready') throw new Problem('Turn on the browser extension in Crumbs, under Settings.', false)
+  if (state !== 'ready') throw new Problem('Open Crumbs and turn on the browser extension, under Settings.', false)
   return saveMedia(await connection.ready(), target, frameId)
 }
 

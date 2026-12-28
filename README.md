@@ -74,6 +74,8 @@ From 0.1.3, Crumbs looks for a new release when it starts and every six hours, a
 
 In Chrome, Edge, Brave, Vivaldi or Chromium, the extension saves pictures in their full size, videos on X as their original file, and whole scrolling pages. Turn it on in the tutorial or in Settings. After an update of Crumbs, press the reload arrow on its card in `chrome://extensions` once.
 
+In Safari 18.4 or later on a Mac, the extension has to be added again each time: Safari removes it when you quit Safari, and after 24 hours. The steps are in Settings.
+
 ## Shortcuts
 
 | Anywhere | Does |

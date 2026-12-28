@@ -1,12 +1,12 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { ACCESS_OFF, errorCodes, failure, LEGACY_VERSIONS, McpServer, MODERN_VERSION, modernVersionOf, type AgentDesk, type Answer } from '../../bridge/mcp'
+import { listenNear } from './local-port'
 
 export const MCP_PATH = '/mcp'
 
 const LARGEST_BODY = 8 * 1024 * 1024
 const MOST_SESSIONS = 100
-const PORTS_TRIED = 20
 const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i
 
 export const hashOf = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -33,18 +33,12 @@ export class AgentHttp {
 
   async start(wantedPort: number, mayMove: boolean): Promise<number> {
     if (this.server) return this.port
-    for (let port = wantedPort; port < wantedPort + (mayMove ? PORTS_TRIED : 1); port++) {
-      const server = createServer((request, response) => void this.serve(request, response).catch(() => response.destroy()))
-      const isListening = await new Promise<boolean>((done, fail) => {
-        server.once('error', (error: NodeJS.ErrnoException) => (error.code === 'EADDRINUSE' ? done(false) : fail(error)))
-        server.listen(port, '127.0.0.1', () => done(true))
-      })
-      if (!isListening) continue
-      this.server = server
-      this.port = port
-      return port
-    }
-    throw new AddressTaken()
+    const server = createServer((request, response) => void this.serve(request, response).catch(() => response.destroy()))
+    const port = await listenNear(server, wantedPort, mayMove)
+    if (port === null) throw new AddressTaken()
+    this.server = server
+    this.port = port
+    return port
   }
 
   stop(): void {

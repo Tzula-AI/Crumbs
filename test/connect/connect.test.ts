@@ -23,7 +23,7 @@ beforeEach(async () => {
   for (const folder of ['bridge', 'extension']) mkdirSync(join(home, folder))
   for (const file of ['bridge/host.cjs', 'bridge/agent.cjs', 'extension/manifest.json']) writeFileSync(join(home, file), '')
   connect = new Connect({
-    userData: join(home, 'data'), engine, builtBridge: join(home, 'bridge'), builtExtension: join(home, 'extension'), version: '1', runtime: '/bin/true', configHome: join(home, 'config'),
+    userData: join(home, 'data'), engine, builtBridge: join(home, 'bridge'), builtExtension: join(home, 'extension'), builtSafariExtension: join(home, 'extension'), hasSafari: true, version: '1', runtime: '/bin/true', configHome: join(home, 'config'),
     open: { command: '/bin/true', args: [], env: {} }, saveForAgent: (input) => engine.save(input), smallPicture: async () => null, extensionChanged: () => {},
     actions: { library: engine, coverOf: (id: string) => `cover of ${id}` } as unknown as BrowserActions
   })

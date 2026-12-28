@@ -3,7 +3,7 @@ import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
 import { Switch } from '@/components/arc/switch/switch'
 import { CrumbsMark } from '@/capture/mark'
-import { Copyable, useCopy } from '@/settings/Connections'
+import { Copyable, SafariSteps, useCopy } from '@/settings/Connections'
 import type { ExtensionSetup } from '@/settings/Connections'
 import { PRACTICE } from './practice'
 import { Step } from './Step'
@@ -47,6 +47,7 @@ export function ExtensionStep({ extension, onNext }: { extension: ExtensionSetup
   const { status, problem, connectedTo, cannotSeePagesIn } = extension
   const isDone = !!connectedTo && !cannotSeePagesIn
   const isWaiting = !!status?.isOn && !connectedTo
+  const hasOnlySafari = !!status?.safariFolder && status.browsersFound.every(name => name === 'Safari')
   const hasNoBrowser = !!status && !status.isOn && status.browsersFound.length === 0
 
   return <Step title={isDone ? 'Crumbs is in your browser' : 'Add Crumbs to your browser'} stageLabel="Browser extension"
@@ -57,7 +58,7 @@ export function ExtensionStep({ extension, onNext }: { extension: ExtensionSetup
     stage={isDone
       ? <div className={styles.finished} key="done"><span className={styles.tick}><Icon icon={Tick02Icon} size={20} /></span><p>Connected to {connectedTo}</p></div>
       : isWaiting
-        ? <BrowserSteps folder={status.folder} onShowFolder={extension.showFolder} />
+        ? hasOnlySafari ? <div className={styles.safari}><SafariSteps folder={status.safariFolder} /></div> : <BrowserSteps folder={status.folder} onShowFolder={extension.showFolder} />
         : <BrowserDrawing isAsking={!!cannotSeePagesIn} />}>
     {!isDone && <p>The extension saves pictures in their full size and videos on X as the original file, not a screenshot. It also saves whole scrolling pages.</p>}
     <div className={styles.copy} role="status">
@@ -66,7 +67,7 @@ export function ExtensionStep({ extension, onNext }: { extension: ExtensionSetup
       {cannotSeePagesIn && <p>Connected to {connectedTo}. Crumbs cannot see pages in {cannotSeePagesIn} yet. Press the Crumbs button in the browser toolbar and allow it.</p>}
       {hasNoBrowser && <p>Crumbs found none of these browsers on this computer. You can add the extension later in Settings.</p>}
     </div>
-    {!isDone && !isWaiting && !cannotSeePagesIn && <p className={styles.aside}>It works in Chrome, Edge, Brave, Vivaldi and Chromium. Safari and Firefox are not supported.</p>}
+    {!isDone && !isWaiting && !cannotSeePagesIn && <p className={styles.aside}>It works in Chrome, Edge, Brave, Vivaldi and Chromium. In Safari it also works, but Safari removes it when you quit Safari, and after 24 hours. The steps for Safari are in Settings. Firefox is not supported.</p>}
     {problem && <p className={styles.problem} role="alert">{problem}</p>}
   </Step>
 }

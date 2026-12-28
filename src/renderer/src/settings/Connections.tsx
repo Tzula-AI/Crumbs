@@ -55,9 +55,27 @@ export function useBrowserExtension(): ExtensionSetup {
   }
 }
 
+export function SafariSteps({ folder }: { folder: string }) {
+  const [problem, setProblem] = useState('')
+  return <div className={styles.steps}>
+    <p className={styles.plain}>Safari removes the extension when you quit Safari, and after 24 hours. Repeat steps 2 to 4 to add it again.</p>
+    <ol>
+      <li>In Safari, open Settings, then Advanced, and turn on Show features for web developers.</li>
+      <li>Open Developer in the same window and press Add Temporary Extension. Safari may ask for your password.</li>
+      <li>Press Shift, Command and G together, paste this folder, press Return, then Select.</li>
+      <li>Press the Crumbs button in the Safari toolbar and allow it on every website.</li>
+    </ol>
+    <Copyable label="Safari folder" text={folder} />
+    <div><Button variant="secondary" size="sm" onClick={() => void window.crumbs.showExtensionFolder('Safari').catch((error: unknown) => setProblem(problemText(error)))}>Show Safari folder</Button></div>
+    {problem && <p className={styles.problem} role="alert">{problem}</p>}
+  </div>
+}
+
 export function BrowserExtension() {
   const { status, problem, connectedTo, cannotSeePagesIn, turn, showFolder } = useBrowserExtension()
   if (!status?.isSupported) return null
+
+  const hasSafariSteps = !!status.safariFolder && !status.connected.some(({ browser }) => browser === 'Safari')
 
   return <>
     <Switch label="Browser extension" checked={status.isOn} onCheckedChange={turn} />
@@ -73,6 +91,10 @@ export function BrowserExtension() {
       <Copyable label="Folder" text={status.folder} />
       <div><Button variant="secondary" size="sm" onClick={showFolder}>Show folder</Button></div>
     </div>}
+    {hasSafariSteps && <details className={styles.advanced}>
+      <summary>Use it in Safari</summary>
+      <SafariSteps folder={status.safariFolder} />
+    </details>}
   </>
 }
 

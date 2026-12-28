@@ -1,8 +1,10 @@
+import { connectSafari, isSafari } from './safari'
 import { HOST_NAME, Line, NOT_OPEN, type Handlers, type Hello } from '@shared/bridge'
 
 export type State = 'missing' | 'off' | 'closed' | 'ready'
 
 const FIRST_NEWS_MS = 3000
+const SAFARI_RETRY_MS = 10_000
 
 export const mayReadPages = () => chrome.permissions.contains({ origins: ['<all_urls>'] })
 
@@ -33,13 +35,14 @@ export class Connection {
   connect(): void {
     if (this.port) return
     this.news = Promise.withResolvers<void>()
-    const port = chrome.runtime.connectNative(HOST_NAME)
+    const port = isSafari ? connectSafari() : chrome.runtime.connectNative(HOST_NAME)
     this.port = port
     port.onMessage.addListener((message) => this.receive(port, message))
     port.onDisconnect.addListener(() => {
       void chrome.runtime.lastError
       this.port = null
       this.become('missing')
+      if (isSafari) setTimeout(() => this.connect(), SAFARI_RETRY_MS)
     })
   }
 
@@ -61,7 +64,7 @@ export class Connection {
     const line = new Line({ send: (message) => port.postMessage(message) }, this.handlers)
     this.line = line
     const { brands = [] } = (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData ?? {}
-    const brand = brands.map(({ brand: name }) => name).find((name) => !/not.*brand/i.test(name) && name !== 'Chromium') ?? 'Chromium'
+    const brand = brands.map(({ brand: name }) => name).find((name) => !/not.*brand/i.test(name) && name !== 'Chromium') ?? (isSafari ? 'Safari' : 'Chromium')
     try {
       await line.ask('hello', { role: 'extension', browser: brand, canReadPages: await mayReadPages() } satisfies Hello)
       if (this.line === line) this.become('ready')

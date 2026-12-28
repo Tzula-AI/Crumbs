@@ -207,6 +207,7 @@ export interface ExtensionStatus {
   isOn: boolean
   isSupported: boolean
   folder: string
+  safariFolder: string
   browsersFound: string[]
   connected: { browser: string; canReadPages: boolean }[]
 }
@@ -294,7 +295,7 @@ export interface CrumbsApi extends UpdatesApi {
 
   extensionStatus(): Promise<ExtensionStatus>
   setExtensionOn(isOn: boolean): Promise<ExtensionStatus>
-  showExtensionFolder(): Promise<void>
+  showExtensionFolder(browser?: 'Safari'): Promise<void>
   onExtensionChange(cb: (status: ExtensionStatus) => void): () => void
 
   agentConnection(): Promise<AgentConnection>

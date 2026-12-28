@@ -129,6 +129,8 @@
 .drawnButton { display: inline-block; padding: 1px var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--background); font-size: var(--text-xs); white-space: nowrap; }
 .browserSteps pre { background: var(--background); }
 
+.safari { align-self: center; justify-self: stretch; box-sizing: border-box; min-width: 0; padding: var(--space-6); }
+
 .finished { display: grid; justify-items: center; gap: var(--space-4); animation: arrive var(--duration-considered) var(--ease-enter); }
 .finished p { font: 500 var(--text-xl) / var(--leading-display) var(--font-display); }
 .tick { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--radius-pill); background: var(--foreground); color: var(--background); }

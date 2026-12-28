@@ -54,7 +54,7 @@ async function show(): Promise<void> {
   switch (status.state) {
     case 'ready': return showMenu(status)
     case 'closed': return ask('Crumbs is not open.', { label: 'Open Crumbs', run: () => void openCrumbs() })
-    default: return ask('Turn on the browser extension in Crumbs, under Settings.')
+    default: return ask('Open Crumbs and turn on the browser extension, under Settings.')
   }
 }
 

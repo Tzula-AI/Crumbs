@@ -281,7 +281,10 @@ function connectPages(): void {
     return 'saved'
   })
   for (const name of connectMethods) if (name !== 'showExtensionFolder') handle(name, (...args) => (connect[name] as (...rest: unknown[]) => unknown)(...args))
-  handle('showExtensionFolder', () => shell.showItemInFolder(join(connect.extensionStatus().folder, 'manifest.json')))
+  handle('showExtensionFolder', (browser?: 'Safari') => {
+    const { folder, safariFolder } = connect.extensionStatus()
+    shell.showItemInFolder(join(browser === 'Safari' ? safariFolder : folder, 'manifest.json'))
+  })
   handle('openFile', async (id: string) => {
     const copy = await originalOf(id)
     if (opensSafely(copy) && !(await shell.openPath(copy))) return 'opened'
@@ -445,6 +448,8 @@ function createConnect(): Connect {
     engine,
     builtBridge: join(import.meta.dirname, '../bridge'),
     builtExtension: join(import.meta.dirname, '../extension'),
+    builtSafariExtension: join(import.meta.dirname, '../safari-extension'),
+    hasSafari: process.platform === 'darwin',
     version: app.getVersion(),
     runtime,
     open: {

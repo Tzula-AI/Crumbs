@@ -7,12 +7,16 @@ import { LibraryDesk, type DeskOptions } from './agent-desk'
 import { AddressTaken, AgentHttp, hashOf, MCP_PATH, newToken } from './agent-http'
 import { Browsers, type BrowserActions } from './browsers'
 import { Installation, type InstallOptions } from './install'
-import { BridgeServer, type Guest } from './server'
+import type { Guest } from './guest-line'
+import { SafariLink } from './safari'
+import { BridgeServer } from './server'
 import { ConnectStore } from './store'
 import { emptyIncoming } from './uploads'
 
 export interface ConnectOptions extends Omit<InstallOptions, 'dir' | 'extensionFolder'> {
   userData: string
+  builtSafariExtension: string
+  hasSafari: boolean
   engine: DeskOptions['engine']
   actions: BrowserActions
   saveForAgent(input: SaveInput): Promise<Item>
@@ -29,6 +33,7 @@ export class Connect {
   private readonly store: ConnectStore
   private readonly installation: Installation
   private readonly server: BridgeServer
+  private readonly safari: SafariLink | null
   private readonly http: AgentHttp
   private readonly desk: LibraryDesk
   private readonly extensionFolder: string
@@ -48,14 +53,19 @@ export class Connect {
     this.browsers = new Browsers(actions, incoming, () => options.extensionChanged(this.extensionStatus()))
     this.desk = new LibraryDesk({ engine, save: options.saveForAgent, smallPicture: options.smallPicture })
     this.server = new BridgeServer(this.installation.socket, (hello, leave) => this.welcome(hello, leave))
+    this.safari = options.hasSafari ? new SafariLink({
+      builtExtension: options.builtSafariExtension, folder: join(userData, 'safari-extension'), store: this.store, welcome: (hello, leave) => this.welcome(hello, leave)
+    }) : null
     this.http = new AgentHttp({ desk: this.desk, version: options.version, tokenHash: () => this.store.current.tokenHash })
   }
 
   async start(): Promise<void> {
     if (!isSupported) return
     this.access = await this.desk.access()
-    if (this.store.current.isExtensionOn) this.installation.addExtension()
-    else if (this.access !== 'off') this.installation.refreshBridge()
+    if (this.store.current.isExtensionOn) {
+      this.installation.addExtension()
+      await this.safari?.turnOn()
+    } else if (this.access !== 'off') this.installation.refreshBridge()
     await this.server.start()
     this.installation.announceOpen()
     await this.followHttp()
@@ -63,14 +73,15 @@ export class Connect {
 
   stop(): void {
     this.server.stop()
+    this.safari?.stop()
     this.http.stop()
   }
 
   extensionStatus(): ExtensionStatus {
     const { isExtensionOn } = this.store.current
     return {
-      isOn: isExtensionOn, isSupported, folder: isExtensionOn ? this.extensionFolder : '',
-      browsersFound: isSupported ? this.installation.browsersFound() : [], connected: this.browsers.connected
+      isOn: isExtensionOn, isSupported, folder: isExtensionOn ? this.extensionFolder : '', safariFolder: this.safari?.folder ?? '',
+      browsersFound: isSupported ? [...this.installation.browsersFound(), ...(this.safari ? ['Safari'] : [])] : [], connected: this.browsers.connected
     }
   }
 
@@ -78,6 +89,8 @@ export class Connect {
     if (!isSupported) throw new Error('The browser extension works on Mac, Windows and Linux.')
     if (isOn) this.installation.addExtension()
     else this.installation.removeExtension()
+    if (isOn) await this.safari?.turnOn()
+    else await this.safari?.turnOff()
     await this.store.change({ isExtensionOn: isOn })
     if (!isOn) for (const leave of this.leaveExtension) leave()
     return this.extensionStatus()
