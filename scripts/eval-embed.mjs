@@ -12,7 +12,8 @@ import { cache, data, loadTools, root } from './eval-tools.mjs'
 const models = process.env.CRUMBS_EVAL_MODELS ?? join(cache, 'models')
 const outputs = join(cache, 'outputs')
 const sampleEdge = 96
-const readerCount = Math.max(1, Math.floor(availableParallelism() / 5))
+const mostReaders = 6
+const readerCount = Math.max(1, Math.min(mostReaders, Math.floor(availableParallelism() / 5)))
 
 const hashOf = (...parts) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex')
 
@@ -68,7 +69,8 @@ execFileSync(join(root, 'scripts/eval-museum.py'), { stdio: 'inherit' })
 const { modelFiles, modelVersions, buildCorpus, dominantColors, pack } = await loadTools()
 await checkModels(models, modelFiles)
 const corpus = buildCorpus(JSON.parse(await readFile(join(data, 'museum.json'), 'utf8')))
-const space = hashOf(JSON.stringify(modelVersions), JSON.stringify(modelFiles.map(({ sha256 }) => sha256)), await readFile(join(root, 'out/main/reader-page.js'))).slice(0, 12)
+const files = JSON.stringify(modelFiles.map(({ name, sha256 }) => [name, sha256]))
+const keyOf = (stage) => `${stage}-${hashOf(modelVersions[stage], files).slice(0, 12)}`
 
 const browser = await chromium.launch({ executablePath: testBrowser })
 const { readers, close } = await openReaders(models, readerCount)
@@ -78,23 +80,35 @@ const words = {}
 const pictureMs = []
 await shareOut(corpus.pieces.filter((piece) => 'picture' in piece), workers, async (piece, { reader, page }) => {
   const bytes = await bytesOf(piece, page)
-  pictures[piece.id] = await remembered(`${space}-${hashOf(bytes)}`, async () => {
-    const { width, height, sample } = await look(page, bytes)
+  const key = hashOf(bytes)
+  const timed = async (work) => {
     const started = performance.now()
-    const { vector, text } = await reader.readPicture(bytes)
+    const result = await work()
     pictureMs.push(performance.now() - started)
-    return { width, height, palette: dominantColors(Uint8Array.from(sample)), vector, text }
-  })
+    return result
+  }
+  pictures[piece.id] = {
+    ...(await remembered(`facts-${key}`, async () => {
+      const { width, height, sample } = await look(page, bytes)
+      return { width, height, palette: dominantColors(Uint8Array.from(sample)) }
+    })),
+    vector: await remembered(`${keyOf('look')}-${key}`, () => timed(() => reader.lookAt(bytes))),
+    text: await remembered(`${keyOf('words')}-${key}`, () => timed(() => reader.readWords(bytes))),
+    parts: await remembered(`${keyOf('parts')}-${key}`, () => timed(() => reader.lookAtParts(bytes)))
+  }
 })
 const texts = [...new Set(corpus.queries.flatMap(({ text }) => text ?? []))]
 await shareOut(texts, workers, async (text, { reader }) => {
-  words[text] = await remembered(`${space}-words-${hashOf(text)}`, () => reader.embedText(text))
+  words[text] = await remembered(`${keyOf('look')}-text-${hashOf(text)}`, () => reader.embedText(text))
 })
 await close()
 await browser.close()
 const inOrder = (known, ids) => Object.fromEntries(ids.map((id) => [id, known[id]]))
-const { facts, vectors } = pack({ space, pictures: inOrder(pictures, corpus.pieces.filter((piece) => 'picture' in piece).map(({ id }) => id)), words: inOrder(words, texts) })
+const exact = { space: keyOf('look'), pictures: inOrder(pictures, corpus.pieces.filter((piece) => 'picture' in piece).map(({ id }) => id)), words: inOrder(words, texts) }
+const { facts, whole, parts } = pack(exact)
+await writeFile(join(cache, 'exact.json'), JSON.stringify(exact))
 await writeFile(join(data, 'outputs.json'), `${JSON.stringify(facts)}\n`)
-await writeFile(join(data, 'outputs.bin'), vectors)
+await writeFile(join(data, 'outputs.bin'), whole)
+await writeFile(join(data, 'parts.bin'), parts)
 const middle = pictureMs.sort((one, other) => one - other)[Math.floor(pictureMs.length / 2)]
-console.log(`${Object.keys(pictures).length} pictures and ${texts.length} texts in ${space}; ${pictureMs.length} read now${middle ? `, ${Math.round(middle)} ms each with ${readerCount} at once` : ''}`)
+console.log(`${Object.keys(pictures).length} pictures and ${texts.length} texts; ${pictureMs.length} readings now${middle ? `, ${Math.round(middle)} ms each with ${readerCount} at once` : ''}`)

@@ -21,6 +21,7 @@ import { directNetwork, fetchNetwork, type PageNetwork } from './page/network'
 import { PageReader } from './page/reader'
 import { Privacy } from './privacy'
 import { callers, Retrieval } from './retrieval/retrieve'
+import { tuning, type Tuning } from './retrieval/tuning'
 import { saveItem } from './save'
 import { canSignIn, noSignIn, SettingsStore } from './settings'
 import { ChatGptSession } from './signin/session'
@@ -38,6 +39,7 @@ export interface EngineInternals {
   now?: () => number
   localRestShare?: number
   indexRetryMs?: readonly number[]
+  tuning?: Partial<Tuning>
   holdLimitMs?: number
 }
 
@@ -117,7 +119,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   })
   const readSettings = (): Settings => ({ ...settings.read(), localSearch: local.state })
   const files = new FileTexts(library, media, changes.report)
-  const retrieval = new Retrieval({ db, library, vectors, enricher, local, changed: changes.report })
+  const retrieval = new Retrieval({ db, library, vectors, enricher, local, tuning: { ...tuning, ...internals.tuning }, changed: changes.report })
   const styles = new Styles({ db, library, media, vectors, privacy, enricher, local, changed: changes.report })
   const chats = new Chats({
     db,

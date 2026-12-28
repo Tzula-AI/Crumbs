@@ -1,9 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { LocalSearchStatus, Settings } from '@shared/types'
+import type { Area, LocalSearchStatus, Settings } from '@shared/types'
 import { RecentAnswers } from './answers'
 import type { LocalReader, PowerSource } from './contract'
 import { Indexer } from './indexing/indexer'
-import type { Closest, Scanner } from './indexing/scanner'
+import { nothingFound, type Found, type Scanner } from './indexing/scanner'
 import type { Library } from './library'
 import type { MediaStore } from './media'
 import type { SettingsStore } from './settings'
@@ -99,14 +99,19 @@ export class LocalSearch {
     return this.canTellMeaning(words) ? this.queryVectors.known(words.toLowerCase()) : null
   }
 
-  async closest(meaning: Float32Array, among: Iterable<number>): Promise<Closest[]> {
+  async closest(meaning: Float32Array, among: Iterable<number>, partPenalty: number | null): Promise<Found> {
     const { reader, scanner } = this.parts
-    return reader && this.phase === 'on' ? scanner.closest('views', reader.versions.look, meaning, among) : []
+    return reader && this.phase === 'on' ? scanner.closest('views', reader.versions.look, meaning, among, partPenalty) : nothingFound
   }
 
-  async similarTo(seq: number, among: Iterable<number>): Promise<Closest[]> {
+  async similarTo(seq: number, among: Iterable<number>): Promise<Found> {
     const own = this.vector(seq)
-    return own ? this.closest(own, among) : []
+    return own ? this.closest(own, among, null) : nothingFound
+  }
+
+  areaOf(seq: number, part: number): Area | undefined {
+    const row = this.parts.db.prepare(`SELECT area FROM views WHERE item_seq = ? AND picture = '' AND part = ? AND area <> ''`).get(seq, part) as { area: string } | undefined
+    return row && (JSON.parse(row.area) as Area)
   }
 
   vector(seq: number): Float32Array | undefined {

@@ -1,7 +1,8 @@
 import { setImmediate, setTimeout as pause } from 'node:timers/promises'
-import type { HexColor, Query, QueryResult } from '@shared/types'
+import type { Area, HexColor, Query, QueryResult } from '@shared/types'
 import type { DecodedImage, Engine, LocalReader } from '../../src/main/engine/contract'
 import { openEngine } from '../../src/main/engine/engine'
+import type { Tuning } from '../../src/main/engine/retrieval/tuning'
 import type { Corpus, EvalQuery, Half, Piece } from './corpus'
 
 export interface PictureOutput {
@@ -10,6 +11,7 @@ export interface PictureOutput {
   palette: HexColor[]
   vector: readonly number[]
   text: string
+  parts: { area: Area; vector: readonly number[] }[]
 }
 
 export interface Outputs {
@@ -49,12 +51,13 @@ function decodeWith(outputs: Outputs) {
 
 function replayReader(outputs: Outputs): LocalReader {
   return {
-    versions: { look: outputs.space, words: outputs.space },
+    versions: { look: outputs.space, words: outputs.space, parts: outputs.space },
     downloadBytes: 0,
     isInstalled: async () => true,
     install: async () => undefined,
     uninstall: async () => undefined,
     lookAt: async (bytes) => Float32Array.from(pictureOf(bytes, outputs).vector),
+    lookAtParts: async (bytes) => pictureOf(bytes, outputs).parts.map(({ area, vector }) => ({ area, vector: Float32Array.from(vector) })),
     readWords: async (bytes) => pictureOf(bytes, outputs).text,
     async embedText(words) {
       const vector = outputs.words[words]
@@ -101,7 +104,7 @@ async function untilRead(engine: Engine, files: readonly string[]): Promise<void
   }
 }
 
-function openLibrary(dir: string, outputs: Outputs): Promise<Engine> {
+function openLibrary(dir: string, outputs: Outputs, tuning?: Partial<Tuning>): Promise<Engine> {
   return openEngine(
     {
       dir,
@@ -115,12 +118,12 @@ function openLibrary(dir: string, outputs: Outputs): Promise<Engine> {
         throw new TypeError('offline')
       }
     },
-    { localRestShare: 0 }
+    { localRestShare: 0, tuning }
   )
 }
 
-export async function answersIn(dir: string, corpus: Corpus, outputs: Outputs, half: Half): Promise<Answer[]> {
-  const engine = await openLibrary(dir, outputs)
+export async function answersIn(dir: string, corpus: Corpus, outputs: Outputs, half: Half, tuning?: Partial<Tuning>): Promise<Answer[]> {
+  const engine = await openLibrary(dir, outputs, tuning)
   try {
     const itemIds = new Map<string, string>()
     const files: string[] = []

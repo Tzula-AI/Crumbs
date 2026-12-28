@@ -9,7 +9,7 @@ import { scoreOf, type Score } from './score'
 
 const read = (name: string) => readFileSync(join(import.meta.dirname, 'data', name))
 const corpus = buildCorpus(JSON.parse(read('museum.json').toString()))
-const outputs = unpack(JSON.parse(read('outputs.json').toString()), new Int8Array(read('outputs.bin')))
+const outputs = unpack(JSON.parse(read('outputs.json').toString()), { whole: new Int8Array(read('outputs.bin')), parts: read('parts.bin') })
 const baseline = JSON.parse(read('baseline.json').toString()) as Record<Half, Score>
 const mostLost = 2
 

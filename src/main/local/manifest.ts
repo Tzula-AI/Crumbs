@@ -10,7 +10,7 @@ const siglip = `${host}/Xenova/siglip-base-patch16-224/resolve/4649052661e53c700
 const textFinder = `${host}/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d`
 const textReader = `${host}/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f`
 
-export const modelVersions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1' }
+export const modelVersions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'siglip-base-224-q4/parts-900/1' }
 
 export const modelFiles: readonly ModelFile[] = [
   {

@@ -47,7 +47,7 @@ test('a picture that fails keeps its error, is tried again later, and is given u
   await engine.turnOnLocalSearch()
   await eventually(() => reader.looked.length === 1 && reader.readWordsOf.length === 1)
   await eventually(async () => (await engine.localSearchStatus()).picturesFailed === 1)
-  expect(rowsOf('SELECT stage, state, tries, error FROM index_work ORDER BY stage')).toEqual(
+  expect(rowsOf(`SELECT stage, state, tries, error FROM index_work WHERE stage <> 'parts' ORDER BY stage`)).toEqual(
     ['look', 'words'].map((stage) => ({ stage, state: 'waiting', tries: 1, error: 'Reading took too long.' }))
   )
   await picture(engine, 'Beach', sea)
@@ -78,10 +78,10 @@ test('a picture that never works stops being tried, says so, and is tried again 
     await engine.close()
     now += 24 * 60 * minute
     engine = await open()
-    await eventually(async () => (await left(engine)) === 0)
+    await eventually(() => rowsOf<{ state: string }>(`SELECT state FROM index_work WHERE stage <> 'parts'`).every(({ state }) => state === 'failed'))
   }
   expect(reader.looked).toHaveLength(2)
-  expect(rowsOf<{ state: string }>('SELECT state FROM index_work')).toEqual([{ state: 'failed' }, { state: 'failed' }])
+  expect(rowsOf<{ state: string }>(`SELECT state FROM index_work WHERE stage <> 'parts'`)).toEqual([{ state: 'failed' }, { state: 'failed' }])
   expect(await engine.localSearchStatus()).toMatchObject({ picturesFailed: 1 })
   reader.beforeReading = async () => undefined
   await engine.turnOffLocalSearch()
@@ -155,15 +155,33 @@ test('pages keep their own vectors, and deleting for good leaves no vector, text
   await eventually(async () => (await left(engine)) === 0)
   expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual(['Album'])
   const counts = () => ['views', 'index_work', 'picture_texts'].map((table) => rowsOf<{ count: number }>(`SELECT count(*) AS count FROM ${table}`)[0].count)
-  expect(counts()).toEqual([4, 8, 4])
+  expect(counts()).toEqual([4, 12, 4])
   await engine.moveToBin([id])
   expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual([])
   await engine.deleteForever([id])
-  expect(counts()).toEqual([1, 2, 1])
+  expect(counts()).toEqual([1, 3, 1])
   await engine.moveToBin([other.id])
   await engine.emptyBin()
   expect(counts()).toEqual([0, 0, 0])
   expect(rowsOf('SELECT rowid FROM shared_words')).toEqual([])
+})
+
+test('a small part of a large picture is found, says where it is, and does not make other pictures look alike', async () => {
+  const area = { x: 0, y: 20, width: 20, height: 10 }
+  reader.partsOf = (bytes) => (bytes[12] === sea[0] ? [{ area, vector: Float32Array.of(1, 0, 0) }] : [])
+  const engine = await space.open({}, { localRestShare: 0 })
+  const desktop = await picture(engine, 'Desktop', sea)
+  const sofa = await picture(engine, 'Sofa')
+  await engine.turnOnLocalSearch()
+  await eventually(async () => (await left(engine)) === 0)
+  const { items, reasons } = await fullAnswer(engine, { text: 'pet' })
+  expect(items.map(({ title }) => title)).toEqual(['Sofa', 'Desktop'])
+  expect(reasons[sofa.id]).toEqual([{ by: 'look' }])
+  expect(reasons[desktop.id]).toEqual([{ by: 'look', area }])
+  expect(await engine.similar(sofa.id)).toEqual([])
+  await engine.moveToBin([desktop.id])
+  await engine.deleteForever([desktop.id])
+  expect(rowsOf(`SELECT part FROM views`)).toEqual([{ part: 0 }])
 })
 
 test('what the last version learned is copied, searchable at once and not read again', async () => {
@@ -174,12 +192,12 @@ test('what the last version learned is copied, searchable at once and not read a
   await engine.updateSettings({ theme: 'dark' })
   await engine.close()
 
-  reader.versions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1' }
+  reader.versions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'fake-parts/1' }
   const before = 8
   const [{ seq }] = rowsOf<{ seq: number }>(`SELECT seq FROM items WHERE id = '${kept.id}'`)
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
   db.exec(`
-    DROP TABLE views; DROP TABLE index_work; DROP TABLE picture_texts;
+    DROP TABLE views; DROP TABLE index_work; DROP TABLE picture_texts; DROP INDEX items_to_search;
     CREATE TABLE local_vectors (item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE, page INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (item_seq, page));
     PRAGMA user_version = ${before};
   `)

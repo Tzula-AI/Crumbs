@@ -62,16 +62,19 @@ export async function openReaders(models, count) {
     const page = await context.newPage()
     await page.goto(`http://127.0.0.1:${server.address().port}/`)
     await page.waitForFunction(() => 'reader' in globalThis)
+    const about = (question) => async (bytes) => {
+      const id = String(nextPicture++)
+      pictures.set(id, bytes)
+      try {
+        return await page.evaluate(([name, address]) => globalThis.reader[name](address), [question, `/picture/${id}`])
+      } finally {
+        pictures.delete(id)
+      }
+    }
     return {
-      async readPicture(bytes) {
-        const id = String(nextPicture++)
-        pictures.set(id, bytes)
-        try {
-          return await page.evaluate(async (address) => ({ vector: await globalThis.reader.lookAt(address), text: await globalThis.reader.readWords(address) }), `/picture/${id}`)
-        } finally {
-          pictures.delete(id)
-        }
-      },
+      lookAt: about('lookAt'),
+      lookAtParts: about('lookAtParts'),
+      readWords: about('readWords'),
       embedText: (words) => page.evaluate((text) => globalThis.reader.embedText(text), words),
       isolated: () => page.evaluate(() => globalThis.crossOriginIsolated)
     }

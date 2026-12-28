@@ -1,5 +1,5 @@
 import type { dataMethods } from '@shared/ipc'
-import type { ChatMessage, CrumbsApi, Item, Query, QueryResult, SaveInput, Style } from '@shared/types'
+import type { Area, ChatMessage, CrumbsApi, Item, Query, QueryResult, SaveInput, Style } from '@shared/types'
 
 export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   mediaFile(kind: 'item' | 'thumb' | 'media', id: string, page?: number): { path: string; mime: string } | null
@@ -12,13 +12,19 @@ export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   close(): Promise<void>
 }
 
+export interface PicturePart {
+  area: Area
+  vector: Float32Array
+}
+
 export interface LocalReader {
-  readonly versions: { look: string; words: string }
+  readonly versions: { look: string; words: string; parts: string }
   readonly downloadBytes: number
   isInstalled(): Promise<boolean>
   install(received: (bytes: number) => void, stopped: AbortSignal): Promise<void>
   uninstall(): Promise<void>
   lookAt(bytes: Uint8Array): Promise<Float32Array>
+  lookAtParts(bytes: Uint8Array): Promise<PicturePart[]>
   readWords(bytes: Uint8Array): Promise<string>
   embedText(words: string): Promise<Float32Array>
   close(): void

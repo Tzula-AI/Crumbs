@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { MediaExt } from '../media'
 
-export type StageName = 'look' | 'words'
+export type StageName = 'look' | 'words' | 'parts'
 
 export interface Stage {
   name: StageName

@@ -112,7 +112,14 @@ export interface Query {
 
 export type WordPlace = 'title' | 'note' | 'tags' | 'description' | 'text' | 'details'
 
-export type MatchReason = { by: 'words'; in: WordPlace[] } | { by: 'meaning' | 'look' | 'colour' | 'related' }
+export interface Area {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type MatchReason = { by: 'words'; in: WordPlace[] } | { by: 'look'; area?: Area } | { by: 'meaning' | 'colour' | 'related' }
 
 export interface QueryResult {
   items: Item[]

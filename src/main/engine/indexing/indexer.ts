@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { DatabaseSync } from 'node:sqlite'
-import type { LocalReader, PowerSource } from '../contract'
+import type { LocalReader, PicturePart, PowerSource } from '../contract'
 import { transaction } from '../database'
 import type { Library } from '../library'
 import type { MediaStore } from '../media'
@@ -28,6 +28,7 @@ export class Indexer {
   private readonly ledger: Ledger
   private readonly look: Stage
   private readonly words: Stage
+  private readonly partsOfPictures: Stage
   private readonly stages: readonly Stage[]
   private isOn = false
   private working: Promise<void> | null = null
@@ -42,7 +43,8 @@ export class Indexer {
     this.ledger = new Ledger(db, library.now, retryAfterMs)
     this.look = { name: 'look', version: reader.versions.look }
     this.words = { name: 'words', version: reader.versions.words }
-    this.stages = [this.look, this.words]
+    this.partsOfPictures = { name: 'parts', version: reader.versions.parts }
+    this.stages = [this.look, this.words, this.partsOfPictures]
     power?.whenChanged(() => this.wake())
   }
 
@@ -95,7 +97,7 @@ export class Indexer {
 
   private urgent(): Job | null {
     const wanted = { savedAfter: this.parts.library.now() - freshForMs, seqs: [...this.wanted] }
-    const stages = this.wanted.size ? [this.words, this.look] : this.stages
+    const stages = this.wanted.size ? [this.words, this.look, this.partsOfPictures] : this.stages
     for (const stage of stages) {
       const [job] = this.ledger.next(stage, 1, wanted)
       if (job) return job
@@ -140,16 +142,14 @@ export class Indexer {
     if (!this.isStillThere(job)) return
     this.ledger.begin(job)
     try {
-      const { media, reader } = this.parts
-      const bytes = await readFile(media.picturePath(job.id, { key: job.picture, ext: job.ext }))
-      const save = job.stage === this.look ? this.savingLook(job, await reader.lookAt(bytes)) : this.savingWords(job, await reader.readWords(bytes))
+      const save = await this.read(job)
       if (!this.isOn) return this.ledger.giveBack(job)
       if (!this.isStillThere(job)) return
       transaction(this.parts.db, () => {
         save()
         this.ledger.finish(job)
       })
-      if (job.stage === this.look) this.parts.scanner.changed(job.seq)
+      if (job.stage !== this.words) this.parts.scanner.changed(job.seq)
     } catch (error) {
       if (this.isOn) this.ledger.fail(job, error instanceof Error ? error.message : unreadable)
       else this.ledger.giveBack(job)
@@ -162,11 +162,22 @@ export class Indexer {
     return row !== null && row.binned_at === null && (picture === '' || library.pagesOf(seq).some(({ key }) => key === picture))
   }
 
-  private savingLook({ seq, picture, stage }: Job, vector: Float32Array): () => void {
+  private async read(job: Job): Promise<() => void> {
+    const { media, reader } = this.parts
+    const bytes = await readFile(media.picturePath(job.id, { key: job.picture, ext: job.ext }))
+    if (job.stage === this.words) return this.savingWords(job, await reader.readWords(bytes))
+    if (job.stage === this.partsOfPictures) return this.savingViews(job, 'part > 0', await reader.lookAtParts(bytes))
+    return this.savingViews(job, 'part = 0', [{ area: null, vector: await reader.lookAt(bytes) }])
+  }
+
+  private savingViews({ seq, picture }: Job, replaced: 'part = 0' | 'part > 0', views: readonly { area: PicturePart['area'] | null; vector: Float32Array }[]): () => void {
     const { db } = this.parts
     return () => {
-      db.prepare('DELETE FROM views WHERE item_seq = ? AND picture = ?').run(seq, picture)
-      db.prepare(`INSERT INTO views (item_seq, space, picture, part, format, vector) VALUES (?, ?, ?, 0, 'i8', ?)`).run(seq, stage.version, picture, smallNumbers(vector))
+      db.prepare(`DELETE FROM views WHERE item_seq = ? AND picture = ? AND ${replaced}`).run(seq, picture)
+      const insert = db.prepare(`INSERT INTO views (item_seq, space, picture, part, area, format, vector) VALUES (?, ?, ?, ?, ?, 'i8', ?)`)
+      views.forEach(({ area, vector }, at) => {
+        insert.run(seq, this.look.version, picture, area ? at + 1 : 0, area ? JSON.stringify(area) : '', smallNumbers(vector))
+      })
     }
   }
 

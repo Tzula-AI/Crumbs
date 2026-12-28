@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Closest, Scanner } from './indexing/scanner'
+import type { Found, Scanner } from './indexing/scanner'
 
 export class Vectors {
   constructor(
@@ -27,7 +27,7 @@ export class Vectors {
     return this.db.prepare('SELECT 1 FROM embeddings WHERE space = ? LIMIT 1').get(space) !== undefined
   }
 
-  closest(space: string, wanted: Float32Array, among: Iterable<number>): Promise<Closest[]> {
+  closest(space: string, wanted: Float32Array, among: Iterable<number>): Promise<Found> {
     return this.scanner.closest('embeddings', space, wanted, among)
   }
 }

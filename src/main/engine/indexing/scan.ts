@@ -1,7 +1,7 @@
 export type VectorSource = 'views' | 'embeddings'
 
 export type ScanRequest =
-  | { id: number; source: VectorSource; space: string; wanted: Float32Array; allowed: Int32Array }
+  | { id: number; source: VectorSource; space: string; wanted: Float32Array; allowed: Int32Array; partPenalty: number | null }
   | { changed: number }
 
 export interface ScanAnswer {
@@ -9,6 +9,7 @@ export interface ScanAnswer {
   seqs: Int32Array
   scores: Float32Array
   parts: Int32Array
+  typical: number
 }
 
 export function scan(): void {
@@ -16,6 +17,7 @@ export function scan(): void {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
   const forgetAfterMs = 5 * 60_000
   const largest = 127
+  const mostFound = 1000
   const roomToGrow = 1.25
   const db = new DatabaseSync(workerData as string, { readOnly: true })
   const columns = {
@@ -110,29 +112,43 @@ export function scan(): void {
     }
   }
 
-  function answer({ id, source, space, wanted, allowed }: Extract<ScanRequest, { id: number }>): void {
+  function answer({ id, source, space, wanted, allowed, partPenalty }: Extract<ScanRequest, { id: number }>): void {
     const { size, vectors, lengths, parts, rowsOf } = open(source, space)
-    const found: { seq: number; score: number; part: number }[] = []
-    for (const seq of size === wanted.length ? allowed : []) {
-      let best = -Infinity
-      let part = 0
-      for (const row of rowsOf.get(seq) ?? []) {
+    const best = new Float32Array(allowed.length).fill(-Infinity)
+    const bestPart = new Int32Array(allowed.length)
+    const inFours = size - (size % 4)
+    let sumOfBest = 0
+    let count = 0
+    for (let item = 0; size === wanted.length && item < allowed.length; item++) {
+      for (const row of rowsOf.get(allowed[item]) ?? []) {
+        if (parts[row] && partPenalty === null) continue
         let sum = 0
-        for (let at = 0, from = row * size; at < size; at++, from++) sum += vectors[from] * wanted[at]
-        const score = sum / lengths[row]
-        if (score > best) {
-          best = score
-          part = parts[row]
+        const start = row * size
+        for (let at = 0; at < inFours; at += 4) {
+          const from = start + at
+          sum += vectors[from] * wanted[at] + vectors[from + 1] * wanted[at + 1] + vectors[from + 2] * wanted[at + 2] + vectors[from + 3] * wanted[at + 3]
+        }
+        for (let at = inFours; at < size; at++) sum += vectors[start + at] * wanted[at]
+        const score = sum / lengths[row] - (parts[row] ? partPenalty! : 0)
+        if (score > best[item]) {
+          best[item] = score
+          bestPart[item] = parts[row]
         }
       }
-      if (best > -Infinity) found.push({ seq, score: best, part })
+      if (best[item] === -Infinity) continue
+      sumOfBest += best[item]
+      count++
     }
-    found.sort((one, other) => other.score - one.score || other.seq - one.seq)
+    const least = count > mostFound ? best.slice().sort()[best.length - mostFound] : -Infinity
+    const found: number[] = []
+    for (let item = 0; item < best.length; item++) if (best[item] > -Infinity && best[item] >= least) found.push(item)
+    found.sort((one, other) => best[other] - best[one] || allowed[other] - allowed[one])
     const reply: ScanAnswer = {
       id,
-      seqs: Int32Array.from(found, ({ seq }) => seq),
-      scores: Float32Array.from(found, ({ score }) => score),
-      parts: Int32Array.from(found, ({ part }) => part)
+      seqs: Int32Array.from(found, (item) => allowed[item]),
+      scores: Float32Array.from(found, (item) => best[item]),
+      parts: Int32Array.from(found, (item) => bestPart[item]),
+      typical: count ? sumOfBest / count : 0
     }
     parentPort!.postMessage(reply, [reply.seqs.buffer, reply.scores.buffer, reply.parts.buffer] as ArrayBuffer[])
   }

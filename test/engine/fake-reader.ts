@@ -1,4 +1,4 @@
-import type { LocalReader } from '../../src/main/engine/contract'
+import type { LocalReader, PicturePart } from '../../src/main/engine/contract'
 
 const meanings: [words: RegExp, color: string, axis: number][] = [
   [/cat|pet/, '200,90,40', 0],
@@ -7,13 +7,14 @@ const meanings: [words: RegExp, color: string, axis: number][] = [
 const axes = [0, 1, 2]
 
 export class FakeReader implements LocalReader {
-  versions = { look: 'fake/1', words: 'fake-words/1' }
+  versions = { look: 'fake/1', words: 'fake-words/1', parts: 'fake-parts/1' }
   readonly downloadBytes = 100
   installed = false
   closed = 0
   readonly looked: Uint8Array[] = []
   readonly readWordsOf: Uint8Array[] = []
   readonly asked: string[] = []
+  partsOf: (bytes: Uint8Array) => PicturePart[] = () => []
   words: (bytes: Uint8Array) => string = () => ''
   beforeReading: () => Promise<void> = async () => undefined
   beforeWords: () => Promise<void> = async () => undefined
@@ -36,6 +37,9 @@ export class FakeReader implements LocalReader {
     const color = bytes.subarray(12, 15).join()
     const axis = meanings.find(([, known]) => known === color)?.[2] ?? 2
     return Float32Array.from(axes, (at) => (at === axis ? 1 : 0))
+  }
+  async lookAtParts(bytes: Uint8Array) {
+    return this.partsOf(bytes)
   }
   async readWords(bytes: Uint8Array) {
     this.readWordsOf.push(bytes)

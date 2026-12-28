@@ -1,4 +1,5 @@
 import { Tokenizer } from '@huggingface/tokenizers'
+import { areasOf, type Area } from './areas'
 import { Model } from './onnx'
 
 const edge = 224
@@ -9,12 +10,18 @@ const pictureModel = new Model('pictures.onnx')
 const wordModel = new Model('words.onnx')
 let tokenizer: Promise<Tokenizer> | null = null
 
-export async function meaningOfPicture(picture: ImageBitmap): Promise<number[]> {
+export async function meaningOfParts(picture: ImageBitmap): Promise<{ area: Area; vector: number[] }[]> {
+  const parts: { area: Area; vector: number[] }[] = []
+  for (const area of areasOf(picture.width, picture.height)) parts.push({ area, vector: await meaningOfPicture(picture, area) })
+  return parts
+}
+
+export async function meaningOfPicture(picture: ImageBitmap, area: Area = { x: 0, y: 0, width: picture.width, height: picture.height }): Promise<number[]> {
   const pen = new OffscreenCanvas(edge, edge).getContext('2d', { willReadFrequently: true })!
   pen.fillStyle = '#ffffff'
   pen.fillRect(0, 0, edge, edge)
   pen.imageSmoothingQuality = 'high'
-  pen.drawImage(picture, 0, 0, edge, edge)
+  pen.drawImage(picture, area.x, area.y, area.width, area.height, 0, 0, edge, edge)
   const { data } = pen.getImageData(0, 0, edge, edge)
   const input = new Float32Array(3 * edge * edge)
   for (let pixel = 0; pixel < edge * edge; pixel++) {

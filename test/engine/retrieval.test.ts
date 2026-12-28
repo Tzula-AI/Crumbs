@@ -9,12 +9,13 @@ const blue: Rgb = [40, 40, 200]
 
 function readerSeeing(looks: (bytes: Uint8Array) => number[], embed: () => Promise<number[]>): LocalReader {
   return {
-    versions: { look: 'fake/1', words: 'fake-words/1' },
+    versions: { look: 'fake/1', words: 'fake-words/1', parts: 'fake-parts/1' },
     downloadBytes: 1,
     isInstalled: async () => true,
     install: async () => undefined,
     uninstall: async () => undefined,
     lookAt: async (bytes) => Float32Array.from(looks(bytes)),
+    lookAtParts: async () => [],
     readWords: async () => '',
     embedText: async () => Float32Array.from(await embed()),
     close: () => undefined

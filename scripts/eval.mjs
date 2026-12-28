@@ -2,13 +2,16 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { data, loadTools } from './eval-tools.mjs'
+import { cache, data, loadTools } from './eval-tools.mjs'
 
 const baselineFile = join(data, 'baseline.json')
 const itemsForSpeed = 20_000
 const { buildCorpus, answersIn, timesAt, scoreOf, tableOf, unpack } = await loadTools()
 const corpus = buildCorpus(JSON.parse(await readFile(join(data, 'museum.json'), 'utf8')))
-const outputs = unpack(JSON.parse(await readFile(join(data, 'outputs.json'), 'utf8')), new Int8Array(await readFile(join(data, 'outputs.bin'))))
+const packed = unpack(JSON.parse(await readFile(join(data, 'outputs.json'), 'utf8')), {
+  whole: new Int8Array(await readFile(join(data, 'outputs.bin'))), parts: await readFile(join(data, 'parts.bin'))
+})
+const outputs = process.argv.includes('exact') ? JSON.parse(await readFile(join(cache, 'exact.json'), 'utf8')) : packed
 const baseline = JSON.parse(await readFile(baselineFile, 'utf8').catch(() => 'null'))
 
 const spread = (times) => {

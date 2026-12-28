@@ -4,7 +4,7 @@ import { readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { BrowserWindow, session, type Session } from 'electron'
-import type { LocalReader } from '../engine/contract'
+import type { LocalReader, PicturePart } from '../engine/contract'
 import { downloadAll } from './download'
 import { modelFiles, modelVersions } from './manifest'
 
@@ -66,6 +66,11 @@ export class OnDeviceReader implements LocalReader {
     return Float32Array.from(await this.askAbout<number[]>('lookAt', bytes))
   }
 
+  async lookAtParts(bytes: Uint8Array): Promise<PicturePart[]> {
+    const parts = await this.askAbout<{ area: PicturePart['area']; vector: number[] }[]>('lookAtParts', bytes)
+    return parts.map(({ area, vector }) => ({ area, vector: Float32Array.from(vector) }))
+  }
+
   readWords(bytes: Uint8Array): Promise<string> {
     return this.askAbout<string>('readWords', bytes)
   }
@@ -81,7 +86,7 @@ export class OnDeviceReader implements LocalReader {
     void window?.then((open) => open.destroy()).catch(() => undefined)
   }
 
-  private async askAbout<T>(question: 'lookAt' | 'readWords', bytes: Uint8Array): Promise<T> {
+  private async askAbout<T>(question: 'lookAt' | 'lookAtParts' | 'readWords', bytes: Uint8Array): Promise<T> {
     const id = randomUUID()
     this.pictures.set(id, bytes)
     try {
