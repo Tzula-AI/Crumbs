@@ -153,3 +153,12 @@ npm run hooks
 </details>
 
 Arc UI components in `src/renderer/src/components/arc` are MIT licensed copies, added with `node scripts/vendor-arc.mjs <name>`.
+
+## Star history
+
+<a href="https://www.star-history.com/#Tzula-AI/crumbs&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Tzula-AI/crumbs&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=Tzula-AI/crumbs&type=Date" width="100%" alt="A chart of GitHub stars over time.">
+  </picture>
+</a>
