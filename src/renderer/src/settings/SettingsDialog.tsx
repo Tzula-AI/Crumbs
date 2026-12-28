@@ -26,7 +26,8 @@ const THEMES = [{ value: 'system', label: 'Match system' }, { value: 'light', la
 const AGENT_ACCESS = [{ value: 'off', label: 'Off' }, { value: 'read', label: 'Read' }, { value: 'read-and-save', label: 'Read and save' }]
 const SHORTCUTS = [
   { key: 'shortcutCapture', label: 'Capture', fallback: 'CommandOrControl+Shift+1' },
-  { key: 'shortcutSearch', label: 'Search Crumbs', fallback: 'Alt+Shift+F' }
+  { key: 'shortcutSearch', label: 'Search Crumbs', fallback: 'Alt+Shift+F' },
+  { key: 'shortcutCopied', label: 'Save what you copied', fallback: 'CommandOrControl+Shift+2' }
 ] as const
 const PLAN_SEEN = 'crumbs.chatgptPlanSeen'
 
@@ -219,7 +220,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
   useEffect(() => {
     void window.crumbs.shortcutProblems().then(setHeld)
     return window.crumbs.onShortcutProblemsChange(setHeld)
-  }, [settings.shortcutCapture, settings.shortcutSearch])
+  }, [settings.shortcutCapture, settings.shortcutSearch, settings.shortcutCopied])
   const save = (patch: SettingsPatch) => void saveSettings(patch).then(() => setProblem(''), error => setProblem(problemText(error)))
 
   return <div className={styles.body}>

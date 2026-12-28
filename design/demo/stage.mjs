@@ -1,170 +1,115 @@
-import { corner, cornerPng, cornerSrc, siteMarkup } from './site.mjs'
-import { agentMarkup } from './agent.mjs'
+import { desktopMarkup, marqueeOver, pickUp } from './desktop.mjs'
 import { CARRY_BRAND_MARKS, LIBRARY_PAGE } from './staging.mjs'
 import { cues } from './story.mjs'
 
 const VIEW = { width: 1200, height: 607 }
-const REST = { x: VIEW.width / 2, y: VIEW.height / 2, z: 1 }
-const PILL = { x: VIEW.width / 2, y: VIEW.height - 48 }
-const FLIGHT_MS = 520
+const REST = { x: VIEW.width / 2, y: VIEW.height / 2, z: 1, rx: 0, ry: 0 }
 
 const $ = (id) => document.getElementById(id)
-const frames = { library: $('library'), overlay: $('overlay'), dock: $('dock') }
+const [library, button] = [$('library'), $('button')]
 const ease = (p) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2)
 const mix = (from, to, p) => from + (to - from) * p
 
 let camera = { ...REST }
 let cameraMove = null
-let cursor = { x: 980, y: 520 }
+let cursor = { x: 300, y: 640 }
 let cursorMove = null
-let isPressed = false
-let saved = null
-const heard = { overlay: {}, dock: {} }
+let pressedAt = null
 
-function bridge(name, known) {
-  return new Proxy(known, {
-    get: (own, key) => own[key] ?? (key.startsWith('on') ? (listener) => { heard[name][key] = listener; return () => {} } : () => {})
-  })
+window.filmCrumbs = () => {
+  const silent = new Proxy({}, { get: () => () => {} })
+  return { platform: 'darwin', saveFiles: async () => [], capture: new Proxy({ button: silent }, { get: (own, key) => own[key] ?? (() => {}) }) }
 }
 
-const picturePart = () => ({ id: 'picture', name: 'Picture', kind: 'picture', bounds: worldRect($('picture')) })
-const cardPart = () => ({ id: 'card', name: 'Card', kind: 'card', bounds: worldRect($('card')) })
-const holds = ({ x, y, width, height }, point) => point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
+function dragOverButton(kind) {
+  const data = new button.contentWindow.DataTransfer()
+  data.items.add(new button.contentWindow.File(['screenshot'], 'Screenshot.png', { type: 'image/png' }))
+  button.contentDocument.querySelector('.orb').dispatchEvent(new button.contentWindow.DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data }))
+}
 
-const overlay = bridge('overlay', {
-  async picture() {
-    const pen = new OffscreenCanvas(VIEW.width, VIEW.height).getContext('2d')
-    pen.drawImage(await createImageBitmap(await (await fetch(await window.filmPicture())).blob()), 0, 0, VIEW.width, VIEW.height)
-    const { data } = pen.getImageData(0, 0, VIEW.width, VIEW.height)
-    for (let at = 0; at < data.length; at += 4) [data[at], data[at + 2]] = [data[at + 2], data[at]]
-    return { ...VIEW, bgra: data }
+function goTo(place) {
+  library.contentWindow.location.hash = place
+}
+
+function write(find) {
+  const field = library.contentDocument.querySelector(find)
+  field.spellcheck = false
+  library.focus()
+  field.focus()
+}
+
+const acts = {
+  pile: () => $('desktop').classList.add('is-piling'),
+  press() { pressedAt = { ...cursor } },
+  pickUp() {
+    pressedAt = null
+    pickUp($('desktop'))
   },
-  async partsAt(point) {
-    return [picturePart(), cardPart()].filter(({ bounds }) => holds(bounds, point))
+  hoverButton: () => dragOverButton('dragenter'),
+  drop() {
+    $('desktop').querySelector('.carried').classList.add('is-dropped')
+    dragOverButton('drop')
   },
-  save({ part }) {
-    frames.overlay.classList.remove('is-live')
-    heard.overlay.onFlight({ thumb: cornerSrc, from: part.bounds, to: PILL })
-    void keep()
-    setTimeout(() => {
-      heard.overlay.onClear()
-      frames.dock.classList.remove('is-away')
-      heard.dock.onView({ view: 'note', saved: { look: 'picture', thumb: cornerSrc }, message: '' })
-      frames.dock.focus()
-    }, FLIGHT_MS)
-  }
-})
-
-const dock = bridge('dock', {
-  changeDraft({ note }) {
-    if (saved) saved.note = note
+  library() {
+    for (const id of ['desktop', 'button', 'cursor']) $(id).classList.add('is-away')
+    $('crumbs').classList.remove('is-away')
   },
-  closeNote() {
-    heard.dock.onView({ view: 'saved' })
+  search() {
+    write('input[type="search"]')
   },
-  dismiss() {
-    frames.dock.classList.add('is-away')
-  }
-})
-
-async function keep() {
-  const { crumbs } = frames.library.contentWindow
-  saved = await crumbs.save({ kind: 'image', bytes: await cornerPng(), pageTitle: corner.title, source: corner.source, pageUrl: corner.url })
-  Object.assign(saved, { tags: corner.tags, colorsByDominance: corner.colors, aiSummary: corner.summary })
-}
-
-window.filmCrumbs = () => new Proxy({ platform: 'darwin', capture: { overlay, dock, showProblem() {} } }, {
-  get: (own, key) => own[key] ?? frames.library.contentWindow.crumbs?.[key]
-})
-
-function fromScreen({ x, y, width, height }) {
-  return { x: (x - VIEW.width / 2) / camera.z + camera.x, y: (y - VIEW.height / 2) / camera.z + camera.y, width: width / camera.z, height: height / camera.z }
-}
-
-const toScreen = ({ x, y }) => ({ x: (x - camera.x) * camera.z + VIEW.width / 2, y: (y - camera.y) * camera.z + VIEW.height / 2 })
-
-function worldRect(element) {
-  const inside = element.ownerDocument.defaultView.frameElement
-  const rect = element.getBoundingClientRect()
-  if (!inside) return fromScreen(rect)
-  const outer = worldRect(inside)
-  const scale = outer.width / inside.clientWidth
-  return { x: outer.x + rect.x * scale, y: outer.y + rect.y * scale, width: rect.width * scale, height: rect.height * scale }
-}
-
-function found({ within, find, text, nth = 0 }) {
-  const root = within ? frames[within].contentDocument : document
-  const matches = [...root.querySelectorAll(find)].filter((element) => text === undefined || element.textContent.trim() === text)
-  const element = matches.at(nth)
-  if (!element) throw new Error(`Nothing on the page matches ${find}${text === undefined ? '' : ` with the text ${text}`}`)
-  return element
-}
-
-function pointOf(target) {
-  if (!target.find) return { x: target.x, y: target.y }
-  const { x, y, width, height } = worldRect(found(target))
-  const [across = 0.5, down = 0.5] = target.at ?? []
-  return { x: x + width * across + (target.dx ?? 0), y: y + height * down + (target.dy ?? 0) }
-}
-
-function tween(move, t) {
-  const p = Math.min(1, Math.max(0, (t - move.t) / move.over))
-  return { p, eased: ease(p), isDone: p >= 1 }
+  chat() {
+    goTo('#/chat')
+    setTimeout(write, 60, 'textarea')
+  },
+  board: () => [...library.contentDocument.querySelectorAll('button')].find((found) => found.textContent === 'Open board').click()
 }
 
 function showCaption(words) {
   const line = $('caption').firstElementChild
   line.classList.add('is-away')
   setTimeout(() => {
-    line.innerHTML = words
-    line.classList.toggle('is-away', !words)
-  }, 200)
+    line.textContent = words
+    line.classList.remove('is-away')
+  }, line.textContent ? 160 : 0)
 }
 
-const acts = {
-  capture() {
-    frames.overlay.classList.add('is-live')
-    heard.overlay.onOpen({ mode: 'part', size: VIEW, pointer: cursor, barCenter: PILL, buttonCenter: null, showsLetters: true, lastArea: null, pageThumbs: [] })
-  },
-  show: (id) => $(id).classList.remove('is-away'),
-  hide: (id) => $(id).classList.add('is-away'),
-  brief: () => { $('agent').innerHTML = agentMarkup(frames.library.contentDocument.querySelectorAll('[data-piece]').length) },
-  library: () => frames.library.contentWindow.location.assign('#/')
-}
-
-function begin(cue, inputs) {
-  if (cue.caption !== undefined) showCaption(cue.caption)
-  if (cue.camera) cameraMove = { t: cue.t, over: cue.over, from: camera, to: { ...REST, ...cue.camera } }
-  if (cue.move) cursorMove = { t: cue.t, over: cue.over, from: cursor, to: pointOf(cue.move) }
-  if (cue.act) acts[cue.act](cue.with)
-  if (cue.press !== undefined) {
-    isPressed = cue.press
-    inputs.push({ kind: cue.press ? 'down' : 'up' })
+function begin(cue, keys) {
+  if (cue.caption) showCaption(cue.caption)
+  if (cue.camera) {
+    const to = { ...REST, ...cue.camera }
+    if (!cue.over) camera = to
+    cameraMove = cue.over ? { ...cue, from: camera, to } : null
   }
-  if (cue.key) inputs.push({ kind: 'key', key: cue.key })
+  if (cue.move) cursorMove = { ...cue, from: cursor, to: cue.move }
+  if (cue.act) acts[cue.act]()
+  if (cue.key) keys.push(cue.key)
+}
+
+function progress({ t: start, over, isEven }, t) {
+  const p = Math.min(1, Math.max(0, (t - start) / over))
+  return isEven ? p : ease(p)
 }
 
 let next = 0
 
 function seek(t) {
-  const inputs = []
-  while (next < cues.length && cues[next].t <= t + 1e-6) begin(cues[next++], inputs)
+  const keys = []
+  while (next < cues.length && cues[next].t <= t + 1e-6) begin(cues[next++], keys)
   if (cameraMove) {
-    const { eased, isDone } = tween(cameraMove, t)
+    const p = progress(cameraMove, t)
     const { from, to } = cameraMove
-    camera = { x: mix(from.x, to.x, eased), y: mix(from.y, to.y, eased), z: mix(from.z, to.z, eased) }
-    if (isDone) cameraMove = null
+    camera = Object.fromEntries(Object.keys(REST).map((axis) => [axis, mix(from[axis], to[axis], p)]))
   }
   if (cursorMove) {
-    const { p, eased, isDone } = tween(cursorMove, t)
+    const p = progress(cursorMove, t)
     const { from, to } = cursorMove
-    const bow = Math.sin(Math.PI * p) * Math.min(26, Math.hypot(to.x - from.x, to.y - from.y) * 0.07)
-    cursor = { x: mix(from.x, to.x, eased), y: mix(from.y, to.y, eased) + (isDone ? 0 : bow) }
-    if (isDone) cursorMove = null
+    cursor = { x: mix(from.x, to.x, p), y: mix(from.y, to.y, p) }
   }
-  $('world').style.transform = `translate(${VIEW.width / 2 - camera.x * camera.z}px, ${VIEW.height / 2 - camera.y * camera.z}px) scale(${camera.z})`
-  $('cursor').style.transform = `translate(${cursor.x}px, ${cursor.y}px) scale(${isPressed ? 0.88 : 1})`
-  return { mouse: toScreen(cursor), inputs }
+  if (pressedAt) marqueeOver($('desktop'), pressedAt, cursor)
+  const tilt = camera.rx || camera.ry ? ` rotateX(${camera.rx}deg) rotateY(${camera.ry}deg)` : ''
+  $('world').style.transform = `translate(${VIEW.width / 2}px, ${VIEW.height / 2}px)${tilt} scale(${camera.z}) translate(${-camera.x}px, ${-camera.y}px)`
+  for (const follower of [$('cursor'), $('desktop').querySelector('.carried')]) follower.style.translate = `${cursor.x}px ${cursor.y}px`
+  return keys
 }
 
 function settled(check) {
@@ -174,13 +119,15 @@ function settled(check) {
   return promise
 }
 
-$('site').innerHTML = siteMarkup
-frames.library.src = `${LIBRARY_PAGE}&theme=dark`
-await settled(() => frames.library.contentDocument?.querySelector('[data-index]'))
-await frames.library.contentWindow.crumbs.moveToBin(CARRY_BRAND_MARKS)
-frames.overlay.src = '/capture.html#overlay'
-frames.dock.src = '/capture.html#dock'
-await settled(() => heard.overlay.onOpen && heard.dock.onView && frames.library.contentDocument?.querySelector('[data-index]'))
+library.src = `${LIBRARY_PAGE}&theme=dark`
+await settled(() => library.contentDocument?.querySelector('[data-index]'))
+const { crumbs } = library.contentWindow
+const { items } = await crumbs.query({})
+const isScreenshot = ({ id, type, thumb }) => thumb && (type === 'image' || type === 'component') && !CARRY_BRAND_MARKS.includes(id)
+await crumbs.moveToBin(items.filter((item) => !isScreenshot(item)).map(({ id }) => id))
+$('desktop').innerHTML = desktopMarkup(items.filter(isScreenshot).map(({ thumb }) => thumb))
+button.src = '/capture.html#button'
+await settled(() => button.contentDocument?.querySelector('.orb') && library.contentDocument?.querySelector('[data-index]'))
 await document.fonts.ready
 
 window.film = { seek, length: cues.at(-1).t }

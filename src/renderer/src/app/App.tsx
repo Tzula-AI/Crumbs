@@ -38,7 +38,7 @@ function Shell() {
   const { boards, settings } = useAppData()
   const search = useRef<HTMLInputElement>(null)
   const board = route.view === 'board' ? boards.find(entry => entry.id === route.boardId) : undefined
-  const dragging = useIncoming(route.view === 'board' ? route.boardId : '')
+  const dragging = useIncoming(route)
   useTheme()
   useEffect(() => sound.stop(), [route.view, route.boardId, route.styleId, route.chatId])
 

@@ -399,6 +399,7 @@ test('a question about a board starts from its items, and attached pictures are 
   expect(data.this_question_is_about).toMatchObject({ board: 'Kitchen', holds: 1, items: [nameOf(sent[0], 'Board vase')] })
   expect(data.attached_to_this_question).toEqual([nameOf(sent[0], 'Old lamp')])
   expect(data.items.slice(0, 2).map(({ title }: Body) => title)).toEqual(['Old lamp', 'Board vase'])
+  expect(data.items.slice(0, 2).map(({ on_boards }: Body) => on_boards)).toEqual([undefined, ['Kitchen']])
   const parts = sent[0].messages.at(-1).content
   expect(parts[1].text).toBe(`${nameOf(sent[0], 'Old lamp')}:`)
   expect(parts[2].type).toBe('image_url')

@@ -5,21 +5,23 @@
   </picture>
 </h1>
 
-<p align="center">Save what you see, hear or copy on your computer and find it again.</p>
+<p align="center">Your screenshots pile up on the desktop with names you can't search. Crumbs keeps them in one place, finds them by what's in them, and groups them.</p>
 
 <p align="center"><a href="https://github.com/Tzula-AI/crumbs/releases">Download for Mac, Windows and Linux</a></p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="A picture on a web page is saved with one click, found again by words and by colour, put on a board, and the board is sent to an AI agent.">
+  <img src="docs/demo.gif" width="100%" alt="A desktop fills with screenshots that all have the same kind of name. They are dropped on Crumbs, one is found by typing poster with a red circle, and all posters are grouped on one board with one sentence.">
 </p>
 
 <p align="center"><a href="docs/demo.mp4">Watch the same film as a video</a></p>
 
 ## What it does
 
-**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them.
+**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them. The plus button writes a note, adds a link or adds files. Ctrl+Shift+2 (⇧⌘2) saves what you copied in any app: a picture, files, a link, text or a colour. Crumbs reads the clipboard only when you ask, and never saves what a password manager marked as secret.
 
 **Find.** Search by words, meaning, type or colour, or press Return to ask a question about what you saved. Alt+Shift+F (⌥⇧F) searches from anywhere.
+
+**Get ideas.** Tell the chat "create a moodboard for a slow Sunday morning". It picks what fits from your library, puts it on a board, names the direction and adds ideas to take it further. It can also group, tag and rename things, and every change has an undo. This needs an AI service.
 
 **Look.** Click a picture or press F to see it in full size. On a video, F or the button makes it full screen.
 
@@ -60,8 +62,8 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.8-linux-x64.tar.gz
-./Crumbs-0.1.8-linux-x64/install.sh
+tar -xzf Crumbs-0.1.9-linux-x64.tar.gz
+./Crumbs-0.1.9-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
@@ -88,6 +90,7 @@ Chromium and Firefox are tested on Linux. The others are set up from the folders
 | Anywhere | Does |
 |---|---|
 | Ctrl+Shift+1 (⇧⌘1) | Open the overlay to save something |
+| Ctrl+Shift+2 (⇧⌘2) | Save what you copied |
 | Alt+Shift+F (⌥⇧F) | Search |
 
 | In the overlay | Does |

@@ -27,12 +27,15 @@ export function makeFakeChat({ scenario, items, matches, aiReady, changed, makeB
 
   function replyTo(question: ChatQuestion, earlier: ChatMessage[]): Pick<ChatMessage, 'text' | 'items'> & Partial<ChatMessage> {
     const asked = question.text.toLowerCase()
-    if (/group|board/.test(asked) && !question.about) {
-      const id = makeBoard('Warm colours', WARMER)
+    const wanted = /^group all my (\w+?)s?\b/.exec(asked)?.[1]
+    const grouped = wanted ? items().filter(item => item.tags.includes(wanted)) : []
+    if (wanted && grouped.length) {
+      const name = `${wanted[0].toUpperCase()}${wanted.slice(1)}s`
+      const id = makeBoard(name, grouped.map(item => item.id))
       return {
-        text: 'I put the five warm ones together. The **rust sofa** and the **terracotta vases** set the tone, and the thermostat dial joins them for its peach ring.',
-        items: picked(WARMER),
-        changes: [{ id: `x${++counter}`, text: `Made the board Warm colours with ${WARMER.length} things`, group: { kind: 'board', id, name: 'Warm colours' }, isUndone: false }]
+        text: `All ${grouped.length} are on one board now, from the **${grouped[0].title.toLowerCase()}** to the **${grouped.at(-1)!.title.toLowerCase()}**. Heavy type and one strong colour run through most of them.`,
+        items: grouped,
+        changes: [{ id: `x${++counter}`, text: `Made the board ${name} with ${grouped.length} things`, group: { kind: 'board', id, name }, isUndone: false }]
       }
     }
     if (question.itemIds?.length || question.about) {

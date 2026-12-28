@@ -264,6 +264,7 @@ export class LibraryConversation {
 
   private factsAbout(item: Item): Record<string, unknown> {
     this.described.add(item.id)
+    const boards = this.parts.overview.boards().flatMap(({ id, name }) => (item.boardIds.includes(id) ? [name] : []))
     return {
       id: this.nameOf(item),
       type: item.type,
@@ -277,6 +278,7 @@ export class LibraryConversation {
       fonts: item.component?.fonts.map(({ family, weight, sizePx }) => `${family} ${weight} ${sizePx}px`).slice(0, 4),
       seconds: item.durationMs ? Math.round(item.durationMs / 1000) : undefined,
       from: item.source || undefined,
+      on_boards: boards.length ? boards : undefined,
       saved: new Date(item.createdAt).toString().slice(0, 15)
     }
   }

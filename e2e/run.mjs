@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron } from 'playwright'
+import { checkClipboard } from './clipboard.mjs'
 import { openPrivateDesktop } from './private-desktop.mjs'
 
 const shots = join(import.meta.dirname, 'shots')
-await mkdir(shots, { recursive: true })
+await mkdir(join(shots, 'clipboard'), { recursive: true })
 const userData = await mkdtemp(join(tmpdir(), 'crumbs-e2e-'))
 const packaged = process.env.CRUMBS_APP
 const appDir = process.env.CRUMBS_APP_DIR ?? join(import.meta.dirname, '..')
@@ -129,6 +130,10 @@ const openTestPage = () => session.app.evaluate(async ({ BrowserWindow }, { file
 }, { file: join(import.meta.dirname, 'page.html'), at: PAGE })
 const inTestPage = (code) => session.app.evaluate(({ BrowserWindow }, script) =>
   BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('page.html')).webContents.executeJavaScript(script, true), code)
+const useTheme = async (theme) => {
+  await Promise.all(session.app.windows().map((window) => window.emulateMedia({ colorScheme: theme })))
+  await sleep(450)
+}
 const countOf = async () => (await items()).total
 
 try {
@@ -139,6 +144,19 @@ try {
   const canCapture = isAllowed && isRoomy
   const captureStep = canCapture ? step : async (name) => console.log(`--  ${name} (${isAllowed ? 'the screen is too small' : 'no screen permission'})`)
   await until('library shown', () => isShown('library.html'))
+
+  await step('the empty library offers to add something', async () => {
+    const { library } = session
+    await library.evaluate(() => window.crumbs.updateSettings({ hasFinishedSetup: true }))
+    await library.reload()
+    await library.getByRole('button', { name: 'Add something' }).waitFor()
+    for (const theme of ['dark', 'light']) {
+      await useTheme(theme)
+      screenShot(`clipboard/empty-library-${theme}`)
+    }
+    await library.evaluate(() => window.crumbs.updateSettings({ hasFinishedSetup: false }))
+    await library.reload()
+  })
 
   await captureStep('the tutorial saves its practice picture and finds it again', async () => {
     const tutorial = session.library
@@ -177,6 +195,8 @@ try {
     screenShot('tutorial-extension')
     await tutorial.getByRole('button', { name: /^(Not now|Next)$/ }).click()
     await tutorial.getByRole('heading', { name: 'The overlay saves more' }).waitFor()
+    await sleep(500)
+    screenShot('clipboard/tutorial')
     assert.equal((await session.library.evaluate(() => window.crumbs.extensionStatus())).isOn, false)
   })
   await openTestPage()
@@ -504,6 +524,10 @@ try {
     assert.deepEqual(kinds, ['file', 'image', 'link', 'note', 'sound'])
   })
 
+  await checkClipboard({
+    session, desktop, step, until, press, items, newest, countOf, isShown, screenShot, useTheme, untilNoteIsReady, closeNote, folder: userData
+  })
+
   await step('sent to an agent, saves arrive as files with their details', async () => {
     await session.app.evaluate(({ app, shell }) => {
       app.getApplicationNameForProtocol = (link) => (link === 'codex://' ? 'Codex' : '')
@@ -656,9 +680,9 @@ try {
   })
 
   await step('shortcuts are registered and boards survive a restart', async () => {
-    const { shortcutCapture, shortcutSearch } = await session.library.evaluate(() => window.crumbs.settings())
-    const registered = await session.app.evaluate(({ globalShortcut }, keys) => keys.map((key) => globalShortcut.isRegistered(key)), [shortcutCapture, shortcutSearch])
-    assert.deepEqual(registered, [true, true])
+    const { shortcutCapture, shortcutSearch, shortcutCopied } = await session.library.evaluate(() => window.crumbs.settings())
+    const registered = await session.app.evaluate(({ globalShortcut }, keys) => keys.map((key) => globalShortcut.isRegistered(key)), [shortcutCapture, shortcutSearch, shortcutCopied])
+    assert.deepEqual(registered, [true, true, true])
     if (!canCapture) return
     const [board] = await session.library.evaluate(() => window.crumbs.boards())
     assert.deepEqual([board.name, board.count], ['Posters', 1])

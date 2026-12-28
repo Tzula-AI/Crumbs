@@ -3,6 +3,7 @@ import { motion } from 'motion/react'
 import { AppWindow, ArrowDownToLine, AudioLines, Monitor, Music, Pipette, Repeat, Snowflake, Type, Video, type LucideIcon } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/arc/button/button'
+import { SECRET_COPY } from '@shared/copied'
 import type { Flight, OverlayExtras, OverlayOpening, Part, PickMode, Point, Rect, Size } from '@shared/capture'
 import { readDropped } from './dropped'
 import { startLevel } from './levels'
@@ -222,6 +223,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
     if (!event.clipboardData) return
     event.preventDefault()
     const { files, inputs } = await readDropped(event.clipboardData)
+    if (await window.crumbs.isCopySecret()) return window.crumbs.capture.showProblem(SECRET_COPY)
     if (files.length) await overlay.saveFiles(files).catch((error: unknown) => error instanceof Error && window.crumbs.capture.showProblem(error.message))
     else if (inputs.length) overlay.saveDropped(inputs)
   }

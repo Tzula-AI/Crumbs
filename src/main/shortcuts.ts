@@ -1,7 +1,7 @@
 import { globalShortcut } from 'electron'
 import type { Settings, ShortcutName } from '@shared/types'
 
-export const shortcutNames = ['shortcutCapture', 'shortcutSearch'] as const satisfies ShortcutName[]
+export const shortcutNames = ['shortcutCapture', 'shortcutSearch', 'shortcutCopied'] as const satisfies ShortcutName[]
 
 interface ShortcutsOptions {
   actions: Record<ShortcutName, () => void>
@@ -17,7 +17,7 @@ function claim(accelerator: string, action: () => void): boolean {
 }
 
 export class Shortcuts {
-  private wanted: Pick<Settings, ShortcutName> = { shortcutCapture: '', shortcutSearch: '' }
+  private wanted: Pick<Settings, ShortcutName> = { shortcutCapture: '', shortcutSearch: '', shortcutCopied: '' }
   private missing: ShortcutName[] = []
   private isRecording = false
 
@@ -28,7 +28,8 @@ export class Shortcuts {
   }
 
   apply(settings: Pick<Settings, ShortcutName>): void {
-    this.wanted = { shortcutCapture: settings.shortcutCapture, shortcutSearch: settings.shortcutSearch }
+    const { shortcutCapture, shortcutSearch, shortcutCopied } = settings
+    this.wanted = { shortcutCapture, shortcutSearch, shortcutCopied }
     this.claimAll()
   }
 

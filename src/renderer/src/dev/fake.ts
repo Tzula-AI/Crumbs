@@ -215,7 +215,7 @@ let settings: Settings = {
   aiAccess: scenario.has('signedin') || scenario.has('signedout') ? 'account' : 'key', aiAccountName: scenario.has('signedin') ? ACCOUNT : '',
   aiBaseUrl: providerPresets.openai.baseUrl, aiModel: providerPresets.openai.model, embedModel: providerPresets.openai.embedModel,
   hasKey: !unset && !scenario.has('private') && !scenario.has('signedin') && !scenario.has('signedout'),
-  shortcutCapture: 'CommandOrControl+Shift+1', shortcutSearch: 'Alt+Shift+F',
+  shortcutCapture: 'CommandOrControl+Shift+1', shortcutSearch: 'Alt+Shift+F', shortcutCopied: 'CommandOrControl+Shift+2',
   showButton: true, openAtLogin: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system'
 }
 
@@ -264,21 +264,17 @@ function matches(item: Item, text: string) {
   return text.toLowerCase().split(/\s+/).filter(Boolean).every(word => haystack.includes(word))
 }
 
-function sizeOnBoard(item: Item): { w: number; h: number } {
-  if (item.type === 'sound') return { w: 380, h: 175 }
-  if (item.type === 'music') return { w: 250, h: 300 }
-  return item.width ? { w: Math.round(280 * item.width / item.height), h: 280 } : { w: 260, h: 180 }
-}
+const COLUMN = 240, GAP = 24
 
 function placeAfter(placements: Placement[], added: Item[]): Placement[] {
   const next = [...placements]
-  let x = next.reduce((max, p) => Math.max(max, p.x + p.w), 0)
-  if (next.length) x += 40
+  const bottoms = [0, 1, 2, 3].map(column => next.reduce((lowest, p) => p.x < (column + 1) * (COLUMN + GAP) && p.x + p.w > column * (COLUMN + GAP) ? Math.max(lowest, p.y + p.h + GAP) : lowest, 0))
   let z = next.reduce((max, p) => Math.max(max, p.z), 0)
   for (const item of added) {
-    const { w, h } = sizeOnBoard(item)
-    next.push({ itemId: item.id, x, y: 0, w, h, z: ++z })
-    x += w + 40
+    const column = bottoms.indexOf(Math.min(...bottoms))
+    const h = item.width ? Math.round(COLUMN * item.height / item.width) : 160
+    next.push({ itemId: item.id, x: column * (COLUMN + GAP), y: bottoms[column], w: COLUMN, h, z: ++z })
+    bottoms[column] += h + GAP
   }
   return next
 }
@@ -671,6 +667,9 @@ const api: CrumbsApi = {
     return 'opened'
   },
   async showInFolder(id) { Object.assign(window, { __crumbsOpened: `folder:${id}` }) },
+  async saveCopied(boardId) { return [await api.save({ kind: 'text', text: 'Leave room around the title', boardId })] },
+  async copiedLink() { return 'https://example.com/chairs' },
+  async isCopySecret() { return false },
   async shortcutProblems() { return scenario.has('shortcuttaken') ? ['shortcutCapture'] : [] },
   onShortcutProblemsChange() { return () => undefined },
   async setRecordingShortcut() {},
