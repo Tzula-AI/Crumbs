@@ -1,9 +1,6 @@
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { pipeline } from 'node:stream/promises'
 import { chromium } from 'playwright'
 import { testBrowser } from '../test/extension/browser.mjs'
 
@@ -17,19 +14,6 @@ const headers = {
   'cross-origin-embedder-policy': 'require-corp',
   'cross-origin-resource-policy': 'same-origin',
   'x-content-type-options': 'nosniff'
-}
-
-export async function sha256Of(path) {
-  const hash = createHash('sha256')
-  await pipeline(createReadStream(path), hash)
-  return hash.digest('hex')
-}
-
-export async function checkModels(dir, files) {
-  for (const { name, bytes, sha256 } of files) {
-    const path = join(dir, name)
-    if ((await stat(path)).size !== bytes || (await sha256Of(path)) !== sha256) throw new Error(`${name} is not the pinned file.`)
-  }
 }
 
 export async function openReaders(models, count) {
@@ -76,7 +60,8 @@ export async function openReaders(models, count) {
       lookAtParts: about('lookAtParts'),
       readWords: about('readWords'),
       embedText: (words) => page.evaluate((text) => globalThis.reader.embedText(text), words),
-      isolated: () => page.evaluate(() => globalThis.crossOriginIsolated)
+      embedSearch: (words) => page.evaluate((text) => globalThis.reader.embedSearch(text), words),
+      embedPassages: (passages) => page.evaluate((texts) => globalThis.reader.embedPassages(texts), passages)
     }
   }
   const readers = await Promise.all(Array.from({ length: count }, open))

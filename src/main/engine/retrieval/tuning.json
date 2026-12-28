@@ -1,1 +1,14 @@
-{ "partPenalty": 0.03 }
+{
+ "usualTopic": 0.245,
+ "partPenalty": 0.015,
+ "topicFloor": 0.15,
+ "topicAlone": 0.12,
+ "lookAlone": 0.03,
+ "topicSpan": 0.15,
+ "topicReach": 0.5,
+ "topicWeight": 0.45,
+ "lookFloor": 0.05,
+ "lookSpan": 0.12,
+ "lookReach": 0.3,
+ "lookWeight": 0.3
+}

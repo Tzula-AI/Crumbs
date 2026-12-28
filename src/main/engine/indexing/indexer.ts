@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import type { LocalReader, PicturePart, PowerSource } from '../contract'
@@ -5,6 +6,7 @@ import { transaction } from '../database'
 import type { Library } from '../library'
 import type { MediaStore } from '../media'
 import { Ledger, type Job, type Stage } from './ledger'
+import { passagesOf } from './passages'
 import type { Scanner } from './scanner'
 
 interface IndexerParts {
@@ -29,7 +31,9 @@ export class Indexer {
   private readonly look: Stage
   private readonly words: Stage
   private readonly partsOfPictures: Stage
-  private readonly stages: readonly Stage[]
+  private readonly text: Stage
+  private stages: readonly Stage[]
+  private hasReadAllText = false
   private isOn = false
   private working: Promise<void> | null = null
   private backlog: Job[] = []
@@ -44,17 +48,23 @@ export class Indexer {
     this.look = { name: 'look', version: reader.versions.look }
     this.words = { name: 'words', version: reader.versions.words }
     this.partsOfPictures = { name: 'parts', version: reader.versions.parts }
+    this.text = { name: 'text', version: reader.versions.text }
     this.stages = [this.look, this.words, this.partsOfPictures]
     power?.whenChanged(() => this.wake())
   }
 
-  status(): { picturesLeft: number; picturesFailed: number; waitsForPower: boolean } {
-    const picturesLeft = this.ledger.itemsLeft(this.stages)
-    return { picturesLeft, picturesFailed: this.ledger.itemsFailed(), waitsForPower: picturesLeft > 0 && this.isOnBattery }
+  status(): { itemsLeft: number; itemsFailed: number; waitsForPower: boolean } {
+    const itemsLeft = this.ledger.itemsLeft(this.stages)
+    return { itemsLeft, itemsFailed: this.ledger.itemsFailed(), waitsForPower: itemsLeft > 0 && this.isOnBattery }
   }
 
-  start(): void {
+  get knowsAllText(): boolean {
+    return this.isOn && this.hasReadAllText
+  }
+
+  start(readsText: boolean): void {
     this.isOn = true
+    this.stages = [this.look, this.words, ...(readsText ? [this.text] : []), this.partsOfPictures]
     this.wake()
   }
 
@@ -97,7 +107,7 @@ export class Indexer {
 
   private urgent(): Job | null {
     const wanted = { savedAfter: this.parts.library.now() - freshForMs, seqs: [...this.wanted] }
-    const stages = this.wanted.size ? [this.words, this.look, this.partsOfPictures] : this.stages
+    const stages = this.wanted.size ? [this.words, ...this.stages] : this.stages
     for (const stage of stages) {
       const [job] = this.ledger.next(stage, 1, wanted)
       if (job) return job
@@ -110,6 +120,7 @@ export class Indexer {
     if (urgent || this.isOnBattery) return urgent
     for (const stage of this.backlog.length ? [] : this.stages) {
       this.backlog = this.ledger.next(stage, jobsAtOnce)
+      if (stage === this.text) this.hasReadAllText ||= !this.backlog.length
       if (this.backlog.length) break
     }
     return this.backlog.shift() ?? null
@@ -163,6 +174,7 @@ export class Indexer {
   }
 
   private async read(job: Job): Promise<() => void> {
+    if (job.stage === this.text) return this.readText(job)
     const { media, reader } = this.parts
     const bytes = await readFile(media.picturePath(job.id, { key: job.picture, ext: job.ext }))
     if (job.stage === this.words) return this.savingWords(job, await reader.readWords(bytes))
@@ -170,10 +182,25 @@ export class Indexer {
     return this.savingViews(job, 'part = 0', [{ area: null, vector: await reader.lookAt(bytes) }])
   }
 
+  private async readText(job: Job): Promise<() => void> {
+    const { db, library, reader } = this.parts
+    const row = library.rowBySeq(job.seq)!
+    const passages = passagesOf(row, library.fileText(job.seq))
+    const input = createHash('sha256').update(JSON.stringify([job.stage.version, passages])).digest('hex')
+    if (this.ledger.inputOf(job) === input) return () => undefined
+    const vectors = passages.length ? await reader.embedPassages(passages) : []
+    return () => {
+      db.prepare('DELETE FROM views WHERE item_seq = ? AND space = ?').run(job.seq, job.stage.version)
+      const insert = db.prepare(`INSERT INTO views (item_seq, space, picture, part, format, vector) VALUES (?, ?, '', ?, 'i8', ?)`)
+      vectors.forEach((vector, at) => insert.run(job.seq, job.stage.version, at, smallNumbers(vector)))
+      this.ledger.setInput(job, input)
+    }
+  }
+
   private savingViews({ seq, picture }: Job, replaced: 'part = 0' | 'part > 0', views: readonly { area: PicturePart['area'] | null; vector: Float32Array }[]): () => void {
     const { db } = this.parts
     return () => {
-      db.prepare(`DELETE FROM views WHERE item_seq = ? AND picture = ? AND ${replaced}`).run(seq, picture)
+      db.prepare(`DELETE FROM views WHERE item_seq = ? AND picture = ? AND space <> ? AND ${replaced}`).run(seq, picture, this.text.version)
       const insert = db.prepare(`INSERT INTO views (item_seq, space, picture, part, area, format, vector) VALUES (?, ?, ?, ?, ?, 'i8', ?)`)
       views.forEach(({ area, vector }, at) => {
         insert.run(seq, this.look.version, picture, area ? at + 1 : 0, area ? JSON.stringify(area) : '', smallNumbers(vector))

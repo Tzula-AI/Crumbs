@@ -1,4 +1,5 @@
 import { meaningOfParts, meaningOfPicture, meaningOfWords } from './meaning'
+import { meaningOfPassages, meaningOfSearch } from './passages'
 import { readText } from './text'
 
 async function withPicture<T>(address: string, use: (picture: ImageBitmap) => Promise<T>): Promise<T> {
@@ -14,7 +15,9 @@ const reader = {
   lookAt: (address: string) => withPicture(address, (picture) => meaningOfPicture(picture)),
   lookAtParts: (address: string) => withPicture(address, meaningOfParts),
   readWords: (address: string) => withPicture(address, readText),
-  embedText: meaningOfWords
+  embedText: meaningOfWords,
+  embedPassages: meaningOfPassages,
+  embedSearch: meaningOfSearch
 }
 
 Object.assign(globalThis, { reader })

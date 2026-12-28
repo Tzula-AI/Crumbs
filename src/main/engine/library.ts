@@ -304,6 +304,11 @@ export class Library {
     return next ?? null
   }
 
+  fileText(seq: number): string {
+    const row = this.db.prepare('SELECT text FROM file_texts WHERE item_seq = ?').get(seq) as { text: string } | undefined
+    return row?.text ?? ''
+  }
+
   setFileText(seq: number, text: string): void {
     transaction(this.db, () => {
       const row = this.rowBySeq(seq)
@@ -403,11 +408,12 @@ export class Library {
   }
 
   private indexWords(row: ItemRow): void {
-    const file = this.db.prepare('SELECT text FROM file_texts WHERE item_seq = ?').get(row.seq) as { text: string } | undefined
+    const fileText = this.fileText(row.seq)
     const words = [
       row.title, row.note, row.summary, (JSON.parse(row.tags) as string[]).join('\n'), row.artist, row.source, row.url,
-      [row.readable_text, row.local_text, file?.text].filter(Boolean).join('\n'), detailWords(row)
+      [row.readable_text, row.local_text, fileText].filter(Boolean).join('\n'), detailWords(row)
     ]
+    this.db.prepare(`UPDATE index_work SET version = '' WHERE item_seq = ? AND stage = 'text'`).run(row.seq)
     const isShared = !row.is_private && !this.db.prepare('SELECT 1 FROM held_items WHERE id = ?').get(row.id)
     for (const index of isShared ? ['item_words', 'shared_words'] : ['item_words']) {
       this.db

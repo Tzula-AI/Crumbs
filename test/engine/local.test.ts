@@ -25,8 +25,8 @@ const open = () => space.open({}, { localRestShare: 0 })
 const savePicture = (engine: Engine, color: Rgb, title: string) => engine.save({ kind: 'image', bytes: fakePng(40, 30, [color]), title })
 const untilRead = (engine: Engine) =>
   eventually(async () => {
-    const { state, picturesLeft } = await engine.localSearchStatus()
-    return state === 'on' && !picturesLeft
+    const { state, itemsLeft } = await engine.localSearchStatus()
+    return state === 'on' && !itemsLeft
   })
 
 test('nothing is downloaded or read until it is turned on', async () => {
@@ -35,7 +35,7 @@ test('nothing is downloaded or read until it is turned on', async () => {
   await savePicture(engine, cat, 'One')
   expect(await engine.query({ text: 'cat' })).toMatchObject({ total: 0 })
   expect(await engine.settings()).toMatchObject({ localSearch: 'off' })
-  expect(await engine.localSearchStatus()).toEqual({ state: 'off', downloadBytes: 100, receivedBytes: 0, picturesLeft: 0, picturesFailed: 0, waitsForPower: false, error: '' })
+  expect(await engine.localSearchStatus()).toEqual({ state: 'off', downloadBytes: 100, receivedBytes: 0, itemsLeft: 0, itemsFailed: 0, waitsForPower: false, error: '' })
   await engine.close()
   await open()
   expect(install).not.toHaveBeenCalled()
@@ -47,7 +47,10 @@ test('with AI off, pictures saved before and after are found by meaning, private
   const engine = await open()
   await savePicture(engine, cat, 'Before')
   await savePicture(engine, sea, 'Other')
+  const download = Promise.withResolvers<void>()
+  reader.installation = () => download.promise
   expect(await engine.turnOnLocalSearch()).toMatchObject({ localSearch: 'downloading' })
+  download.resolve()
   await engine.save({ kind: 'image', bytes: fakePng(40, 30, [cat]), title: 'Hidden', isPrivate: true })
   await untilRead(engine)
   expect(await engine.settings()).toMatchObject({ localSearch: 'on' })
@@ -99,7 +102,7 @@ test('asking for the words of a new capture reads it before the backlog', async 
   const { id } = await savePicture(engine, cat, 'New')
   expect(await engine.wordsIn(id)).toBe('Read me')
   expect(reader.readWordsOf).toHaveLength(1)
-  await eventually(async () => (await engine.localSearchStatus()).picturesLeft === 4)
+  await eventually(async () => (await engine.localSearchStatus()).itemsLeft === 4)
   expect(reader.looked[1].subarray(12, 15).join()).toBe(cat.join())
 })
 
@@ -155,7 +158,7 @@ test('turning off during the download stops it, and turning off later removes th
   await engine.turnOnLocalSearch()
   await untilRead(engine)
   await engine.turnOffLocalSearch()
-  expect(reader.installed).toBe(false)
+  expect(reader.has).toBe('none')
   expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual([])
   expect(await titles(fullAnswer(engine, { text: 'invoice' }))).toEqual(['Bill'])
 })
@@ -169,7 +172,7 @@ test('a picture that can not be read does not hold up the others', async () => {
   }
   await engine.turnOnLocalSearch()
   await untilRead(engine)
-  expect(await engine.localSearchStatus()).toMatchObject({ picturesFailed: 1 })
+  expect(await engine.localSearchStatus()).toMatchObject({ itemsFailed: 1 })
   expect(await titles(fullAnswer(engine, { text: 'waves' }))).toEqual(['Fine'])
 })
 

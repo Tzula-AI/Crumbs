@@ -72,3 +72,14 @@ export const absent: readonly string[] = [
   'ice hockey goalkeeper', 'bowling alley shoes', 'giraffe at a zoo', 'solar eclipse glasses', 'barcode scanner driver', 'trampoline park', 'jet ski rental', 'parking meter coins', 'microscope slide of bacteria', 'motorway toll booth',
   'golf buggy battery', 'polar expedition sled', 'karaoke machine', 'dishwasher error code', 'aircraft carrier deck', 'sumo wrestling', 'tattoo removal', 'velodrome cycling', 'rubber duck race', 'crane lifting containers'
 ]
+
+export const absentForTuning: readonly string[] = [
+  'volcano observatory', 'pinball machine', 'sewing machine needle', 'lighthouse keeper logbook', 'moped helmet', 'air traffic control tower', 'blood donation van', 'wheat harvest combine', 'bungee jumping', 'snorkel and fins',
+  'airport baggage carousel', 'swimming pool filter', 'fencing foil', 'concrete mixer truck', 'tarantula terrarium', 'sushi conveyor belt', 'cable car over a gorge', 'gas station forecourt', 'circus trapeze', 'horse trailer hitch',
+  'inflatable castle', 'chainsaw safety', 'weather balloon launch', 'jellyfish aquarium', 'prison cell door', 'football stadium floodlights', 'smoke alarm battery', 'hot air balloon basket', 'dinosaur skeleton', 'zebra herd',
+  'shipping port cranes', 'nail salon', 'rugby scrum', 'cable television remote', 'windsurfing', 'polaroid camera', 'fire extinguisher inspection', 'cricket umpire signals', 'gold mine tunnel', 'electric scooter charger',
+  'water slide', 'ant colony', 'typewriter ribbon', 'radio telescope dish', 'snowboard bindings', 'cheese factory', 'postal sorting office', 'garden gnome', 'oil rig platform', 'ambulance siren',
+  'crossword puzzle', 'hedge maze', 'tennis racket strings', 'coral reef', 'gravel driveway', 'soap bubble machine', 'hospital operating theatre', 'photocopier jam', 'pirate treasure map', 'rollercoaster loop',
+  'yoga retreat', 'vending machine snacks', 'traffic cone', 'kite festival', 'paintball arena', 'satellite antenna', 'crocodile swamp', 'log cabin sauna', 'jigsaw puzzle pieces', 'moon landing footprint',
+  'welding mask', 'squash court', 'steam locomotive', 'bicycle courier', 'hamster wheel'
+]

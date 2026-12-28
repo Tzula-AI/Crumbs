@@ -176,7 +176,11 @@ test('an item that is no longer private is read, and its page fetched', async ()
 })
 
 test('a described item that becomes private stays described here, and nothing about it is sent again', async () => {
-  const ai = fakeAi((content) => (String(content).includes('question') ? { answer: 'Nothing.', ids: ['i1'] } : { ...goodDescription, title: 'Custody letter' }))
+  const ai = fakeAi((content) => {
+    if (!String(content).includes('question')) return { ...goodDescription, title: 'Custody letter' }
+    const { items } = JSON.parse(String(content)) as { items: { id: string; note?: string }[] }
+    return { answer: 'Nothing.', ids: [(items.find(({ note }) => note === 'desk') ?? items[0]).id] }
+  })
   const engine = await space.open({ privateAi: exampleAi, fetch: ai.fetch })
   const oldest = await engine.save({ kind: 'text', text: 'Open' })
   await settled(engine, oldest.id)

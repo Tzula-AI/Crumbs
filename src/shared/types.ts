@@ -119,7 +119,7 @@ export interface Area {
   height: number
 }
 
-export type MatchReason = { by: 'words'; in: WordPlace[] } | { by: 'look'; area?: Area } | { by: 'meaning' | 'colour' | 'related' }
+export type MatchReason = { by: 'words'; in: WordPlace[] } | { by: 'look'; area?: Area } | { by: 'topic' | 'meaning' | 'colour' | 'related' }
 
 export interface QueryResult {
   items: Item[]
@@ -212,8 +212,8 @@ export interface LocalSearchStatus {
   state: Settings['localSearch']
   downloadBytes: number
   receivedBytes: number
-  picturesLeft: number
-  picturesFailed: number
+  itemsLeft: number
+  itemsFailed: number
   waitsForPower: boolean
   error: string
 }

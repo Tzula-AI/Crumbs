@@ -8,7 +8,7 @@ const [{ openEngine }, { FakeReader }, { decodeFakePng, fakePng }] = await Promi
 )
 
 const reader = new FakeReader()
-reader.installed = true
+reader.has = 'all'
 reader.beforeReading = async () => {
   if (reader.looked.length < 3) return
   process.send('reading')

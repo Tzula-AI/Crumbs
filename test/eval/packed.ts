@@ -6,23 +6,24 @@ export interface Packed {
   size: number
   pictures: [id: string, facts: Omit<PictureOutput, 'vector' | 'parts'>][]
   words: string[]
+  passages: string[]
 }
 
 export interface PackedVectors {
   whole: Int8Array
   parts: Uint8Array
+  text: Int8Array
 }
 
 const largest = 127
 const largestOfSixBits = 31
 const middleOfSixBits = 32
 
-export function pack({ space, pictures, words }: Outputs): { facts: Packed } & PackedVectors {
+export function pack({ space, pictures, words, searches, passages }: Outputs): { facts: Packed } & PackedVectors {
   const seen = Object.values(pictures)
-  const all = [...seen.map(({ vector }) => vector), ...Object.values(words)]
-  const size = all[0].length
-  const whole = new Int8Array(all.length * size)
-  all.forEach((vector, row) => whole.set(scaled(vector, largest), row * size))
+  const whole = inRows([...seen.map(({ vector }) => vector), ...Object.values(words)])
+  const text = inRows([...Object.keys(words).map((search) => searches[search]), ...Object.values(passages)])
+  const size = seen[0].vector.length
   const ofParts = seen.flatMap(({ parts }) => parts.map(({ vector }) => vector))
   const parts = new Uint8Array((ofParts.length * size * 3) / 4)
   ofParts.forEach((vector, row) => {
@@ -33,11 +34,12 @@ export function pack({ space, pictures, words }: Outputs): { facts: Packed } & P
     }
   })
   const facts = Object.entries(pictures).map(([id, { width, height, palette, text }]): Packed['pictures'][number] => [id, { width, height, palette, text }])
-  return { facts: { space, size, pictures: facts, words: Object.keys(words) }, whole, parts }
+  return { facts: { space, size, pictures: facts, words: Object.keys(words), passages: Object.keys(passages) }, whole, parts, text }
 }
 
-export function unpack({ space, size, pictures, words }: Packed, { whole, parts }: PackedVectors): Outputs {
-  const wholeAt = (row: number) => unit(Array.from(whole.subarray(row * size, (row + 1) * size)))
+export function unpack({ space, size, pictures, words, passages }: Packed, { whole, parts, text }: PackedVectors): Outputs {
+  const rowOf = (rows: Int8Array, width: number, row: number) => unit(Array.from(rows.subarray(row * width, (row + 1) * width)))
+  const textSize = text.length / (words.length + passages.length)
   let nextPart = 0
   const takePart = () => {
     const from = (nextPart++ * size * 3) / 4
@@ -50,10 +52,18 @@ export function unpack({ space, size, pictures, words }: Packed, { whole, parts 
   return {
     space,
     pictures: Object.fromEntries(
-      pictures.map(([id, facts], row) => [id, { ...facts, vector: wholeAt(row), parts: areasOf(facts.width, facts.height).map((area) => ({ area, vector: takePart() })) }])
+      pictures.map(([id, facts], row) => [id, { ...facts, vector: rowOf(whole, size, row), parts: areasOf(facts.width, facts.height).map((area) => ({ area, vector: takePart() })) }])
     ),
-    words: Object.fromEntries(words.map((text, at) => [text, wholeAt(pictures.length + at)]))
+    words: Object.fromEntries(words.map((search, at) => [search, rowOf(whole, size, pictures.length + at)])),
+    searches: Object.fromEntries(words.map((search, at) => [search, rowOf(text, textSize, at)])),
+    passages: Object.fromEntries(passages.map((key, at) => [key, rowOf(text, textSize, words.length + at)]))
   }
+}
+
+function inRows(vectors: readonly (readonly number[])[]): Int8Array {
+  const rows = new Int8Array(vectors.length * vectors[0].length)
+  vectors.forEach((vector, row) => rows.set(scaled(vector, largest), row * vector.length))
+  return rows
 }
 
 function scaled(vector: readonly number[], limit: number): number[] {

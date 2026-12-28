@@ -27,7 +27,7 @@ export async function meaningOfPicture(picture: ImageBitmap, area: Area = { x: 0
   for (let pixel = 0; pixel < edge * edge; pixel++) {
     for (let channel = 0; channel < 3; channel++) input[channel * edge * edge + pixel] = data[pixel * 4 + channel] / 127.5 - 1
   }
-  return unit((await pictureModel.run(input, [1, 3, edge, edge])).data)
+  return unit((await pictureModel.run({ data: input, dims: [1, 3, edge, edge] })).data)
 }
 
 export async function meaningOfWords(words: string): Promise<number[]> {
@@ -38,7 +38,7 @@ export async function meaningOfWords(words: string): Promise<number[]> {
   const { ids } = (await tokenizer).encode(plain)
   const input = new BigInt64Array(maxTokens).fill(BigInt(paddingToken))
   ids.slice(0, maxTokens).forEach((id, index) => (input[index] = BigInt(id)))
-  return unit((await wordModel.run(input, [1, maxTokens])).data)
+  return unit((await wordModel.run({ data: input, dims: [1, maxTokens] })).data)
 }
 
 function unit(values: Float32Array): number[] {

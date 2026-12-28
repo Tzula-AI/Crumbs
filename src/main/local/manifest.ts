@@ -10,9 +10,11 @@ const siglip = `${host}/Xenova/siglip-base-patch16-224/resolve/4649052661e53c700
 const textFinder = `${host}/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d`
 const textReader = `${host}/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f`
 
-export const modelVersions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'siglip-base-224-q4/parts-900/1' }
+export const modelVersions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'siglip-base-224-q4/parts-900/1', text: 'mdbr-leaf-ir-q8-256/1' }
 
-export const modelFiles: readonly ModelFile[] = [
+const textMeaning = `${host}/MongoDB/mdbr-leaf-ir/resolve/4262131b32c3182bd06e67e92ae69d7bd66e0c5c`
+
+export const pictureFiles: readonly ModelFile[] = [
   {
     name: 'pictures.onnx',
     url: `${siglip}/onnx/vision_model_q4.onnx`,
@@ -50,3 +52,26 @@ export const modelFiles: readonly ModelFile[] = [
     sha256: '0bbe984570f597af3638e50bdf2e8276f3ab26a61966096538b3b0d1849f5c84'
   }
 ]
+
+const textFiles: readonly ModelFile[] = [
+  {
+    name: 'meaning.onnx',
+    url: `${textMeaning}/onnx/model_quantized.onnx`,
+    bytes: 220_597,
+    sha256: '8c08cb4ecc00bad721b117a85738c537ceb9b85b3eedc52d9c6906fddaa55718'
+  },
+  {
+    name: 'meaning.onnx_data',
+    url: `${textMeaning}/onnx/model_quantized.onnx_data`,
+    bytes: 22_954_752,
+    sha256: 'e77ea96a124230e23e5bac8e26c3ffe5410154973d8635673fa0220b06c13f8b'
+  },
+  {
+    name: 'meaning-tokenizer.json',
+    url: `${textMeaning}/tokenizer.json`,
+    bytes: 711_661,
+    sha256: 'da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0'
+  }
+]
+
+export const modelFiles: readonly ModelFile[] = [...pictureFiles, ...textFiles]

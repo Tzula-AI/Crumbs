@@ -4,6 +4,7 @@ import type { LocalSearch } from '../local'
 export interface Meaning {
   described: QueryVector | null
   look: Float32Array | null
+  topic: Float32Array | null
   related: string[] | null
   isPending: boolean
 }
@@ -24,26 +25,32 @@ export class Meanings {
   ) {}
 
   async within(waitMs: number, text: string, usesRelatedWords: boolean): Promise<Meaning> {
-    const [described, look, related] = await Promise.all([
-      this.enricher.queryVector(text, waitMs),
+    const asksService = !this.local.knowsAllText
+    const [described, look, topic, related] = await Promise.all([
+      asksService ? this.enricher.queryVector(text, waitMs) : null,
       this.local.meaningOf(text, waitMs),
-      usesRelatedWords ? this.enricher.wordsRelatedTo(text, waitMs) : null
+      this.local.topicOf(text, waitMs),
+      asksService && usesRelatedWords ? this.enricher.wordsRelatedTo(text, waitMs) : null
     ])
-    return { described, look, related, isPending: false }
+    return { described, look, topic, related, isPending: false }
   }
 
   soFar(text: string): Meaning {
     if (text !== this.typed) this.startOver(text)
     const look = this.local.knownMeaningOf(text)
-    const described = this.enricher.knownQueryVector(text)
-    const related = this.enricher.knownWordsRelatedTo(text)
+    const topic = this.local.knownTopicOf(text)
+    const asksService = !this.local.knowsAllText
+    const described = asksService ? this.enricher.knownQueryVector(text) : null
+    const related = asksService ? this.enricher.knownWordsRelatedTo(text) : null
+    if (topic === undefined) this.tellWhenKnown(text, this.local.topicOf(text, Infinity))
     if (look === undefined) this.tellWhenKnown(text, this.local.meaningOf(text, Infinity))
     if (described === undefined || related === undefined) this.askAfterPause(text)
-    const isWaiting = look === undefined || described === undefined || related === undefined
+    const isWaiting = look === undefined || topic === undefined || described === undefined || related === undefined
     if (isWaiting) this.patience ??= setTimeout(this.arrived, patienceMs)
     return {
       described: described ?? null,
       look: look ?? null,
+      topic: topic ?? null,
       related: related ?? null,
       isPending: isWaiting && performance.now() - this.typedAt < patienceMs
     }

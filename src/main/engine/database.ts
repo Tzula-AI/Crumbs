@@ -213,6 +213,7 @@ export const migrations = [
     tries INTEGER NOT NULL DEFAULT 0,
     error TEXT NOT NULL DEFAULT '',
     retry_at INTEGER NOT NULL DEFAULT 0,
+    input TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (item_seq, stage, picture)
   );
   CREATE TABLE picture_texts (

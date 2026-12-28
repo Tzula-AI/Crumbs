@@ -15,6 +15,7 @@
     "test": "vitest run",
     "eval": "node scripts/eval.mjs",
     "eval:embed": "electron-vite build && node scripts/eval-embed.mjs",
+    "eval:tune": "node scripts/eval-tune.mjs",
     "eval:speed": "node scripts/eval.mjs speed",
     "test:app": "npm run build && node e2e/run.mjs",
     "test:plain": "npm run build && node e2e/plain.mjs",

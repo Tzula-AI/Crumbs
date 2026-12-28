@@ -67,7 +67,7 @@ async function findLines(picture: ImageBitmap): Promise<Box[]> {
       input[channel * width * height + pixel] = (value - findingMean[channel]) / findingDeviation[channel]
     }
   }
-  const found = await finder.run(input, [1, 3, height, width])
+  const found = await finder.run({ data: input, dims: [1, 3, height, width] })
   const across = picture.width / width
   const down = picture.height / height
   return textBoxes(found.data, width, height)
@@ -139,7 +139,7 @@ async function readLines(picture: ImageBitmap, boxes: readonly Box[], known: rea
       }
     }
   })
-  const { data, dims } = await reader.run(input, [boxes.length, 3, lineHeight, width])
+  const { data, dims } = await reader.run({ data: input, dims: [boxes.length, 3, lineHeight, width] })
   const [, steps, classes] = dims
   return boxes.flatMap((box, index) => {
     const words = readSteps(data.subarray(index * steps * classes, (index + 1) * steps * classes), classes, known)

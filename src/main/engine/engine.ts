@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
+import type { Query, SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { ask } from './ai/ask'
 import { checkConnection } from './ai/check'
 import { findModels } from './ai/models'
@@ -21,6 +21,7 @@ import { directNetwork, fetchNetwork, type PageNetwork } from './page/network'
 import { PageReader } from './page/reader'
 import { Privacy } from './privacy'
 import { callers, Retrieval } from './retrieval/retrieve'
+import type { Sources } from './retrieval/rank'
 import { tuning, type Tuning } from './retrieval/tuning'
 import { saveItem } from './save'
 import { canSignIn, noSignIn, SettingsStore } from './settings'
@@ -39,7 +40,8 @@ export interface EngineInternals {
   now?: () => number
   localRestShare?: number
   indexRetryMs?: readonly number[]
-  tuning?: Partial<Tuning>
+  tuning?: Tuning
+  whenRanked?(wanted: Query, sources: Sources): void
   holdLimitMs?: number
 }
 
@@ -72,6 +74,10 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
 
   const changes = coalesced(options.onLibraryChange)
   const fetcher = options.fetch ?? fetch
+  const textChanged = () => {
+    changes.report()
+    local.wake()
+  }
   const chatGptSession = new ChatGptSession(fetcher, settings, () => enricher.showWhatBlocksAi())
   const signIn = new SignIn({
     fetcher,
@@ -89,7 +95,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     chatGptSession,
     limitRetryMs: internals.limitRetryMs ?? limitRetryMs,
     backoffMs: internals.aiBackoffMs ?? [2_000, 8_000, 30_000, 90_000],
-    changed: changes.report
+    changed: textChanged
   })
   const pages = new PageReader({
     library,
@@ -118,8 +124,8 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     changed: changes.report
   })
   const readSettings = (): Settings => ({ ...settings.read(), localSearch: local.state })
-  const files = new FileTexts(library, media, changes.report)
-  const retrieval = new Retrieval({ db, library, vectors, enricher, local, tuning: { ...tuning, ...internals.tuning }, changed: changes.report })
+  const files = new FileTexts(library, media, textChanged)
+  const retrieval = new Retrieval({ db, library, vectors, enricher, local, tuning: internals.tuning ?? tuning, whenRanked: internals.whenRanked, changed: changes.report })
   const styles = new Styles({ db, library, media, vectors, privacy, enricher, local, changed: changes.report })
   const chats = new Chats({
     db,
@@ -256,7 +262,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       const { seq, is_private } = library.visibleRow(id)
       if (is_private) vectors.forget(seq)
       privacy.stopWhatIsNoLongerShared()
-      changes.report()
+      textChanged()
       pages.wake()
       enricher.wake()
       return library.item(id)!

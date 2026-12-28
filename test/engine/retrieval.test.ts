@@ -9,15 +9,17 @@ const blue: Rgb = [40, 40, 200]
 
 function readerSeeing(looks: (bytes: Uint8Array) => number[], embed: () => Promise<number[]>): LocalReader {
   return {
-    versions: { look: 'fake/1', words: 'fake-words/1', parts: 'fake-parts/1' },
+    versions: { look: 'fake/1', words: 'fake-words/1', parts: 'fake-parts/1', text: 'fake-text/1' },
     downloadBytes: 1,
-    isInstalled: async () => true,
+    installed: async () => 'pictures',
     install: async () => undefined,
     uninstall: async () => undefined,
     lookAt: async (bytes) => Float32Array.from(looks(bytes)),
     lookAtParts: async () => [],
     readWords: async () => '',
     embedText: async () => Float32Array.from(await embed()),
+    embedPassages: async () => [],
+    embedSearch: async () => new Float32Array(),
     close: () => undefined
   }
 }
@@ -34,7 +36,7 @@ afterEach(async () => {
 
 const picture = (engine: Engine, title: string, color: Rgb, isPrivate = false, boardId?: string) =>
   engine.save({ kind: 'image', bytes: fakePng(40, 30, [color]), title, isPrivate, boardId })
-const untilRead = (engine: Engine) => eventually(async () => (await engine.localSearchStatus()).picturesLeft === 0)
+const untilRead = (engine: Engine) => eventually(async () => (await engine.localSearchStatus()).itemsLeft === 0)
 
 test('words are shown while meaning is still on its way, and meaning joins them later', async () => {
   const thinking = Promise.withResolvers<number[]>()
@@ -81,7 +83,7 @@ test('a service that never answers does not keep a search waiting', async () => 
 })
 
 test('a strong match outside a board does not hide a weaker one inside it', async () => {
-  const looks = (bytes: Uint8Array) => (bytes[12] === red[0] ? [1, 0] : [0.5, Math.sqrt(0.75)])
+  const looks = (bytes: Uint8Array) => (bytes[12] === red[0] ? [1, 0] : [0.25, Math.sqrt(0.9375)])
   const engine = await space.open({ localReader: readerSeeing(looks, async () => [1, 0]) }, { localRestShare: 0 })
   const board = await engine.createBoard('Ideas')
   await picture(engine, 'Outside', red)
@@ -93,7 +95,7 @@ test('a strong match outside a board does not hide a weaker one inside it', asyn
 })
 
 test('private items neither show up for agents nor change what agents see, by words, look or colour', async () => {
-  const looks = (bytes: Uint8Array) => (bytes[12] === red[0] ? [1, 0] : [0.5, Math.sqrt(0.75)])
+  const looks = (bytes: Uint8Array) => (bytes[12] === red[0] ? [1, 0] : [0.25, Math.sqrt(0.9375)])
   const seenWith = async (hasPrivate: boolean) => {
     const own = testSpace({ localReader: readerSeeing(looks, async () => [1, 0]) })
     try {

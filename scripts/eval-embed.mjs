@@ -6,8 +6,8 @@ import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { testBrowser } from '../test/extension/browser.mjs'
-import { checkModels, openReaders } from './eval-reader.mjs'
-import { cache, data, loadTools, root } from './eval-tools.mjs'
+import { openReaders } from './eval-reader.mjs'
+import { cache, data, inLibrary, loadTools, root } from './eval-tools.mjs'
 
 const models = process.env.CRUMBS_EVAL_MODELS ?? join(cache, 'models')
 const outputs = join(cache, 'outputs')
@@ -66,11 +66,11 @@ function look(page, bytes) {
 
 for (const folder of [outputs, join(cache, 'screens')]) await mkdir(folder, { recursive: true })
 execFileSync(join(root, 'scripts/eval-museum.py'), { stdio: 'inherit' })
-const { modelFiles, modelVersions, buildCorpus, dominantColors, pack } = await loadTools()
-await checkModels(models, modelFiles)
+const { modelFiles, pictureFiles, modelVersions, buildCorpus, dominantColors, downloadAll, pack, passageKey, passagesAskedFor } = await loadTools()
+await downloadAll({ dir: models, files: modelFiles, fetcher: fetch, stopped: new AbortController().signal, received: () => undefined })
 const corpus = buildCorpus(JSON.parse(await readFile(join(data, 'museum.json'), 'utf8')))
-const files = JSON.stringify(modelFiles.map(({ name, sha256 }) => [name, sha256]))
-const keyOf = (stage) => `${stage}-${hashOf(modelVersions[stage], files).slice(0, 12)}`
+const filesOf = (stage) => JSON.stringify((stage === 'text' ? modelFiles.filter(({ name }) => name.startsWith('meaning')) : pictureFiles).map(({ name, sha256 }) => [name, sha256]))
+const keyOf = (stage) => `${stage}-${hashOf(modelVersions[stage], filesOf(stage)).slice(0, 12)}`
 
 const browser = await chromium.launch({ executablePath: testBrowser })
 const { readers, close } = await openReaders(models, readerCount)
@@ -101,14 +101,27 @@ const texts = [...new Set(corpus.queries.flatMap(({ text }) => text ?? []))]
 await shareOut(texts, workers, async (text, { reader }) => {
   words[text] = await remembered(`${keyOf('look')}-text-${hashOf(text)}`, () => reader.embedText(text))
 })
+const inOrder = (known, ids) => Object.fromEntries(ids.map((id) => [id, known[id]]))
+const searches = {}
+await shareOut(texts, workers, async (text, { reader }) => {
+  searches[text] = await remembered(`${keyOf('text')}-search-${hashOf(text)}`, () => reader.embedSearch(text))
+})
+const seen = { space: keyOf('look'), pictures: inOrder(pictures, corpus.pieces.filter((piece) => 'picture' in piece).map(({ id }) => id)), words: inOrder(words, texts), searches: inOrder(searches, texts), passages: {} }
+const asked = await inLibrary((dir) => passagesAskedFor(dir, corpus, seen))
+const passages = {}
+await shareOut(asked, workers, async (passage, { reader }) => {
+  passages[passageKey(passage)] = await remembered(`${keyOf('text')}-${hashOf(passage)}`, async () => (await reader.embedPassages([passage]))[0])
+})
 await close()
 await browser.close()
-const inOrder = (known, ids) => Object.fromEntries(ids.map((id) => [id, known[id]]))
-const exact = { space: keyOf('look'), pictures: inOrder(pictures, corpus.pieces.filter((piece) => 'picture' in piece).map(({ id }) => id)), words: inOrder(words, texts) }
-const { facts, whole, parts } = pack(exact)
+const exact = { ...seen, passages: inOrder(passages, asked.map(passageKey).sort()) }
+const { facts, whole, parts, text: textVectors } = pack(exact)
 await writeFile(join(cache, 'exact.json'), JSON.stringify(exact))
 await writeFile(join(data, 'outputs.json'), `${JSON.stringify(facts)}\n`)
-await writeFile(join(data, 'outputs.bin'), whole)
+const scored = facts.size * (facts.pictures.length + new Set(corpus.queries.flatMap(({ text, onlyForTuning }) => (text && !onlyForTuning ? text : []))).size)
+await writeFile(join(data, 'outputs.bin'), whole.subarray(0, scored))
+await writeFile(join(data, 'outputs-tuning.bin'), whole.subarray(scored))
 await writeFile(join(data, 'parts.bin'), parts)
+await writeFile(join(data, 'text.bin'), textVectors)
 const middle = pictureMs.sort((one, other) => one - other)[Math.floor(pictureMs.length / 2)]
-console.log(`${Object.keys(pictures).length} pictures and ${texts.length} texts; ${pictureMs.length} readings now${middle ? `, ${Math.round(middle)} ms each with ${readerCount} at once` : ''}`)
+console.log(`${Object.keys(pictures).length} pictures and ${texts.length} searches, ${asked.length} passages; ${pictureMs.length} readings now${middle ? `, ${Math.round(middle)} ms each with ${readerCount} at once` : ''}`)

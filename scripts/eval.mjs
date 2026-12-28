@@ -1,31 +1,19 @@
 #!/usr/bin/env node
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { cache, data, loadTools } from './eval-tools.mjs'
+import { cache, data, inLibrary, loadCorpus, loadTools } from './eval-tools.mjs'
 
 const baselineFile = join(data, 'baseline.json')
 const itemsForSpeed = 20_000
-const { buildCorpus, answersIn, timesAt, scoreOf, tableOf, unpack } = await loadTools()
-const corpus = buildCorpus(JSON.parse(await readFile(join(data, 'museum.json'), 'utf8')))
-const packed = unpack(JSON.parse(await readFile(join(data, 'outputs.json'), 'utf8')), {
-  whole: new Int8Array(await readFile(join(data, 'outputs.bin'))), parts: await readFile(join(data, 'parts.bin'))
-})
+const tools = await loadTools()
+const { answersIn, timesAt, scoreOf, tableOf } = tools
+const { corpus, outputs: packed } = await loadCorpus(tools)
 const outputs = process.argv.includes('exact') ? JSON.parse(await readFile(join(cache, 'exact.json'), 'utf8')) : packed
 const baseline = JSON.parse(await readFile(baselineFile, 'utf8').catch(() => 'null'))
 
 const spread = (times) => {
   const sorted = times.toSorted((one, other) => one - other)
   return `middle ${sorted[sorted.length >> 1].toFixed(1)} ms, p95 ${sorted[Math.floor(sorted.length * 0.95)].toFixed(1)} ms`
-}
-
-async function inLibrary(work) {
-  const dir = await mkdtemp(join(tmpdir(), 'crumbs-eval-'))
-  try {
-    return await work(dir)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
 }
 
 if (process.argv[2] === 'speed') {

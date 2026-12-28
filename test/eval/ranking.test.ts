@@ -6,10 +6,12 @@ import { buildCorpus, halves, type Half } from './corpus'
 import { answersIn } from './library'
 import { unpack } from './packed'
 import { scoreOf, type Score } from './score'
+import { tune } from './tune'
+import { tuning } from '../../src/main/engine/retrieval/tuning'
 
 const read = (name: string) => readFileSync(join(import.meta.dirname, 'data', name))
 const corpus = buildCorpus(JSON.parse(read('museum.json').toString()))
-const outputs = unpack(JSON.parse(read('outputs.json').toString()), { whole: new Int8Array(read('outputs.bin')), parts: read('parts.bin') })
+const outputs = unpack(JSON.parse(read('outputs.json').toString()), { whole: new Int8Array(Buffer.concat([read('outputs.bin'), read('outputs-tuning.bin')])), parts: read('parts.bin'), text: new Int8Array(read('text.bin')) })
 const baseline = JSON.parse(read('baseline.json').toString()) as Record<Half, Score>
 const mostLost = 2
 
@@ -37,3 +39,12 @@ test.each(halves)('no kind of %s query is found worse than at the start', async 
     rmSync(dir, { recursive: true, force: true })
   }
 }, 60_000)
+
+test('the weights and cut-offs are what the tuner makes of the dev half', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'crumbs-tuning-'))
+  try {
+    expect(tuning, 'run npm run eval:tune').toEqual(await tune(dir, corpus, outputs, baseline.dev))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 120_000)

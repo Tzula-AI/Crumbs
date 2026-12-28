@@ -1,15 +1,19 @@
 export type VectorSource = 'views' | 'embeddings'
 
+export type PartsUse = 'none' | 'apart' | 'equal'
+
 export type ScanRequest =
-  | { id: number; source: VectorSource; space: string; wanted: Float32Array; allowed: Int32Array; partPenalty: number | null }
+  | { id: number; source: VectorSource; space: string; wanted: Float32Array; allowed: Int32Array; parts: PartsUse }
   | { changed: number }
 
 export interface ScanAnswer {
   id: number
   seqs: Int32Array
   scores: Float32Array
+  partScores: Float32Array
   parts: Int32Array
   typical: number
+  count: number
 }
 
 export function scan(): void {
@@ -112,16 +116,19 @@ export function scan(): void {
     }
   }
 
-  function answer({ id, source, space, wanted, allowed, partPenalty }: Extract<ScanRequest, { id: number }>): void {
+  function answer({ id, source, space, wanted, allowed, parts: use }: Extract<ScanRequest, { id: number }>): void {
     const { size, vectors, lengths, parts, rowsOf } = open(source, space)
     const best = new Float32Array(allowed.length).fill(-Infinity)
+    const whole = new Float32Array(allowed.length).fill(-Infinity)
+    const ofPart = new Float32Array(allowed.length).fill(-Infinity)
     const bestPart = new Int32Array(allowed.length)
     const inFours = size - (size % 4)
     let sumOfBest = 0
     let count = 0
     for (let item = 0; size === wanted.length && item < allowed.length; item++) {
       for (const row of rowsOf.get(allowed[item]) ?? []) {
-        if (parts[row] && partPenalty === null) continue
+        const isPart = parts[row] > 0 && use !== 'equal'
+        if (isPart && use === 'none') continue
         let sum = 0
         const start = row * size
         for (let at = 0; at < inFours; at += 4) {
@@ -129,12 +136,14 @@ export function scan(): void {
           sum += vectors[from] * wanted[at] + vectors[from + 1] * wanted[at + 1] + vectors[from + 2] * wanted[at + 2] + vectors[from + 3] * wanted[at + 3]
         }
         for (let at = inFours; at < size; at++) sum += vectors[start + at] * wanted[at]
-        const score = sum / lengths[row] - (parts[row] ? partPenalty! : 0)
-        if (score > best[item]) {
-          best[item] = score
+        const score = sum / lengths[row]
+        if (!isPart) whole[item] = Math.max(whole[item], score)
+        else if (score > ofPart[item]) {
+          ofPart[item] = score
           bestPart[item] = parts[row]
         }
       }
+      best[item] = Math.max(whole[item], ofPart[item])
       if (best[item] === -Infinity) continue
       sumOfBest += best[item]
       count++
@@ -146,11 +155,13 @@ export function scan(): void {
     const reply: ScanAnswer = {
       id,
       seqs: Int32Array.from(found, (item) => allowed[item]),
-      scores: Float32Array.from(found, (item) => best[item]),
+      scores: Float32Array.from(found, (item) => whole[item]),
+      partScores: Float32Array.from(found, (item) => ofPart[item]),
       parts: Int32Array.from(found, (item) => bestPart[item]),
-      typical: count ? sumOfBest / count : 0
+      typical: count ? sumOfBest / count : 0,
+      count
     }
-    parentPort!.postMessage(reply, [reply.seqs.buffer, reply.scores.buffer, reply.parts.buffer] as ArrayBuffer[])
+    parentPort!.postMessage(reply, [reply.seqs.buffer, reply.scores.buffer, reply.partScores.buffer, reply.parts.buffer] as ArrayBuffer[])
   }
 
   parentPort!.on('message', (request: ScanRequest) => {

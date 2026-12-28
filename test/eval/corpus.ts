@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { ComponentDetails, HexColor } from '@shared/types'
 import { accents, generatedScreens, looks, patterns, type Accent, type Look, type Pattern, type Screen } from './screens'
-import { absent, writings, type Writing } from './writing'
+import { absent, absentForTuning, writings, type Writing } from './writing'
 
 export const halves = ['dev', 'held-out'] as const
 export type Half = (typeof halves)[number]
@@ -33,6 +33,7 @@ export interface EvalQuery {
   text?: string
   nearColor?: HexColor
   similarTo?: string
+  onlyForTuning?: true
   relevant: string[]
 }
 
@@ -118,7 +119,8 @@ export function buildCorpus(museum: readonly MuseumItem[]): Corpus {
       ...absent.filter((_, at) => halves[at % 2] === half).map((text) => ({ kind: 'nothing fits' as const, text, relevant: [] }))
     ].map((query, at): EvalQuery => ({ id: `${half}-${at}`, half, ...query }))
   })
-  return { pieces, queries }
+  const forTuning = absentForTuning.map((text, at): EvalQuery => ({ id: `tuning-${at}`, half: 'dev', kind: 'nothing fits', text, onlyForTuning: true, relevant: [] }))
+  return { pieces, queries: [...queries, ...forTuning] }
 }
 
 function exactQueries(

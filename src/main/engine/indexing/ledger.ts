@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { MediaExt } from '../media'
 
-export type StageName = 'look' | 'words' | 'parts'
+export type StageName = 'look' | 'words' | 'parts' | 'text'
 
 export interface Stage {
   name: StageName
@@ -22,10 +22,10 @@ interface Wanted {
   seqs: readonly number[]
 }
 
-const picturesToRead = `FROM (
-    SELECT seq AS picture_seq, '' AS picture_key, 0 AS page_number, media_ext AS picture_ext FROM items WHERE media_ext <> '' AND type <> 'colour'
-    UNION ALL SELECT item_seq, key, page, ext FROM pages
-  ) JOIN items ON seq = picture_seq
+const pictures = `SELECT seq AS from_seq, '' AS picture_key, 0 AS page_number, media_ext AS picture_ext FROM items WHERE media_ext <> '' AND type <> 'colour'
+  UNION ALL SELECT item_seq, key, page, ext FROM pages`
+const wholeItems = `SELECT seq AS from_seq, '' AS picture_key, 0 AS page_number, media_ext AS picture_ext FROM items`
+const toRead = ({ name }: Stage) => `FROM (${name === 'text' ? wholeItems : pictures}) JOIN items ON seq = from_seq
   LEFT JOIN index_work AS work ON work.item_seq = seq AND work.stage = ? AND work.picture = picture_key
   WHERE binned_at IS NULL`
 const isNew = '(work.item_seq IS NULL OR work.version <> ?)'
@@ -43,7 +43,7 @@ export class Ledger {
     const values = wanted ? [wanted.savedAfter, JSON.stringify(wanted.seqs)] : []
     const rows = this.db
       .prepare(
-        `SELECT seq, id, picture_key AS picture, picture_ext AS ext, created_at AS createdAt ${picturesToRead}
+        `SELECT seq, id, picture_key AS picture, picture_ext AS ext, created_at AS createdAt ${toRead(stage)}
          AND ${isDue} ${only}
          ORDER BY seq IN (SELECT value FROM json_each(?)) DESC, seq DESC, page_number LIMIT ?`
       )
@@ -79,8 +79,17 @@ export class Ledger {
     this.db.prepare('UPDATE index_work SET tries = tries - 1 WHERE item_seq = ? AND stage = ? AND picture = ?').run(seq, stage.name, picture)
   }
 
+  inputOf({ stage, seq, picture }: Job): string {
+    const row = this.db.prepare('SELECT input FROM index_work WHERE item_seq = ? AND stage = ? AND picture = ?').get(seq, stage.name, picture) as { input: string } | undefined
+    return row?.input ?? ''
+  }
+
+  setInput({ stage, seq, picture }: Job, input: string): void {
+    this.db.prepare('UPDATE index_work SET input = ? WHERE item_seq = ? AND stage = ? AND picture = ?').run(input, seq, stage.name, picture)
+  }
+
   isUntried(stage: Stage, seq: number): boolean {
-    return this.db.prepare(`SELECT 1 ${picturesToRead} AND ${isNew} AND seq = ? LIMIT 1`).get(stage.name, stage.version, seq) !== undefined
+    return this.db.prepare(`SELECT 1 ${toRead(stage)} AND ${isNew} AND seq = ? LIMIT 1`).get(stage.name, stage.version, seq) !== undefined
   }
 
   nextRetryAt(): number | null {
@@ -91,7 +100,7 @@ export class Ledger {
   }
 
   itemsLeft(stages: readonly Stage[]): number {
-    const left = stages.map(() => `SELECT seq ${picturesToRead} AND ${isDue}`).join(' UNION ')
+    const left = stages.map((stage) => `SELECT seq ${toRead(stage)} AND ${isDue}`).join(' UNION ')
     const { count } = this.db
       .prepare(`SELECT count(*) AS count FROM (${left})`)
       .get(...stages.flatMap(({ name, version }) => [name, version, this.mostTries, this.now()])) as { count: number }

@@ -17,7 +17,7 @@ let reader: FakeReader
 beforeEach(() => {
   vi.stubEnv('CRUMBS_AI_KEY', '')
   reader = new FakeReader()
-  reader.installed = true
+  reader.has = 'all'
   space = testSpace({ localReader: reader })
 })
 afterEach(async () => {
@@ -26,7 +26,7 @@ afterEach(async () => {
 })
 
 const picture = (engine: Engine, title: string, color: Rgb = cat) => engine.save({ kind: 'image', bytes: fakePng(40, 30, [color]), title })
-const left = async (engine: Engine) => (await engine.localSearchStatus()).picturesLeft
+const left = async (engine: Engine) => (await engine.localSearchStatus()).itemsLeft
 const rowsOf = <T>(sql: string): T[] => {
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
   try {
@@ -46,8 +46,8 @@ test('a picture that fails keeps its error, is tried again later, and is given u
   }
   await engine.turnOnLocalSearch()
   await eventually(() => reader.looked.length === 1 && reader.readWordsOf.length === 1)
-  await eventually(async () => (await engine.localSearchStatus()).picturesFailed === 1)
-  expect(rowsOf(`SELECT stage, state, tries, error FROM index_work WHERE stage <> 'parts' ORDER BY stage`)).toEqual(
+  await eventually(async () => (await engine.localSearchStatus()).itemsFailed === 1)
+  expect(rowsOf(`SELECT stage, state, tries, error FROM index_work WHERE stage IN ('look', 'words') ORDER BY stage`)).toEqual(
     ['look', 'words'].map((stage) => ({ stage, state: 'waiting', tries: 1, error: 'Reading took too long.' }))
   )
   await picture(engine, 'Beach', sea)
@@ -60,7 +60,7 @@ test('a picture that fails keeps its error, is tried again later, and is given u
   now += 60 * minute
   fails = false
   await picture(engine, 'Fourth', sea)
-  await eventually(async () => (await engine.localSearchStatus()).picturesFailed === 0)
+  await eventually(async () => (await engine.localSearchStatus()).itemsFailed === 0)
   expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual(['Sofa'])
 })
 
@@ -78,16 +78,16 @@ test('a picture that never works stops being tried, says so, and is tried again 
     await engine.close()
     now += 24 * 60 * minute
     engine = await open()
-    await eventually(() => rowsOf<{ state: string }>(`SELECT state FROM index_work WHERE stage <> 'parts'`).every(({ state }) => state === 'failed'))
+    await eventually(() => rowsOf<{ state: string }>(`SELECT state FROM index_work WHERE stage IN ('look', 'words')`).every(({ state }) => state === 'failed'))
   }
   expect(reader.looked).toHaveLength(2)
-  expect(rowsOf<{ state: string }>(`SELECT state FROM index_work WHERE stage <> 'parts'`)).toEqual([{ state: 'failed' }, { state: 'failed' }])
-  expect(await engine.localSearchStatus()).toMatchObject({ picturesFailed: 1 })
+  expect(rowsOf<{ state: string }>(`SELECT state FROM index_work WHERE stage IN ('look', 'words')`)).toEqual([{ state: 'failed' }, { state: 'failed' }])
+  expect(await engine.localSearchStatus()).toMatchObject({ itemsFailed: 1 })
   reader.beforeReading = async () => undefined
   await engine.turnOffLocalSearch()
-  reader.installed = true
+  reader.has = 'all'
   await engine.turnOnLocalSearch()
-  await eventually(async () => (await engine.localSearchStatus()).picturesFailed === 0)
+  await eventually(async () => (await engine.localSearchStatus()).itemsFailed === 0)
 })
 
 test('closing in the middle of a picture does not use up a try, and the rest goes on after a restart', async () => {
@@ -155,11 +155,11 @@ test('pages keep their own vectors, and deleting for good leaves no vector, text
   await eventually(async () => (await left(engine)) === 0)
   expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual(['Album'])
   const counts = () => ['views', 'index_work', 'picture_texts'].map((table) => rowsOf<{ count: number }>(`SELECT count(*) AS count FROM ${table}`)[0].count)
-  expect(counts()).toEqual([4, 12, 4])
+  expect(counts()).toEqual([6, 14, 4])
   await engine.moveToBin([id])
   expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual([])
   await engine.deleteForever([id])
-  expect(counts()).toEqual([1, 3, 1])
+  expect(counts()).toEqual([2, 4, 1])
   await engine.moveToBin([other.id])
   await engine.emptyBin()
   expect(counts()).toEqual([0, 0, 0])
@@ -181,7 +181,7 @@ test('a small part of a large picture is found, says where it is, and does not m
   expect(await engine.similar(sofa.id)).toEqual([])
   await engine.moveToBin([desktop.id])
   await engine.deleteForever([desktop.id])
-  expect(rowsOf(`SELECT part FROM views`)).toEqual([{ part: 0 }])
+  expect(rowsOf(`SELECT part FROM views WHERE space = 'fake/1'`)).toEqual([{ part: 0 }])
 })
 
 test('what the last version learned is copied, searchable at once and not read again', async () => {
@@ -192,7 +192,7 @@ test('what the last version learned is copied, searchable at once and not read a
   await engine.updateSettings({ theme: 'dark' })
   await engine.close()
 
-  reader.versions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'fake-parts/1' }
+  reader.versions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'fake-parts/1', text: 'fake-text/1' }
   const before = 8
   const [{ seq }] = rowsOf<{ seq: number }>(`SELECT seq FROM items WHERE id = '${kept.id}'`)
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))

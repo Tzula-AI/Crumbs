@@ -17,16 +17,20 @@ export interface PicturePart {
   vector: Float32Array
 }
 
+export type InstalledModels = 'none' | 'pictures' | 'all'
+
 export interface LocalReader {
-  readonly versions: { look: string; words: string; parts: string }
+  readonly versions: { look: string; words: string; parts: string; text: string }
   readonly downloadBytes: number
-  isInstalled(): Promise<boolean>
+  installed(): Promise<InstalledModels>
   install(received: (bytes: number) => void, stopped: AbortSignal): Promise<void>
   uninstall(): Promise<void>
   lookAt(bytes: Uint8Array): Promise<Float32Array>
   lookAtParts(bytes: Uint8Array): Promise<PicturePart[]>
   readWords(bytes: Uint8Array): Promise<string>
   embedText(words: string): Promise<Float32Array>
+  embedPassages(passages: readonly string[]): Promise<Float32Array[]>
+  embedSearch(words: string): Promise<Float32Array>
   close(): void
 }
 

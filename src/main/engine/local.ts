@@ -26,12 +26,14 @@ const noDevice = 'This computer can not search by meaning.'
 export class LocalSearch {
   private phase: Settings['localSearch'] = 'off'
   private receivedBytes = 0
+  private readsText = false
   private error = ''
   private installing: AbortController | null = null
   private installation: Promise<void> = Promise.resolve()
   private isStopped = false
   private readonly indexer: Indexer | null
   private readonly queryVectors = new RecentAnswers<Float32Array>()
+  private readonly queryTopics = new RecentAnswers<Float32Array>()
 
   constructor(private readonly parts: LocalSearchParts) {
     const { reader } = parts
@@ -44,25 +46,21 @@ export class LocalSearch {
 
   status(): LocalSearchStatus {
     const downloadBytes = this.parts.reader?.downloadBytes ?? 0
-    const reading = this.phase === 'on' && this.indexer ? this.indexer.status() : { picturesLeft: 0, picturesFailed: 0, waitsForPower: false }
-    return { state: this.phase, downloadBytes, receivedBytes: this.phase === 'on' ? downloadBytes : this.receivedBytes, ...reading, error: this.error }
+    const reading = this.phase === 'on' && this.indexer ? this.indexer.status() : { itemsLeft: 0, itemsFailed: 0, waitsForPower: false }
+    return { state: this.phase, downloadBytes, receivedBytes: this.readsText ? downloadBytes : this.receivedBytes, ...reading, error: this.error }
   }
 
   async start(): Promise<void> {
-    const { reader, settings } = this.parts
-    if (!reader || !settings.wantsLocalSearch()) return
-    if (await reader.isInstalled()) this.beginReading()
-    else this.install()
+    if (this.parts.reader && this.parts.settings.wantsLocalSearch()) await this.open(this.parts.reader)
   }
 
   async turnOn(): Promise<void> {
     const { reader, settings } = this.parts
     if (!reader) throw new Error(noDevice)
     settings.setWantsLocalSearch(true)
-    if (this.phase !== 'off') return
+    if (this.phase === 'downloading' || (this.phase === 'on' && !this.error)) return
     this.indexer?.tryFailedAgain()
-    if (await reader.isInstalled()) this.beginReading()
-    else this.install()
+    await this.open(reader)
   }
 
   async turnOff(): Promise<void> {
@@ -71,6 +69,7 @@ export class LocalSearch {
     this.phase = 'off'
     this.error = ''
     this.receivedBytes = 0
+    this.readsText = false
     this.installing?.abort()
     const idle = this.indexer?.stop()
     await this.installation
@@ -99,14 +98,32 @@ export class LocalSearch {
     return this.canTellMeaning(words) ? this.queryVectors.known(words.toLowerCase()) : null
   }
 
-  async closest(meaning: Float32Array, among: Iterable<number>, partPenalty: number | null): Promise<Found> {
+  get knowsAllText(): boolean {
+    return this.readsText && (this.indexer?.knowsAllText ?? false)
+  }
+
+  async topicOf(words: string, waitMs: number): Promise<Float32Array | null> {
+    const { reader } = this.parts
+    return reader && this.canTellTopic(words) ? this.queryTopics.get(words.toLowerCase(), waitMs, () => reader.embedSearch(words)) : null
+  }
+
+  knownTopicOf(words: string): Float32Array | null | undefined {
+    return this.canTellTopic(words) ? this.queryTopics.known(words.toLowerCase()) : null
+  }
+
+  async closestInTopic(topic: Float32Array, among: Iterable<number>): Promise<Found> {
     const { reader, scanner } = this.parts
-    return reader && this.phase === 'on' ? scanner.closest('views', reader.versions.look, meaning, among, partPenalty) : nothingFound
+    return reader && this.phase === 'on' ? scanner.closest('views', reader.versions.text, topic, among, 'equal') : nothingFound
+  }
+
+  async closest(meaning: Float32Array, among: Iterable<number>, parts: 'none' | 'apart'): Promise<Found> {
+    const { reader, scanner } = this.parts
+    return reader && this.phase === 'on' ? scanner.closest('views', reader.versions.look, meaning, among, parts) : nothingFound
   }
 
   async similarTo(seq: number, among: Iterable<number>): Promise<Found> {
     const own = this.vector(seq)
-    return own ? this.closest(own, among, null) : nothingFound
+    return own ? this.closest(own, among, 'none') : nothingFound
   }
 
   areaOf(seq: number, part: number): Area | undefined {
@@ -137,26 +154,40 @@ export class LocalSearch {
   }
 
   private canTellMeaning(words: string): boolean {
-    const { db, reader } = this.parts
-    if (this.phase !== 'on' || !reader || words.length < 2) return false
-    return db.prepare('SELECT 1 FROM views WHERE space = ? LIMIT 1').get(reader.versions.look) !== undefined
+    const { reader } = this.parts
+    return this.phase === 'on' && reader !== undefined && words.length >= 2 && this.hasVectors(reader.versions.look)
   }
 
-  private install(): void {
-    const { reader, changed } = this.parts
+  private canTellTopic(words: string): boolean {
+    const { reader } = this.parts
+    return this.phase === 'on' && this.readsText && reader !== undefined && words.length >= 2 && this.hasVectors(reader.versions.text)
+  }
+
+  private hasVectors(space: string): boolean {
+    return this.parts.db.prepare('SELECT 1 FROM views WHERE space = ? LIMIT 1').get(space) !== undefined
+  }
+
+  private async open(reader: LocalReader): Promise<void> {
+    const installed = await reader.installed()
+    this.error = ''
+    if (installed === 'none') this.phase = 'downloading'
+    else this.beginReading(installed === 'all')
+    if (installed !== 'all') this.install(reader)
+  }
+
+  private install(reader: LocalReader): void {
+    const { changed } = this.parts
     const attempt = new AbortController()
     this.installing = attempt
-    this.phase = 'downloading'
-    this.error = ''
-    this.installation = reader!
+    this.installation = reader
       .install((bytes) => (this.receivedBytes = bytes), attempt.signal)
       .then(
         () => {
-          if (!attempt.signal.aborted) this.beginReading()
+          if (!attempt.signal.aborted) this.beginReading(true)
         },
         (error: unknown) => {
           if (attempt.signal.aborted) return
-          this.phase = 'off'
+          if (this.phase === 'downloading') this.phase = 'off'
           this.error = error instanceof Error ? error.message : 'The download stopped. Try again.'
         }
       )
@@ -166,9 +197,10 @@ export class LocalSearch {
       })
   }
 
-  private beginReading(): void {
+  private beginReading(readsText: boolean): void {
     this.phase = 'on'
     this.error = ''
-    if (!this.isStopped) this.indexer?.start()
+    this.readsText = readsText
+    if (!this.isStopped) this.indexer?.start(readsText)
   }
 }
