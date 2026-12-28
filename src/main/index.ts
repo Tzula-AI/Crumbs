@@ -9,7 +9,7 @@ import { connectMethods, dataMethods, type Reply } from '@shared/ipc'
 import type { SignInProvider } from '@shared/providers'
 import { updateMethods } from '@shared/updates'
 import type { GlassArea, NoteDraft, OverlayChoice, PickMode, Point, Recorded, Rect } from '@shared/capture'
-import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
+import type { ExtensionKind, SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { Capture } from './capture'
 import { sniffPicture } from './engine/media'
 import { Connect } from './connect'
@@ -281,9 +281,9 @@ function connectPages(): void {
     return 'saved'
   })
   for (const name of connectMethods) if (name !== 'showExtensionFolder') handle(name, (...args) => (connect[name] as (...rest: unknown[]) => unknown)(...args))
-  handle('showExtensionFolder', (browser?: 'Safari') => {
-    const { folder, safariFolder } = connect.extensionStatus()
-    shell.showItemInFolder(join(browser === 'Safari' ? safariFolder : folder, 'manifest.json'))
+  handle('showExtensionFolder', (kind: ExtensionKind) => {
+    const { paths } = connect.extensionStatus()
+    shell.showItemInFolder(kind === 'firefox' ? paths.firefox : join(paths[kind], 'manifest.json'))
   })
   handle('openFile', async (id: string) => {
     const copy = await originalOf(id)
@@ -415,7 +415,7 @@ async function start(): Promise<void> {
     browsers: connect.browsers,
     lacksExtension: () => {
       const { isSupported, browsersFound, connected } = connect.extensionStatus()
-      return isSupported && browsersFound.length > 0 && !connected.length
+      return isSupported && browsersFound.some(({ isClosedOff }) => !isClosedOff) && !connected.length
     },
     memory,
     surfacePages: surfacePages(),
@@ -448,8 +448,9 @@ function createConnect(): Connect {
     engine,
     builtBridge: join(import.meta.dirname, '../bridge'),
     builtExtension: join(import.meta.dirname, '../extension'),
-    builtSafariExtension: join(import.meta.dirname, '../safari-extension'),
+    builtSafariExtension: join(import.meta.dirname, '../extension-safari'),
     hasSafari: process.platform === 'darwin',
+    builtFirefox: join(import.meta.dirname, '../firefox'),
     version: app.getVersion(),
     runtime,
     open: {

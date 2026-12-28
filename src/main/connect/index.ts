@@ -36,7 +36,6 @@ export class Connect {
   private readonly safari: SafariLink | null
   private readonly http: AgentHttp
   private readonly desk: LibraryDesk
-  private readonly extensionFolder: string
   private readonly leaveExtension = new Set<() => void>()
   private readonly agentLines = new Set<Line>()
   private access: AgentAccess = 'off'
@@ -45,16 +44,15 @@ export class Connect {
   constructor(options: ConnectOptions) {
     const { userData, engine, actions } = options
     const dir = join(userData, 'bridge')
-    this.extensionFolder = join(userData, 'browser-extension')
     this.store = new ConnectStore(join(userData, 'connect.json'))
-    this.installation = new Installation({ ...options, dir, extensionFolder: this.extensionFolder })
+    this.installation = new Installation({ ...options, dir, extensionFolder: join(userData, 'browser-extension') })
     const incoming = join(dir, 'incoming')
     emptyIncoming(incoming)
     this.browsers = new Browsers(actions, incoming, () => options.extensionChanged(this.extensionStatus()))
     this.desk = new LibraryDesk({ engine, save: options.saveForAgent, smallPicture: options.smallPicture })
     this.server = new BridgeServer(this.installation.socket, (hello, leave) => this.welcome(hello, leave))
     this.safari = options.hasSafari ? new SafariLink({
-      builtExtension: options.builtSafariExtension, folder: join(userData, 'safari-extension'), store: this.store, welcome: (hello, leave) => this.welcome(hello, leave)
+      builtExtension: options.builtSafariExtension, folder: join(userData, 'browser-extension-safari'), store: this.store, welcome: (hello, leave) => this.welcome(hello, leave)
     }) : null
     this.http = new AgentHttp({ desk: this.desk, version: options.version, tokenHash: () => this.store.current.tokenHash })
   }
@@ -80,8 +78,9 @@ export class Connect {
   extensionStatus(): ExtensionStatus {
     const { isExtensionOn } = this.store.current
     return {
-      isOn: isExtensionOn, isSupported, folder: isExtensionOn ? this.extensionFolder : '', safariFolder: this.safari?.folder ?? '',
-      browsersFound: isSupported ? [...this.installation.browsersFound(), ...(this.safari ? ['Safari'] : [])] : [], connected: this.browsers.connected
+      isOn: isExtensionOn, isSupported,
+      paths: { chromium: this.installation.pathFor('chromium'), firefox: this.installation.pathFor('firefox'), safari: this.safari?.folder ?? '' },
+      browsersFound: isSupported ? [...this.installation.browsersFound(), ...(this.safari?.found(isExtensionOn) ?? [])] : [], connected: this.browsers.connected
     }
   }
 

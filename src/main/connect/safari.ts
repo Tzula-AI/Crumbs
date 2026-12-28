@@ -3,6 +3,7 @@ import { chmodSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
 import { join } from 'node:path'
+import type { BrowserFound } from '@shared/types'
 import { isProof, prove, type SafariPlace } from '@shared/safari'
 import { hostGuest, type Welcome } from './guest-line'
 import { copyFolder } from './install'
@@ -20,6 +21,7 @@ export interface SafariOptions {
 const SAFARI_ORIGIN = /^safari-web-extension:\/\/[\w-]+$/i
 const PROOF_DEADLINE_MS = 5000
 const SECRET_BYTES = 32
+const SAFARI: BrowserFound = { name: 'Safari', kind: 'safari', address: '', isLasting: false, isClosedOff: false }
 
 export class SafariLink {
   private server: Server | null = null
@@ -30,6 +32,10 @@ export class SafariLink {
 
   get folder(): string {
     return this.place ? this.options.folder : ''
+  }
+
+  found(isOn: boolean): BrowserFound[] {
+    return isOn && !this.place ? [] : [SAFARI]
   }
 
   async turnOn(): Promise<void> {

@@ -5,6 +5,7 @@ directories:
   buildResources: resources
 files:
   - out/**
+  - '!out/extension-firefox/**'
   - resources/tray*.png
   - resources/icon.png
   - resources/onnxruntime/**

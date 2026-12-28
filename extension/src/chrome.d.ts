@@ -62,6 +62,7 @@ declare const chrome: {
     connectNative(host: string): ChromePort
     connect(options: { name: string }): ChromePort
     getURL(path: string): string
+    getBrowserInfo?(): Promise<{ name: string }>
     onConnect: ChromeEvent<(port: ChromePort) => void>
     sendMessage(message: unknown): Promise<unknown>
     onMessage: ChromeEvent<(message: unknown, sender: ChromeSender, reply: (answer: unknown) => void) => boolean | void>

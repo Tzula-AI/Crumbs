@@ -3,6 +3,7 @@ import type { ComponentDetails } from './types'
 
 export const HOST_NAME = 'ai.tzula.crumbs'
 export const EXTENSION_ID = 'ncgnajpbkkcggjcmgpohpmdggbaaldlg'
+export const FIREFOX_ID = 'crumbs@tzula.ai'
 export const CHUNK_BYTES = 384 * 1024
 export const LARGEST_FILE_BYTES = 500 * 1024 * 1024
 export const NOT_OPEN = 'Crumbs is not open.'

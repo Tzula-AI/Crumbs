@@ -1,4 +1,4 @@
-import type { AgentConnection, Answer, Board, BoardDetail, ComponentDetails, CrumbsApi, ExtensionStatus, HexColor, Item, ItemType, Page, PermissionState, Placement, Query, SaveInput, Settings, Style, StyleSuggestion } from '@shared/types'
+import type { AgentConnection, Answer, Board, BoardDetail, BrowserFound, ComponentDetails, CrumbsApi, ExtensionStatus, HexColor, Item, ItemType, Page, PermissionState, Placement, Query, SaveInput, Settings, Style, StyleSuggestion } from '@shared/types'
 import type { CaptureApi } from '@shared/capture'
 import { providerPresets, type SignInProvider } from '@shared/providers'
 import { readSound, readVideo } from '@shared/media-details'
@@ -221,9 +221,20 @@ let settings: Settings = {
 
 const home = platform === 'darwin' ? '/Users/ilse/Library/Application Support/Crumbs' : '/home/ilse/.config/Crumbs'
 const extensionListeners = new Set<(status: ExtensionStatus) => void>()
+const BROWSERS: Record<string, BrowserFound> = {
+  chrome: { name: 'Google Chrome', kind: 'chromium', address: 'chrome://extensions', isLasting: true, isClosedOff: false },
+  edge: { name: 'Microsoft Edge', kind: 'chromium', address: 'edge://extensions', isLasting: true, isClosedOff: false },
+  arc: { name: 'Arc', kind: 'chromium', address: 'arc://extensions', isLasting: true, isClosedOff: false },
+  firefox: { name: 'Firefox', kind: 'firefox', address: 'about:debugging#/runtime/this-firefox', isLasting: false, isClosedOff: false },
+  signed: { name: 'Firefox', kind: 'firefox', address: 'about:addons', isLasting: true, isClosedOff: false },
+  safari: { name: 'Safari', kind: 'safari', address: '', isLasting: false, isClosedOff: false },
+  flatpak: { name: 'Brave', kind: 'chromium', address: '', isLasting: true, isClosedOff: true }
+}
+const browsersHere = (params.get('browsers') ?? 'chrome').split(',').flatMap(name => BROWSERS[name] ?? [])
+const connectedHere = [{ browser: browsersHere[0]?.name ?? 'Google Chrome', canReadPages: !scenario.has('extensionblind') }]
 let extension: ExtensionStatus = {
-  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), folder: `${home}/extension`, safariFolder: scenario.has('safari') ? `${home}/safari-extension` : '', browsersFound: [...(scenario.has('nobrowser') ? [] : ['Chrome']), ...(scenario.has('safari') ? ['Safari'] : [])],
-  connected: scenario.has('extension') ? [{ browser: 'Chrome', canReadPages: !scenario.has('extensionblind') }] : []
+  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), paths: { chromium: `${home}/browser-extension`, firefox: `${home}/browser-extension-firefox/crumbs.xpi`, safari: `${home}/browser-extension-safari` }, browsersFound: scenario.has('nobrowser') ? [] : browsersHere,
+  connected: scenario.has('extension') ? connectedHere : []
 }
 let agents: AgentConnection = {
   claudeCommand: 'claude mcp add crumbs -- crumbs-agent', codexCommand: 'codex mcp add crumbs -- crumbs-agent',
@@ -645,7 +656,7 @@ const api: CrumbsApi = {
     extension = { ...extension, isOn, connected: [] }
     if (isOn && !scenario.has('extensionwait')) void wait(2500).then(() => {
       if (!extension.isOn) return
-      extension = { ...extension, connected: [{ browser: 'Chrome', canReadPages: !scenario.has('extensionblind') }] }
+      extension = { ...extension, connected: connectedHere }
       extensionListeners.forEach(listener => listener(extension))
     })
     return extension
@@ -658,7 +669,7 @@ const api: CrumbsApi = {
   async shortcutProblems() { return scenario.has('shortcuttaken') ? ['shortcutCapture'] : [] },
   onShortcutProblemsChange() { return () => undefined },
   async setRecordingShortcut() {},
-  async showExtensionFolder() { Object.assign(window, { __crumbsOpened: extension.folder }) },
+  async showExtensionFolder(kind) { Object.assign(window, { __crumbsOpened: extension.paths[kind] }) },
   onExtensionChange(cb) { extensionListeners.add(cb); return () => { extensionListeners.delete(cb) } },
 
   async agentConnection() { return agents },
