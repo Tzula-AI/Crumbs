@@ -127,6 +127,7 @@ export interface ItemsResult {
   total: number
   ready: boolean
   loadMore(): void
+  loadAll(): Promise<Item[]>
 }
 
 const ALL_TYPES: ItemType[] = []
@@ -137,27 +138,34 @@ export function useItems(query: Query | null, types: ItemType[] = ALL_TYPES): It
   const wanted = useRef(PAGE)
   const latest = useRef(0)
 
-  const load = useCallback((limit: number) => {
-    if (!key) return
+  const load = useCallback(async (limit: number): Promise<Item[]> => {
+    if (!key) return []
     const ticket = ++latest.current
     const [wantedQuery, wantedTypes] = JSON.parse(key) as [Query, ItemType[]]
-    void window.crumbs.query({ ...wantedQuery, types: wantedTypes, limit }).then(result => {
-      if (ticket !== latest.current) return
-      setState(previous => ({ key, items: keepIdentity(previous.items, result.items), total: result.total, ready: true }))
-    })
+    const result = await window.crumbs.query({ ...wantedQuery, types: wantedTypes, limit })
+    if (ticket !== latest.current) return []
+    setState(previous => ({ key, items: keepIdentity(previous.items, result.items), total: result.total, ready: true }))
+    return result.items
   }, [key])
 
   useEffect(() => {
     wanted.current = PAGE
-    load(PAGE)
-    return window.crumbs.onLibraryChange(() => load(wanted.current))
+    void load(PAGE)
+    return window.crumbs.onLibraryChange(() => void load(wanted.current))
   }, [load])
 
   const loadMore = useCallback(() => {
     if (state.key !== key || state.items.length >= state.total || wanted.current > state.items.length) return
     wanted.current = state.items.length + PAGE
-    load(wanted.current)
+    void load(wanted.current)
   }, [key, load, state.items.length, state.key, state.total])
 
-  return { items: state.items, total: state.total, ready: state.ready, loadMore }
+  const loadAll = useCallback(async () => {
+    if (state.key !== key) return []
+    if (state.items.length >= state.total) return state.items
+    wanted.current = Math.max(wanted.current, state.total)
+    return load(wanted.current)
+  }, [key, load, state.items, state.key, state.total])
+
+  return { items: state.items, total: state.total, ready: state.ready, loadMore, loadAll }
 }

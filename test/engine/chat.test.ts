@@ -244,8 +244,8 @@ test('chatting works with a ChatGPT account, tools included', async () => {
   const message = await answered(engine, id)
   expect(message).toMatchObject({ state: 'done', text: 'The żółty one.' })
   expect(titlesOf(message)).toEqual(['Walnut chair'])
-  expect(asked[0].tools[0]).toMatchObject({ type: 'function', name: 'search_library' })
-  expect(asked[1].input.at(-2)).toEqual({ type: 'function_call', call_id: 'c1', name: 'search_library', arguments: '{"words":"walnut"}' })
+  expect(asked[0].tools).toMatchObject([{ type: 'namespace', name: 'crumbs', tools: expect.arrayContaining([expect.objectContaining({ type: 'function', name: 'search_library' })]) }])
+  expect(asked[1].input.at(-2)).toEqual({ type: 'function_call', call_id: 'c1', namespace: 'crumbs', name: 'search_library', arguments: '{"words":"walnut"}' })
   expect(asked[1].input.at(-1)).toMatchObject({ type: 'function_call_output', call_id: 'c1' })
 })
 

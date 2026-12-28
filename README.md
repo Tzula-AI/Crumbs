@@ -28,6 +28,7 @@ Downloads are on the [releases page](https://github.com/Tzula-AI/crumbs/releases
 - After a save, type a note or press Tab for a board. Shift+Tab goes to the lock: a private save is never sent to AI. The same shortcut stops a recording.
 - Alt+Shift+F (⌥⇧F) searches from anywhere.
 - Search by words, meaning, type or colour. Press Return to ask a question.
+- Drag across empty space to select several things, Shift-click for a range, ⌘A or Ctrl+A for all. Hold Shift to start dragging on a picture.
 - Arrange anything on a board and export it as a picture.
 
 Everything is stored in `~/.config/Crumbs/library` on Linux, `~/Library/Application Support/Crumbs/library` on a Mac and `%APPDATA%\Crumbs\library` on Windows. When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries.

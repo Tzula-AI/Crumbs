@@ -20,6 +20,7 @@ import lib from '@/library/Library.module.css'
 import { Masonry, MasonrySkeleton } from '@/library/Masonry'
 import { SelectionBar } from '@/library/SelectionBar'
 import { TileActionsContext } from '@/library/Tile'
+import { useSelectAll } from '@/library/useSelectAll'
 import { useMenu } from '@/ui/menu'
 import { itemIdsIn, useDeleteStyle } from './styleActions'
 import { askAbout } from '@/chat/ask'
@@ -34,7 +35,9 @@ export function StylePage({ styleId }: { styleId: string }) {
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
   const query = useMemo<Query>(() => ({ styleId }), [styleId])
   const found = useItems(query)
-  const actions = useTileActions(item => [{ label: 'Remove from this style', onSelect: () => void window.crumbs.removeFromStyle(styleId, selection.has(item.id) ? selection.ids() : [item.id]) }])
+  const actions = useTileActions(found.items, item => [{ label: 'Remove from this style', onSelect: () => void window.crumbs.removeFromStyle(styleId, selection.has(item.id) ? selection.ids() : [item.id]) }])
+
+  useSelectAll(found.loadAll)
 
   useEffect(() => {
     let current = true
@@ -85,7 +88,7 @@ export function StylePage({ styleId }: { styleId: string }) {
       {!found.ready && <MasonrySkeleton />}
       {found.ready && found.items.length === 0 && <EmptyState className={lib.none} title="Nothing in this style" description="Select things in your library and choose Add to style."
         action={<Button variant="secondary" onClick={() => navigate(LIBRARY_HOME)}>Open library</Button>} />}
-      {found.items.length > 0 && <Masonry items={found.items} viewport={viewport} label={style ? `Saved in ${style.name}` : 'Saved items'} onEndReached={found.loadMore} onRemove={bin} />}
+      {found.items.length > 0 && <Masonry items={found.items} viewport={viewport} label={style ? `Saved in ${style.name}` : 'Saved items'} onEndReached={found.loadMore} onRemove={bin} dragSelects />}
     </ScrollArea>
     <SelectionBar items={found.items} styleId={styleId} />
   </TileActionsContext.Provider>

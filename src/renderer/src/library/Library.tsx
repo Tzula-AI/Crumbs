@@ -24,17 +24,18 @@ import { SelectionBar } from './SelectionBar'
 import { ASK_SLOT, StyleAskCard } from './StyleAsk'
 import { TileActionsContext } from './Tile'
 import type { TileActions } from './Tile'
+import { useSelectAll } from './useSelectAll'
 import styles from './Library.module.css'
 
 const NO_FILTERS = { q: '', kind: '', color: '', tag: '' } as const
 
-export function useTileActions(extra?: (item: Item) => { label: string; onSelect(): void }[]): TileActions {
+export function useTileActions(items: Item[], extra?: (item: Item) => { label: string; onSelect(): void }[]): TileActions {
   const showMenu = useMenu()
   const pickBoard = useBoardPicker()
   const pickStyle = useStylePicker()
   const bin = useBin()
-  const latest = useRef({ showMenu, pickBoard, pickStyle, bin, extra })
-  latest.current = { showMenu, pickBoard, pickStyle, bin, extra }
+  const latest = useRef({ items, showMenu, pickBoard, pickStyle, bin, extra })
+  latest.current = { items, showMenu, pickBoard, pickStyle, bin, extra }
 
   return useMemo<TileActions>(() => ({
     mode: 'open',
@@ -44,10 +45,11 @@ export function useTileActions(extra?: (item: Item) => { label: string; onSelect
     },
     menu(item, at) {
       const targets = selection.has(item.id) ? selection.ids() : [item.id]
+      const chosen = targets.length > 1 ? latest.current.items.filter(({ id }) => targets.includes(id)) : [item]
       latest.current.showMenu(at, [
         { label: 'Open', onSelect: () => navigate({ item: item.id }) },
-        { label: 'Add to board', onSelect: () => latest.current.pickBoard([item], at) },
-        { label: 'Add to style', onSelect: () => latest.current.pickStyle([item], at) },
+        { label: 'Add to board', onSelect: () => latest.current.pickBoard(chosen, at) },
+        { label: 'Add to style', onSelect: () => latest.current.pickStyle(chosen, at) },
         ...(item.image ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : []),
         ...(item.type === 'file' ? [{ label: 'Show in folder', onSelect: () => void window.crumbs.showInFolder(item.id) }] : []),
         ...(item.url ? [{ label: 'Open original page', onSelect: () => void window.crumbs.openUrl(item.url) }] : []),
@@ -67,7 +69,6 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
   const [draft, setDraft] = useState(route.q)
   const sent = useRef(route.q)
   const bin = useBin()
-  const actions = useTileActions()
 
   useEffect(() => {
     if (route.q !== sent.current) { sent.current = route.q; setDraft(route.q) }
@@ -91,6 +92,8 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
   const types = useMemo(() => typesOf(route.kind), [route.kind])
   const found = useItems(query, types)
   const items = found.items
+  const actions = useTileActions(items)
+  useSelectAll(found.loadAll)
   const filtered = !!(route.q || route.kind || route.color || route.tag)
 
   const [asked, setAsked] = useState(suggestion)
@@ -132,7 +135,7 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
       {firstRun && <FirstRun />}
       {found.ready && found.total === 0 && filtered && <EmptyState className={styles.none} icon={<Icon icon={Search01Icon} size={20} />} title="Nothing matches" description="Try fewer words or remove a filter."
           action={<Button variant="secondary" onClick={() => navigate(NO_FILTERS)}>Show everything</Button>} />}
-      {items.length > 0 && <Masonry items={items} viewport={viewport} label="Saved items" onEndReached={found.loadMore} onRemove={bin}
+      {items.length > 0 && <Masonry items={items} viewport={viewport} label="Saved items" onEndReached={found.loadMore} onRemove={bin} dragSelects
         reserved={asking ? ASK_SLOT : undefined} slot={asking && <StyleAskCard suggestion={asking} />} />}
     </ScrollArea>
     <SelectionBar items={items} />

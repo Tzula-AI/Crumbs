@@ -4,7 +4,7 @@ import type { ChatGptAccount, ChatGptRegistration, SettingsStore } from '../sett
 import { listenForCallback, SignInRefused, unconfirmedSignIn } from './callback'
 import { chooseModel } from './models'
 import { newProof, randomToken } from './proof'
-import { requestJson } from './request'
+import { errorCodeOf, notFinished, requestJson } from './request'
 import { verifyIdToken } from './idtoken'
 
 interface SignInTools {
@@ -22,6 +22,7 @@ const keySetUrl = `${issuer}/.well-known/jwks.json`
 export const resource = providerPresets.openai.baseUrl
 export const planScope = 'chatgpt.tokens.use.direct'
 const scopes = `openid profile email offline_access resource.invoke ${planScope}`
+const uselessRegistration = /invalid_client|unauthorized_client|invalid_grant/
 const firstTimeClientId = 'dynamic_agent_client'
 
 export async function signInToChatGpt({
@@ -71,7 +72,10 @@ export async function signInToChatGpt({
         resource
       }
     })
-    if (status !== 200) throw new Error('ChatGPT did not finish the sign-in. Try again.')
+    if (status !== 200) {
+      if (registration && uselessRegistration.test(errorCodeOf(reply))) settings.saveRegistration(null)
+      throw notFinished('code', status, reply)
+    }
 
     const keySet = await requestJson(fetcher, keySetUrl, { signal })
     const identity = verifyIdToken(String(reply.id_token ?? ''), keySet.reply, { issuer, clientId, nonce })
@@ -85,9 +89,9 @@ export async function signInToChatGpt({
     settings.saveRegistration({ clientId, subject: identity.subject, needsConsent: !canUsePlan })
     if (!canUsePlan) throw new Error('ChatGPT did not let Crumbs use your plan. Try again and allow it.')
     const tokens = readTokens(reply)
-    if (!tokens?.refreshToken) throw new Error('ChatGPT did not finish the sign-in. Try again.')
+    if (!tokens) throw notFinished('token', status, reply)
     const model = await chooseModel(fetcher, tokens.accessToken, signal)
-    return { clientId, email: identity.email, ...tokens, refreshToken: tokens.refreshToken, model }
+    return { clientId, email: identity.email, refreshToken: '', ...tokens, model }
   } finally {
     listener.close()
   }
@@ -95,14 +99,21 @@ export async function signInToChatGpt({
 
 export function readTokens(
   reply: Record<string, unknown>
-): { accessToken: string; refreshToken?: string; expiresAt: number } | null {
-  const { access_token: accessToken, refresh_token: refreshToken, expires_in: seconds } = reply
+): { accessToken: string; refreshToken?: string; expiresAt: number; renewsAfter: number } | null {
+  const { access_token: accessToken, refresh_token: refreshToken, expires_in: seconds, earliest_refresh_at: earliest } = reply
   if (typeof accessToken !== 'string' || !/^[\x21-\x7e]+$/.test(accessToken)) return null
   return {
     accessToken,
     ...(typeof refreshToken === 'string' && refreshToken && { refreshToken }),
-    expiresAt: Date.now() + (Number(seconds) > 0 ? Number(seconds) : 3600) * 1000
+    expiresAt: Date.now() + (Number(seconds) > 0 ? Number(seconds) : 3600) * 1000,
+    renewsAfter: timeOf(earliest)
   }
+}
+
+function timeOf(value: unknown): number {
+  const seconds = typeof value === 'number' || /^\d+$/.test(String(value)) ? Number(value) : NaN
+  const time = Number.isNaN(seconds) ? Date.parse(String(value)) : seconds < 1e12 ? seconds * 1000 : seconds
+  return Number.isFinite(time) ? time : 0
 }
 
 export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {

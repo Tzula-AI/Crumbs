@@ -34,7 +34,7 @@ export const Question = memo(function Question({ message }: { message: ChatMessa
 
 function Pictures({ items, viewport }: { items: Item[]; viewport: HTMLElement | null }) {
   const [showsAll, setShowsAll] = useState(false)
-  const base = useTileActions()
+  const base = useTileActions(items)
   const shown = useMemo(() => showsAll || items.length <= FIRST_SHOWN + 1 ? items : items.slice(0, FIRST_SHOWN), [items, showsAll])
   const actions = useMemo<TileActions>(() => ({
     ...base,

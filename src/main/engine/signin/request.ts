@@ -49,6 +49,11 @@ export async function requestJson(
   }
 }
 
+export function notFinished(step: string, status: number, reply: Record<string, unknown>): Error {
+  const reason = [step, status, errorCodeOf(reply).replace(/[^\w.-]/g, '').slice(0, 60)].filter(Boolean).join(', ')
+  return new Error(`ChatGPT did not finish the sign-in (${reason}). Try again.`)
+}
+
 export function errorCodeOf(reply: Record<string, unknown>): string {
   const { error } = reply
   if (typeof error === 'string') return error

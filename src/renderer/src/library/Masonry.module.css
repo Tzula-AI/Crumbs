@@ -2,3 +2,4 @@
 .skeleton { columns: 200px; column-gap: var(--space-4); }
 .skeleton span { display: block; margin-bottom: var(--space-4); border-radius: var(--radius-control); background: var(--surface-muted); break-inside: avoid; }
 .slot { position: absolute; top: 0; left: 0; }
+.marquee { position: absolute; top: 0; left: 0; z-index: 4; box-sizing: border-box; border: 1px solid var(--foreground); border-radius: 3px; background: color-mix(in oklab, var(--foreground) 8%, transparent); pointer-events: none; }

@@ -35,6 +35,7 @@ export interface ChatGptAccount {
   accessToken: string
   refreshToken: string
   expiresAt: number
+  renewsAfter?: number
   model: string
 }
 
@@ -268,7 +269,10 @@ export class SettingsStore {
   private accountCredential(provider: AiChoice): Credential {
     const chatGpt = provider === 'openai'
     if (this.openSecret(accountName(provider)) === '') return { key: '', chatGpt, error: lockedAccountError }
-    if (chatGpt) return { key: '', chatGpt, error: this.chatGptAccount()?.refreshToken ? '' : signInAgainError }
+    if (chatGpt) {
+      const account = this.chatGptAccount()
+      return { key: '', chatGpt, error: account?.accessToken || account?.refreshToken ? '' : signInAgainError }
+    }
     return { key: this.openJson<OpenRouterAccount>(accountName(provider))?.key ?? '', chatGpt, error: '' }
   }
 

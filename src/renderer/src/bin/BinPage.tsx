@@ -15,6 +15,7 @@ import { Masonry, MasonrySkeleton } from '@/library/Masonry'
 import bar from '@/library/SelectionBar.module.css'
 import { TileActionsContext } from '@/library/Tile'
 import type { TileActions } from '@/library/Tile'
+import { useSelectAll } from '@/library/useSelectAll'
 import { Confirm } from '@/ui/Confirm'
 import styles from './BinPage.module.css'
 
@@ -29,6 +30,7 @@ export function BinPage() {
   const [asking, setAsking] = useState<'empty' | 'chosen' | null>(null)
   const ids = useMemo(() => found.items.map(item => item.id), [found.items])
 
+  useSelectAll(found.loadAll)
   useEffect(() => () => selection.clear(), [])
   useEffect(() => { selection.keepOnly(ids) }, [ids])
   useEffect(() => {
@@ -63,7 +65,7 @@ export function BinPage() {
       {found.ready && found.items.length === 0 && <EmptyState className={lib.none} title="The bin is empty" description="Things you move to the bin stay here for 30 days." />}
       {found.items.length > 0 && <>
         <p className={styles.note}>Things here are deleted after 30 days.</p>
-        <Masonry items={found.items} viewport={viewport} label="Bin" onEndReached={found.loadMore} />
+        <Masonry items={found.items} viewport={viewport} label="Bin" onEndReached={found.loadMore} dragSelects />
       </>}
     </ScrollArea>
     {count > 0 && <div className={bar.bar} role="toolbar" aria-label="Selected items">

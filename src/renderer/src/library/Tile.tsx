@@ -71,7 +71,7 @@ function TileContent({ item, width, previewing, named }: { item: Item; width: nu
 function SoundTile({ item, named, onOpen }: { item: Item; named: boolean; onOpen(event: MouseEvent<HTMLButtonElement>): void }) {
   const playback = useSound(item.id)
   function onPlay(event: MouseEvent<HTMLButtonElement>) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || selection.ids().length) selection.toggle(item.id)
+    if (event.metaKey || event.ctrlKey || selection.ids().length) selection.toggle(item.id)
     else sound.toggle(item)
   }
   return <>
@@ -105,11 +105,12 @@ export const Tile = memo(function Tile({ item, box, index, named }: { item: Item
   const preview = usePreview(kind === 'video' && !!item.media && !choosing)
 
   function onClick(event: MouseEvent<HTMLButtonElement>) {
-    if (choosing || event.metaKey || event.ctrlKey || event.shiftKey || selection.ids().length) selection.toggle(item.id)
+    if (choosing || event.metaKey || event.ctrlKey || selection.ids().length) selection.toggle(item.id)
     else actions.open(item, event.currentTarget.closest('[data-id]')?.querySelector('img') ?? null)
   }
 
   function onDragStart(event: DragEvent) {
+    if (event.shiftKey) return event.preventDefault()
     const ids = selection.has(item.id) ? selection.ids() : [item.id]
     event.dataTransfer.setData(ITEM_DRAG_TYPE, JSON.stringify(ids))
     event.dataTransfer.effectAllowed = 'copy'

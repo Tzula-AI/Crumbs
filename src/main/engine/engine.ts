@@ -33,6 +33,7 @@ export interface EngineInternals {
   pageBackoffMs?: readonly number[]
   signInLimitMs?: number
   limitRetryMs?: number
+  keepSignInMs?: number
   now?: () => number
   localRestShare?: number
   holdLimitMs?: number
@@ -47,6 +48,7 @@ const holdLimitMs = 2 * 60 * 1000
 const signInLimitMs = 10 * 60 * 1000
 const chatRetryMs = 1500
 const limitRetryMs = 30 * 60 * 1000
+const keepSignInMs = 2 * 60 * 1000
 const aiSettingNames = ['aiEnabled', 'aiProvider', 'aiAccess', 'aiBaseUrl', 'aiModel', 'embedModel'] as const
 
 export async function openEngine(options: EngineOptions, internals: EngineInternals = {}): Promise<Engine> {
@@ -176,9 +178,13 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   }
 
   let closed: Promise<void> | null = null
+  const keepingSignIn = setInterval(() => void chatGptSession.keepAlive(), internals.keepSignInMs ?? keepSignInMs)
+  keepingSignIn.unref()
+
   const close = async () => {
     clearInterval(purging)
     clearInterval(lookingForStyles)
+    clearInterval(keepingSignIn)
     signIn.cancel()
     privacy.close()
     await Promise.all([chats.close(), pages.stop(), enricher.stop(), local.stop(), files.stop(), Promise.allSettled(workInProgress)])

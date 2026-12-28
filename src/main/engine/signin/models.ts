@@ -1,5 +1,5 @@
 import { providerPresets } from '@shared/providers'
-import { errorCodeOf, requestJson } from './request'
+import { errorCodeOf, notFinished, requestJson } from './request'
 
 const preferredModel = providerPresets.openai.account!.model
 const sizes = [/\bnano\b/, /\b(luna|mini)\b/, /\bterra\b/, /\bsol\b/, /\bastra\b/]
@@ -10,14 +10,12 @@ export async function chooseModel(fetcher: typeof fetch, accessToken: string, si
     signal,
     bearer: accessToken
   })
-  if (status !== 200) {
-    throw new Error(
-      status === 403 || errorCodeOf(reply) === 'subscription_sharing_user_not_eligible'
-        ? 'This ChatGPT account can not be used in other apps. Use a key instead.'
-        : 'ChatGPT did not finish the sign-in. Try again.'
-    )
+  if (/subscription_sharing_(v2_)?user_not_eligible/.test(errorCodeOf(reply))) {
+    throw new Error('This ChatGPT account can not be used in other apps. Use a key instead.')
   }
-  const model = smallestSuitable(Array.isArray(reply.models) ? reply.models : [])
+  if (status === 401 || status === 403) throw notFinished('models', status, reply)
+  if (status !== 200 || !Array.isArray(reply.models)) return preferredModel
+  const model = smallestSuitable(reply.models)
   if (!model) throw new Error('This ChatGPT account has no model that Crumbs can use.')
   return model
 }

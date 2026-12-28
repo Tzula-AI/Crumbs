@@ -27,10 +27,15 @@ export class ChatGptSession {
 
   async accessToken(refusedToken = ''): Promise<string> {
     const account = this.settings.chatGptAccount()
-    if (!account?.refreshToken) throw new Error(signInAgainError)
-    const { accessToken, refreshToken, expiresAt } = account
-    const isUsable = accessToken !== refusedToken && expiresAt > Date.now()
-    if (isUsable && expiresAt > Date.now() + refreshMarginMs) return accessToken
+    if (!account?.accessToken && !account?.refreshToken) throw new Error(signInAgainError)
+    const { accessToken, refreshToken, expiresAt, renewsAfter = 0 } = account
+    const isUsable = accessToken !== '' && accessToken !== refusedToken && expiresAt > Date.now()
+    const isDue = expiresAt <= Date.now() + refreshMarginMs && renewsAfter <= Date.now()
+    if (isUsable && (!isDue || !refreshToken)) return accessToken
+    if (!refreshToken) {
+      this.end(refreshToken)
+      throw new Error(signInAgainError)
+    }
 
     if (this.refreshing?.usedToken !== refreshToken) {
       const refreshing = { usedToken: refreshToken, accessToken: this.refresh(account) }
@@ -51,6 +56,16 @@ export class ChatGptSession {
     const account = this.settings.chatGptAccount()
     if (account) this.settings.changeChatGptAccount(account.refreshToken, { model })
     return model
+  }
+
+  async keepAlive(): Promise<void> {
+    const account = this.settings.chatGptAccount()
+    if (account?.accessToken && account.refreshToken) await this.accessToken().catch(() => undefined)
+  }
+
+  private end(refreshToken: string): void {
+    this.settings.changeChatGptAccount(refreshToken, { accessToken: '', refreshToken: '' })
+    this.ended()
   }
 
   async idle(): Promise<void> {
@@ -86,8 +101,7 @@ export class ChatGptSession {
       return tokens.accessToken
     }
     if (hasLostPlan || endedSessionCodes.includes(errorCodeOf(reply))) {
-      this.settings.changeChatGptAccount(account.refreshToken, { accessToken: '', refreshToken: '' })
-      this.ended()
+      this.end(account.refreshToken)
       throw new Error(signInAgainError)
     }
     throw new TemporaryError('ChatGPT could not be reached. Try again.')

@@ -522,3 +522,52 @@ test('a sign-in that can not be opened after an update says so and recovers', as
   await locked.close()
   expect(await settled(await space.open(), id)).toMatchObject({ ai: 'ready' })
 })
+
+test('a sign-in still works when the models can not be listed', async () => {
+  accounts.beforeModels = () => new Response('Not here', { status: 404 })
+  const engine = await space.open()
+  expect(await engine.signInToAi('openai')).toMatchObject({ aiAccess: 'account', aiModel: 'gpt-6-luna', aiAccountName: 'ana@example.com' })
+  expect(await settled(engine, await saveNote(engine))).toMatchObject({ ai: 'ready' })
+})
+
+test('a refused sign-in names the step and the reason, and never a secret', async () => {
+  const engine = await space.open()
+  accounts.beforeModels = () => refused(401, 'subscription_sharing_invalid_user')
+  await expect(engine.signInToAi('openai')).rejects.toThrow('(models, 401, subscription_sharing_invalid_user)')
+  accounts.beforeModels = () => refused(403, 'subscription_sharing_user_not_eligible')
+  await expect(engine.signInToAi('openai')).rejects.toThrow('can not be used in other apps')
+  accounts.beforeToken = () => refused(400, 'invalid_client')
+  await expect(engine.signInToAi('openai')).rejects.toThrow('(code, 400, invalid_client)')
+})
+
+test('a registration that stopped working is replaced on the next try', async () => {
+  const engine = await space.open()
+  await engine.signInToAi('openai')
+  accounts.beforeToken = () => refused(400, 'invalid_client')
+  await expect(engine.signInToAi('openai')).rejects.toThrow('invalid_client')
+  accounts.beforeToken = () => undefined
+  await engine.signInToAi('openai')
+  expect(accounts.opened.map((url) => url.searchParams.get('client_id'))).toEqual(['dynamic_agent_client', 'oaiapp_1', 'dynamic_agent_client'])
+})
+
+test('a sign-in that can not be renewed works until it ends', async () => {
+  accounts.extraTokenFields = { refresh_token: undefined }
+  const engine = await space.open()
+  await engine.signInToAi('openai')
+  expect(await settled(engine, await saveNote(engine))).toMatchObject({ ai: 'ready' })
+  accounts.expireAccessToken()
+  expect(await engine.checkAiConnection()).toEqual({ ok: false, error: signInAgain })
+})
+
+test('a sign-in is renewed by itself, and not before ChatGPT allows it', async () => {
+  accounts.expiresIn = 60
+  accounts.extraTokenFields = { earliest_refresh_at: Math.floor(Date.now() / 1000) + 3600 }
+  const engine = await space.open({}, { keepSignInMs: 10 })
+  await engine.signInToAi('openai')
+  const renewals = () => accounts.requests.filter(({ body }) => body.includes('grant_type=refresh_token')).length
+  await new Promise((done) => setTimeout(done, 80))
+  expect(renewals()).toBe(0)
+  accounts.extraTokenFields = { earliest_refresh_at: new Date(Date.now() - 1000).toISOString() }
+  await engine.signInToAi('openai')
+  await eventually(() => renewals() > 0)
+})

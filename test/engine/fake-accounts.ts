@@ -35,6 +35,9 @@ export class FakeAccounts {
     { slug: 'gpt-6-luna', visibility: 'list' }
   ]
   changeCallback: (callback: URL) => void = () => undefined
+  extraTokenFields: Fields = {}
+  beforeModels: () => Response | void = () => undefined
+  beforeToken: () => Response | void = () => undefined
   beforeRefresh: () => Promise<Response | void> = async () => undefined
   respond: (body: Fields) => Response | Promise<Response> = () => answerStream(JSON.stringify(goodDescription))
   browser: (url: URL) => unknown = (url) => this.approve(url)
@@ -64,7 +67,7 @@ export class FakeAccounts {
         this.revoked.push(new URLSearchParams(body).get('token')!)
         return new Response('')
       case 'https://api.openai.com/v1/models':
-        return this.accepts(authorization) ? Response.json({ models: this.models }) : refused()
+        return this.beforeModels() ?? (this.accepts(authorization) ? Response.json({ models: this.models }) : refused())
       case 'https://api.openai.com/v1/responses':
         return this.accepts(authorization) ? this.respond(JSON.parse(body)) : refused()
       case 'https://openrouter.ai/api/v1/auth/keys':
@@ -132,6 +135,8 @@ export class FakeAccounts {
       const isCurrent = this.refreshToken !== '' && form.get('refresh_token') === this.refreshToken
       return isCurrent ? Response.json(this.newTokens()) : refused(400, 'refresh_token_reused')
     }
+    const failure = this.beforeToken()
+    if (failure) return failure
     const asked = this.takeCode(form.get('code'))
     const isRight =
       asked &&
@@ -168,7 +173,8 @@ export class FakeAccounts {
       refresh_token: this.refreshToken,
       token_type: 'Bearer',
       expires_in: this.expiresIn,
-      scope: this.scope
+      scope: this.scope,
+      ...this.extraTokenFields
     }
   }
 

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { Item } from '@shared/types'
 import { selection } from '@/app/selection'
 import { GAP, columnWidth, hasOwnTitle, layoutMasonry, pageTitlesNotOwn } from './layout'
 import type { Reserved } from './layout'
+import { useMarquee } from './marquee'
 import { Tile } from './Tile'
 import styles from './Masonry.module.css'
 
@@ -16,11 +17,12 @@ interface MasonryProps {
   label: string
   onEndReached?(): void
   onRemove?(ids: string[]): void
+  dragSelects?: boolean
   reserved?: Reserved
   slot?: ReactNode
 }
 
-export function Masonry({ items, viewport, label, onEndReached, onRemove, reserved, slot }: MasonryProps) {
+export function Masonry({ items, viewport, label, onEndReached, onRemove, dragSelects = false, reserved, slot }: MasonryProps) {
   const grid = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [view, setView] = useState({ bucket: 0, height: 900 })
@@ -37,6 +39,7 @@ export function Masonry({ items, viewport, label, onEndReached, onRemove, reserv
 
   const layout = useMemo(() => layoutMasonry(items, width, reserved), [items, width, reserved])
   const pageTitles = useMemo(() => pageTitlesNotOwn(items), [items])
+  const marquee = useMarquee(dragSelects, viewport, grid, items, layout.boxes)
   const slotColumns = reserved ? Math.min(reserved.columns, layout.columns) : 0
 
   const measure = useCallback(() => {
@@ -93,6 +96,13 @@ export function Masonry({ items, viewport, label, onEndReached, onRemove, reserv
     else measure()
   }
 
+  function onClickCapture(event: MouseEvent<HTMLDivElement>) {
+    const tile = (event.target as HTMLElement).closest<HTMLElement>('[data-index]')
+    if (!tile || !event.shiftKey) return
+    event.stopPropagation()
+    selection.extendTo(tile.dataset.id!, items.map(item => item.id))
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const tile = (event.target as HTMLElement).closest<HTMLElement>('[data-index]')
     if (!tile || event.metaKey || event.ctrlKey || event.altKey) return
@@ -121,9 +131,10 @@ export function Masonry({ items, viewport, label, onEndReached, onRemove, reserv
     }
   }
 
-  return <div ref={grid} className={styles.grid} role="group" aria-label={label} style={{ height: Math.max(layout.height, reserved?.height ?? 0) }} onKeyDown={onKeyDown}>
+  return <div ref={grid} className={styles.grid} role="group" aria-label={label} style={{ height: Math.max(layout.height, reserved?.height ?? 0) }} onKeyDown={onKeyDown} onClickCapture={onClickCapture}>
     {width > 0 && reserved && <div className={styles.slot} style={{ width: slotColumns * columnWidth(width, layout.columns) + (slotColumns - 1) * GAP, height: reserved.height }}>{slot}</div>}
     {width > 0 && visible.map(index => <Tile key={items[index].id} item={items[index]} box={layout.boxes[index]} index={index} named={hasOwnTitle(items[index], pageTitles)} />)}
+    {marquee && <div className={styles.marquee} style={{ transform: `translate(${marquee.x}px, ${marquee.y}px)`, width: marquee.w, height: marquee.h }} />}
   </div>
 }
 

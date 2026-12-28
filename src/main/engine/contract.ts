@@ -1,16 +1,7 @@
+import type { dataMethods } from '@shared/ipc'
 import type { ChatMessage, CrumbsApi, Item, SaveInput, Style } from '@shared/types'
 
-type DataMethods =
-  | 'query' | 'get' | 'similar' | 'ask' | 'chats' | 'chat' | 'sendToChat' | 'retryChat' | 'stopChat' | 'renameChat' | 'deleteChat' | 'mostUsedTags'
-  | 'save' | 'update' | 'moveToBin' | 'restoreFromBin' | 'retryAi'
-  | 'deleteForever' | 'emptyBin' | 'addPages' | 'styles' | 'style' | 'createStyle' | 'updateStyle' | 'deleteStyleKeepingItems'
-  | 'addToStyle' | 'removeFromStyle' | 'styleSuggestion' | 'acceptStyle' | 'declineStyle' | 'reopenStyle' | 'storage'
-  | 'boards' | 'board' | 'createBoard' | 'renameBoard' | 'deleteBoardKeepingItems'
-  | 'addToBoard' | 'removeFromBoard' | 'setPlacements'
-  | 'settings' | 'updateSettings' | 'checkAiConnection' | 'findModels'
-  | 'signInToAi' | 'cancelAiSignIn' | 'signOutOfAi' | 'localSearchStatus' | 'turnOnLocalSearch' | 'turnOffLocalSearch'
-
-export interface Engine extends Pick<CrumbsApi, DataMethods> {
+export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   mediaFile(kind: 'item' | 'thumb' | 'media', id: string, page?: number): { path: string; mime: string } | null
   wordsIn(id: string): Promise<string>
   saveHeld(input: SaveInput): Promise<Item>

@@ -7,6 +7,7 @@ import { lifetimeOf, readBody, requireAlive, sendToAi } from './request'
 import { cutShort, streamFailure } from './stream'
 
 const timeoutMs = 90_000
+const toolGroup = 'crumbs'
 
 export class ChatGptClient implements AiClient {
   private sendsEffort = true
@@ -82,7 +83,9 @@ export class ChatGptClient implements AiClient {
       model: this.model,
       instructions: system,
       input: exchanges.flatMap(toInputItems),
-      ...(tools.length && { tools: tools.map((tool) => ({ type: 'function', ...tool, strict: false })) }),
+      ...(tools.length && {
+        tools: [{ type: 'namespace', name: toolGroup, description: 'Look things up in the library.', tools: tools.map((tool) => ({ type: 'function', ...tool, strict: false })) }]
+      }),
       ...(tools.length && !mayCallTools && { tool_choice: 'none' }),
       ...(this.sendsEffort && { reasoning: { effort: 'low' } }),
       store: false,
@@ -130,7 +133,7 @@ function toInputItems(exchange: Exchange): Record<string, unknown>[] {
   if (exchange.from === 'tool') return [{ type: 'function_call_output', call_id: exchange.callId, output: exchange.text }]
   return [
     ...(exchange.text ? [{ role: 'assistant', content: [{ type: 'output_text', text: exchange.text }] }] : []),
-    ...exchange.calls.map(({ id, name, input }) => ({ type: 'function_call', call_id: id, name, arguments: input }))
+    ...exchange.calls.map(({ id, name, input }) => ({ type: 'function_call', call_id: id, namespace: toolGroup, name, arguments: input }))
   ]
 }
 
