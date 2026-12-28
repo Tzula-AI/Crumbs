@@ -128,8 +128,10 @@ const countOf = async () => (await items()).total
 try {
   const permission = await session.library.evaluate(() => window.crumbs.screenPermission())
   console.log(`screen permission: ${permission}`)
-  const canCapture = ['granted', 'not-needed'].includes(permission)
-  const captureStep = canCapture ? step : async (name) => console.log(`--  ${name} (no screen permission)`)
+  const isAllowed = ['granted', 'not-needed'].includes(permission)
+  const isRoomy = await session.app.evaluate(({ screen }, needed) => screen.getPrimaryDisplay().bounds.width >= needed, PAGE.x + 1000 + 120)
+  const canCapture = isAllowed && isRoomy
+  const captureStep = canCapture ? step : async (name) => console.log(`--  ${name} (${isAllowed ? 'the screen is too small' : 'no screen permission'})`)
   await until('library shown', () => isShown('library.html'))
 
   await captureStep('the tutorial saves its practice picture and finds it again', async () => {
@@ -176,7 +178,7 @@ try {
   ], { env: desktop.env }).subarray(0, 3).toString('hex') === '2743d8')
   await sleep(800)
 
-  if (!canCapture) await step('without permission the shortcut says so', async () => {
+  if (!isAllowed) await step('without permission the shortcut says so', async () => {
     await session.button.evaluate(() => window.crumbs.capture.open())
     await session.dock.getByRole('button', { name: 'Allow access' }).waitFor()
   })

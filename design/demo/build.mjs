@@ -14,7 +14,7 @@ const GIF_FPS = 15
 const GIF_WIDTH = 1200
 const SIZE = { width: 1200, height: 675 }
 const SHARPNESS = 1.6
-const PORT = 5299
+const FIRST_PORT = 5299
 const BANNER = { width: 1280, height: 420 }
 const STILL = { width: 1280, height: 800 }
 const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript' }
@@ -56,7 +56,7 @@ const stepAnimations = (ms) => {
 
 async function stills(browser, theme) {
   const page = await browser.newPage({ viewport: STILL, deviceScaleFactor: 1.5, colorScheme: theme })
-  await page.goto(`http://127.0.0.1:${PORT}${LIBRARY_PAGE}&theme=${theme}`)
+  await page.goto(`${address.slice(0, -1)}${LIBRARY_PAGE}&theme=${theme}`)
   await page.locator('[data-index]').first().waitFor()
   await page.evaluate((ids) => window.crumbs.moveToBin(ids), CARRY_BRAND_MARKS)
   await page.waitForTimeout(800)
@@ -70,7 +70,7 @@ async function stills(browser, theme) {
 
 async function banner(browser, theme) {
   const page = await browser.newPage({ viewport: BANNER, deviceScaleFactor: 2, colorScheme: theme })
-  await page.goto(`http://127.0.0.1:${PORT}/film/banner.html?theme=${theme}&page=${encodeURIComponent(LIBRARY_PAGE)}`)
+  await page.goto(`${address}film/banner.html?theme=${theme}&page=${encodeURIComponent(LIBRARY_PAGE)}`)
   const library = page.frames()[1] ?? (await page.waitForEvent('frameattached'))
   await library.locator('[data-index]').first().waitFor()
   await library.evaluate((ids) => window.crumbs.moveToBin(ids), CARRY_BRAND_MARKS)
@@ -91,8 +91,15 @@ async function shoot(folder) {
   })
   const page = await context.newPage()
   page.on('pageerror', (error) => { throw error })
+  await page.exposeFunction('filmPicture', async () => {
+    const setShown = (value) => page.evaluate((visibility) => { document.getElementById('overlay').style.visibility = visibility }, value)
+    await setShown('hidden')
+    const picture = await page.screenshot({ clip: { x: 0, y: 0, width: SIZE.width, height: 607 } })
+    await setShown('')
+    return `data:image/png;base64,${picture.toString('base64')}`
+  })
   await page.clock.install()
-  await page.goto(`http://127.0.0.1:${PORT}/film/film.html`)
+  await page.goto(`${address}film/film.html`)
   for (let waited = 0; !(await page.evaluate(() => !!window.film)); waited++) {
     if (waited > 400) throw new Error('The film page never became ready.')
     await page.clock.runFor(100)
@@ -139,10 +146,11 @@ function contactSheet(folder, kept, file) {
 
 const server = await createServer({
   configFile: join(renderer, 'vite.dev.config.ts'), root: renderer, logLevel: 'warn',
-  server: { port: PORT, strictPort: true, fs: { strict: false } }, plugins: [filmFiles],
+  server: { host: '127.0.0.1', port: FIRST_PORT, strictPort: false, fs: { strict: false } }, plugins: [filmFiles],
   optimizeDeps: { entries: ['library.html', 'capture.html'] }
 })
 await server.listen()
+const [address] = server.resolvedUrls.local
 mkdirSync(docs, { recursive: true })
 const folder = mkdtempSync(join(tmpdir(), 'crumbs-film-'))
 try {

@@ -128,7 +128,6 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
 
   useEffect(() => { lookAt(opening.pointer, opening.mode) }, [])
   useEffect(() => {
-    if (document.documentElement.dataset.look === 'glass') return
     const idle = requestIdleCallback(() => void load())
     return () => cancelIdleCallback(idle)
   }, [])
@@ -278,25 +277,25 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
       {lastArea && !drag && showsLastArea && <div className="last-area" style={placed(lastArea)} />}
       {drag && <div className="dragged" style={placed(drag)} />}
       {drag && palette.length > 0 && (
-        <div className="palette" data-glass="drawn native" style={{ left: Math.min(drag.x + drag.width + 12, size.width - 150), top: clamp(drag.y + drag.height - 28, 8, size.height - 40) }}>
+        <div className="palette" data-glass="drawn" style={{ left: Math.min(drag.x + drag.width + 12, size.width - 150), top: clamp(drag.y + drag.height - 28, 8, size.height - 40) }}>
           {palette.map((color) => <i key={color} style={{ background: color }} />)}
         </div>
       )}
       {mode === 'colour' && !drag && pixels && <Loupe pixels={pixels} pointer={pointer} size={size} />}
       {buttonCenter && (
-        <button type="button" className="orb resting" data-glass="native" data-control="" aria-label="Close" style={{ left: buttonCenter.x - 22, top: buttonCenter.y - 22 }} onClick={() => overlay.close()}>
+        <button type="button" className="orb resting" data-control="" aria-label="Close" style={{ left: buttonCenter.x - 22, top: buttonCenter.y - 22 }} onClick={() => overlay.close()}>
           <CrumbsMark size={24} />
         </button>
       )}
       {pageThumbs.length > 0 && (
-        <div className="pill pages" data-glass="drawn native" data-control="" role="group" aria-label="Pages" style={{ left: barCenter.x, top: barCenter.y - 54 }}>
+        <div className="pill pages" data-glass="drawn" data-control="" role="group" aria-label="Pages" style={{ left: barCenter.x, top: barCenter.y - 54 }}>
           {pageThumbs.map((thumb, index) => <img key={index} className="thumb" src={thumb} alt="" />)}
           <Button size="sm" onClick={() => overlay.finishPages()}>Done</Button>
         </div>
       )}
-      {wasRemoved && <div className="pill removed" data-glass="drawn native" role="status" style={{ left: barCenter.x, top: barCenter.y - (pageThumbs.length ? 108 : 54) }}>Removed</div>}
+      {wasRemoved && <div className="pill removed" data-glass="drawn" role="status" style={{ left: barCenter.x, top: barCenter.y - (pageThumbs.length ? 108 : 54) }}>Removed</div>}
       {pixels && <Behind pixels={pixels} size={size} bar={bar} />}
-      <div ref={bar} className="pill bar" data-glass={pixels ? 'native' : 'drawn native'} data-control="" role="toolbar" aria-label="Capture" style={{ left: barCenter.x, top: barCenter.y }}>
+      <div ref={bar} className="pill bar" data-glass={pixels ? '' : 'drawn'} data-control="" role="toolbar" aria-label="Capture" style={{ left: barCenter.x, top: barCenter.y }}>
         {TOOLS.filter(({ id }) => (id !== 'song' || extras.song) && (id !== 'scrolling' || extras.offersScrollingPage)).map(({ id, name, cap, icon: ToolIcon }) => {
           const label = id === 'song' && extras.song ? [extras.song.title, extras.song.artist].filter(Boolean).join(' by ') : name
           return (
@@ -327,7 +326,7 @@ function Label({ target: { levels, index, showsTrail }, mode, bounds, size }: { 
   const isInside = bounds.y < LABEL_HEIGHT || bounds.height > size.height * 0.62
   const place = isInside ? { left: Math.max(bounds.x, 0) + 8, top: Math.max(bounds.y, 0) + 8 } : { left: Math.max(bounds.x, 4), top: bounds.y - LABEL_HEIGHT }
   return (
-    <div className="part-label" data-glass="dark drawn native" style={place}>
+    <div className="part-label" data-glass="dark drawn" style={place}>
       {names.map((part) => <span key={part.id} data-on={part === levels[index] || undefined}>{mode === 'text' ? 'Text' : part.name}</span>)}
     </div>
   )
@@ -382,7 +381,7 @@ function Loupe({ pixels, pointer, size }: { pixels: Pixels; pointer: Point; size
   return (
     <div className="loupe" style={{ left, top }}>
       <span><canvas ref={canvas} width={LOUPE_CELLS} height={LOUPE_CELLS} /><i /></span>
-      <code data-glass="dark drawn native">{colorAt(pixels, pointer, size).toUpperCase()}</code>
+      <code data-glass="dark drawn">{colorAt(pixels, pointer, size).toUpperCase()}</code>
     </div>
   )
 }

@@ -2,6 +2,10 @@ import AppKit
 
 let arguments = CommandLine.arguments
 switch arguments.dropFirst().first {
+case "move":
+  let point = CGPoint(x: Double(arguments[2])!, y: Double(arguments[3])!)
+  CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)!.post(tap: .cghidEventTap)
+  usleep(120_000)
 case "click":
   let point = CGPoint(x: Double(arguments[2])!, y: Double(arguments[3])!)
   for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {

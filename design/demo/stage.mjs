@@ -32,6 +32,13 @@ const cardPart = () => ({ id: 'card', name: 'Card', kind: 'card', bounds: worldR
 const holds = ({ x, y, width, height }, point) => point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
 
 const overlay = bridge('overlay', {
+  async picture() {
+    const pen = new OffscreenCanvas(VIEW.width, VIEW.height).getContext('2d')
+    pen.drawImage(await createImageBitmap(await (await fetch(await window.filmPicture())).blob()), 0, 0, VIEW.width, VIEW.height)
+    const { data } = pen.getImageData(0, 0, VIEW.width, VIEW.height)
+    for (let at = 0; at < data.length; at += 4) [data[at], data[at + 2]] = [data[at + 2], data[at]]
+    return { ...VIEW, bgra: data }
+  },
   async partsAt(point) {
     return [picturePart(), cardPart()].filter(({ bounds }) => holds(bounds, point))
   },

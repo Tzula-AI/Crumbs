@@ -5,13 +5,13 @@
 .kind.kind > * { border-color: transparent; background: none; }
 .search { flex: 1 1 260px; min-width: 0; }
 .search label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.tags { position: absolute; top: var(--top); left: calc(var(--side) + var(--space-8) - var(--space-2)); z-index: 4; display: flex; gap: 2px; box-sizing: border-box; max-width: calc(100% - var(--side) - var(--space-12)); height: 32px; padding: 2px; border-radius: calc(var(--radius-control) - 4px); overflow: hidden; flex-wrap: wrap; }
+.tags { position: absolute; top: var(--top); left: calc(var(--side) + var(--space-8)); z-index: 4; display: flex; gap: 2px; box-sizing: border-box; max-width: calc(100% - var(--side) - var(--space-12)); height: 32px; padding: 2px; border-radius: calc(var(--radius-control) - 4px); overflow: hidden; flex-wrap: wrap; }
 .tag { height: 28px; padding: 0 var(--space-2); border-radius: calc(var(--radius-control) - 6px); color: var(--text-secondary); white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
 .tag:hover { color: var(--foreground); }
 .tag[aria-pressed='true'] { background: var(--surface-muted); color: var(--foreground); }
 .scroll { flex: 1; min-height: 0; }
 .viewport { padding: calc(var(--top) + var(--space-4)) var(--space-8) var(--space-8); }
-.tags + .scroll .viewport { padding-top: calc(var(--top) + var(--space-12)); }
+.tags + .scroll .viewport { padding-top: calc(var(--top) + var(--space-12) + var(--space-1)); }
 .none { margin-top: var(--space-24); }
 @media (prefers-reduced-motion: reduce) { .tag { transition: none; } }
 .blankBar { height: 52px; flex: none; }
@@ -21,6 +21,6 @@
   .bar > :nth-child(3) { order: 1; }
   .tags { top: calc(var(--top) + var(--space-12) + var(--space-1)); }
   .bar ~ .scroll .viewport { padding-top: calc(var(--top) + var(--space-16)); }
-  .bar ~ .tags + .scroll .viewport { padding-top: calc(var(--top) + var(--space-24)); }
+  .bar ~ .tags + .scroll .viewport { padding-top: calc(var(--top) + var(--space-24) + var(--space-6)); }
   .bar:has(+ .tags)::before { bottom: calc(var(--space-12) * -1); }
 }

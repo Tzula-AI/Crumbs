@@ -53,5 +53,3 @@
     backdrop-filter: none;
   }
 }
-
-:root:root[data-look='glass'] [data-glass~='native'] { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }

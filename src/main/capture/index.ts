@@ -107,7 +107,7 @@ export class Capture {
     this.overlay = surface('overlay', this.display.bounds.width, this.display.bounds.height)
     this.dock = surface('dock', DOCK.width, DOCK.height)
     this.glass.keepInBackground(this.button.window)
-    if (this.glass.isAvailable) for (const each of [this.button, this.overlay, this.dock]) each.markAs('glass')
+    if (this.glass.isAvailable) this.button.markAs('glass')
     this.overlay.window.on('blur', () => void this.leaveWhenFocusMoved())
 
     this.windowParts = new WindowParts({
@@ -136,8 +136,7 @@ export class Capture {
   }
 
   setGlass(contents: Electron.WebContents, areas: readonly GlassArea[]): void {
-    const surface = [this.button, this.overlay, this.dock].find((each) => each.owns(contents))
-    if (surface) this.glass.put(surface.window, areas)
+    if (this.button.owns(contents)) this.glass.put(this.button.window, areas)
   }
 
   ownsDock(contents: Electron.WebContents): boolean {

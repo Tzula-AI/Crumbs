@@ -51,24 +51,45 @@ try {
     return look
   })
 
-  const tryOut = async (name, run) => {
-    await app.evaluate(({ BrowserWindow }, code) => new Function('window', code)(BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes('#button'))), run)
-    await sleep(700)
-    shoot(name)
-  }
   await sleep(1500)
-  shoot('orb-1-launch')
-  await tryOut('orb-2-invalidate', 'window.webContents.invalidate()')
-  await tryOut('orb-3-opacity', 'window.setOpacity(0); setTimeout(() => window.setOpacity(1), 100)')
-  await tryOut('orb-4-hide', 'window.hide(); setTimeout(() => window.showInactive(), 100)')
-  await tryOut('orb-5-bounds', 'const b = window.getBounds(); window.setBounds({ ...b, width: b.width + 1 }); window.setBounds(b)')
+  shoot('launch')
+
+  await step('the tutorial saves its picture with the real pointer', async () => {
+    await library.getByRole('button', { name: 'Continue' }).click()
+    await library.getByRole('button', { name: 'Set up later' }).click()
+    const picture = library.locator('img[data-practice]')
+    await picture.waitFor()
+    await sleep(800)
+    const box = await picture.boundingBox()
+    const content = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes('library.html')).getContentBounds())
+    const middle = [content.x + box.x + box.width / 2, content.y + box.y + box.height / 2]
+    system('click', orb.x + orb.width / 2, orb.y + orb.height / 2)
+    const overlay = await page('#overlay')
+    await overlay.locator('.bar').waitFor()
+    system('move', ...middle)
+    const outline = overlay.locator('.part')
+    const outlined = await until('the picture outlined', async () => {
+      const part = await outline.boundingBox().catch(() => null)
+      return part && Math.abs(part.width - box.width) <= 4 && part
+    }).catch(async () => { throw new Error(`outlined ${JSON.stringify(await outline.boundingBox().catch(() => null))} instead of ${JSON.stringify(box)}`) })
+    shoot('overlay')
+    system('click', ...middle)
+    const dock = await page('#dock')
+    await dock.getByRole('textbox', { name: 'Note' }).waitFor()
+    await sleep(400)
+    shoot('note')
+    await dock.keyboard.press('Enter')
+    await library.getByRole('heading', { name: 'Saved' }).waitFor()
+    const { items: [saved] } = await library.evaluate(() => window.crumbs.query({ limit: 1 }))
+    assert.ok(Math.abs(saved.width - outlined.width * await library.evaluate(() => devicePixelRatio)) <= 4, `${saved.width}x${saved.height}`)
+    await sleep(1500)
+    shoot('saved')
+    return `${saved.width}x${saved.height} ${saved.title}`
+  })
 
   const note = join(place, 'Another app.txt')
   await writeFile(note, 'This window belongs to another app.\n'.repeat(12))
   execFileSync('open', ['-a', 'TextEdit', note])
-  await until('TextEdit in front', () => system('front') === 'TextEdit')
-  await sleep(1200)
-  shoot('before-click')
   const order = () => {
     const windows = JSON.parse(system('windows'))
     const place = (matches) => windows.findIndex(matches)
@@ -79,6 +100,9 @@ try {
   }
 
   await step('a click on the floating button leaves the library behind the other app', async () => {
+    await until('TextEdit in front', () => system('front') === 'TextEdit' && order().other >= 0)
+    await sleep(600)
+    shoot('before-click')
     const before = order()
     assert.ok(before.other >= 0 && before.other < before.library, `before: ${JSON.stringify(before)}`)
     const states = []
