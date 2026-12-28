@@ -187,9 +187,9 @@ test('the model can search the library itself, within limits, and sees pictures 
   reply = (body) => (body.tool_choice === 'none' ? streamed('Enough.') : calling('search_library', { colour: '#c85a28' }))
   await engine.sendToChat({ chatId: id, text: 'Search forever' })
   expect(await answered(engine, id)).toMatchObject({ state: 'done', text: 'Enough.' })
-  expect(sent).toHaveLength(5)
-  expect(picturesIn(sent[4]).length).toBeGreaterThan(picturesIn(sent[0]).length)
-  expect(picturesIn(sent[4]).length).toBeLessThanOrEqual(28)
+  expect(sent).toHaveLength(9)
+  expect(picturesIn(sent[8]).length).toBeGreaterThan(picturesIn(sent[0]).length)
+  expect(picturesIn(sent[8]).length).toBeLessThanOrEqual(28)
 })
 
 test.each([
@@ -564,4 +564,138 @@ test('answers are cleaned to paragraphs, bold and lists', () => {
   expect(numbersMentioned('a [[item-3, item-8]] b item-3 <think>item-9</think>')).toEqual([3, 8])
   expect(readableText('The chair [[item-1', true)).toBe('The chair')
   expect(readableText('The chair ite', true)).toBe('The chair')
+})
+
+const doing = (steps: [string, (body: Body) => unknown][], last: (body: Body) => string): Reply => (body, call) =>
+  call <= steps.length ? calling(steps[call - 1][0], steps[call - 1][1](body)) : streamed(last(body))
+const lastResult = (body: Body): Body => JSON.parse(body.messages.findLast(({ role }: Body) => role === 'tool').content)
+
+test('asked to group things, the answer makes the board, says so, and undo takes it away again', async () => {
+  const engine = await space.open()
+  for (const title of ['Gradient posters', 'Colour swatches', 'Oak chair']) await savePicture(engine, title)
+  reply = doing(
+    [['add_to_group', (body) => ({ kind: 'board', name: 'Colour palettes', items: [nameOf(body, 'Gradient posters'), `[[${nameOf(body, 'Colour swatches')}]]`] })]],
+    (body) => `Both show palettes [[${nameOf(sent[0], 'Colour swatches')}]]. ${lastResult(body).done ? '' : 'Not done'}`
+  )
+  const { id } = await engine.sendToChat({ text: 'can we group all the color pallette ones into one board' })
+  const message = await answered(engine, id)
+  const [board] = await engine.boards()
+  expect(board).toMatchObject({ name: 'Colour palettes', count: 2 })
+  expect(message).toMatchObject({
+    state: 'done', text: 'Both show palettes.',
+    changes: [{ text: 'Made the board Colour palettes with 2 things', group: { kind: 'board', id: board.id, name: 'Colour palettes' }, isUndone: false }]
+  })
+  expect(lastResult(sent[1]).done).toBe('Made the board Colour palettes with 2 things')
+
+  const undone = await engine.undoChatChange(id, message.changes[0].id)
+  expect(undone.messages.at(-1)!.changes).toMatchObject([{ isUndone: true, group: null }])
+  expect(await engine.boards()).toEqual([])
+  expect((await engine.query({})).total).toBe(3)
+  await expect(engine.undoChatChange(id, message.changes[0].id)).rejects.toThrow('can not be undone')
+
+  reply = () => streamed('Fine.')
+  await engine.sendToChat({ chatId: id, text: 'thanks' })
+  await answered(engine, id)
+  expect(lastData(sent.at(-1)!).changes_you_made_earlier).toEqual(['Made the board Colour palettes with 2 things (the person undid this)'])
+})
+
+test('an empty board is known and filled, what is on it stays, and undo removes only what was added', async () => {
+  const engine = await space.open()
+  const [one, two] = [await savePicture(engine, 'One'), await savePicture(engine, 'Two')]
+  const board = await engine.createBoard('Colors')
+  reply = doing([['add_to_group', (body) => ({ kind: 'board', name: 'colors', items: [nameOf(body, 'One')] })]], () => 'Added.')
+  const { id } = await engine.sendToChat({ text: 'put One on colors' })
+  const message = await answered(engine, id)
+  expect(lastData(sent[0]).library.boards).toEqual({ Colors: 0 })
+  expect(message.changes[0].text).toBe('Added 1 thing to Colors')
+  await engine.addToBoard(board.id, [two])
+  await engine.renameBoard(board.id, 'Palettes')
+  expect((await engine.chat(id))!.messages[1].changes[0]).toMatchObject({ text: 'Added 1 thing to Palettes', group: { name: 'Palettes' } })
+  await engine.undoChatChange(id, message.changes[0].id)
+  expect((await engine.board(board.id))!.items.map((item) => item.id)).toEqual([two])
+  expect((await engine.get(one))!.boardIds).toEqual([])
+})
+
+test('taking off a board, renaming, tagging and styles all work, and undo puts each back as it was', async () => {
+  const engine = await space.open()
+  const [red, blue] = [await savePicture(engine, 'Red', ['warm']), await savePicture(engine, 'Blue', ['cold'])]
+  const board = await engine.createBoard('Mix', [red, blue])
+  const moved = (await engine.board(board.id))!.placements.map((placed) => ({ ...placed, x: placed.x + 900, w: 333 }))
+  await engine.setPlacements(board.id, moved)
+  const named = (title: string) => () => nameOf(sent[0], title)
+  reply = doing([
+    ['remove_from_group', () => ({ kind: 'board', name: 'Mix', items: [named('Blue')()] })],
+    ['rename_group', () => ({ kind: 'board', name: 'Mix', new_name: 'Only red' })],
+    ['edit_items', () => ({ items: [named('Red')(), named('Blue')()], add_tags: ['#Palette'], remove_tags: ['cold'] })],
+    ['edit_items', () => ({ items: [named('Red')()], title: 'Rust red', note: 'For the wall' })],
+    ['add_to_group', () => ({ kind: 'style', name: 'Bold', items: [named('Red')()] })]
+  ], () => 'All done.')
+  const { id } = await engine.sendToChat({ text: 'tidy up red and blue' })
+  const { changes: made, state } = await answered(engine, id)
+  expect(state).toBe('done')
+  expect(made.map(({ text }) => text)).toEqual([
+    'Removed 1 thing from Only red', 'Renamed Mix to Only red', 'Changed the tags of 2 things', 'Changed the title and note of 1 thing', 'Made the style Bold with 1 thing'
+  ])
+  expect(await engine.get(red)).toMatchObject({ title: 'Rust red', note: 'For the wall', tags: ['warm', 'palette'] })
+  expect(await engine.get(blue)).toMatchObject({ tags: ['palette'], boardIds: [] })
+  expect(await engine.styles()).toMatchObject([{ name: 'Bold', count: 1 }])
+
+  await engine.update(red, { note: 'My own words' })
+  for (const change of made) await engine.undoChatChange(id, change.id)
+  expect(await engine.get(red)).toMatchObject({ title: 'Red', note: 'My own words', tags: ['warm'] })
+  expect((await engine.get(blue))!.tags).toEqual(['cold'])
+  expect((await engine.board(board.id))!.name).toBe('Mix')
+  expect((await engine.board(board.id))!.placements.map(({ itemId, x, w }) => ({ itemId, x, w }))).toEqual(
+    moved.map(({ itemId, x, w }) => ({ itemId, x, w }))
+  )
+  expect(await engine.styles()).toEqual([])
+})
+
+test('a change is made once, also when the answer failed after it and is tried again', async () => {
+  const engine = await space.open()
+  await savePicture(engine, 'One')
+  const group = (body: Body) => calling('add_to_group', { kind: 'board', name: 'Mine', items: [nameOf(body, 'One')] })
+  reply = (body, call) => (call === 1 ? group(body) : new Response('{}', { status: 400 }))
+  const { id } = await engine.sendToChat({ text: 'group these' })
+  expect(await answered(engine, id)).toMatchObject({ state: 'failed', changes: [{ text: 'Made the board Mine with 1 thing' }] })
+  const before = sent.length
+  reply = (body, call) => (call === before + 1 ? group(body) : streamed('It is there.'))
+  await engine.retryChat(id)
+  const message = await answered(engine, id)
+  expect(message).toMatchObject({ state: 'done', changes: [{ text: 'Made the board Mine with 1 thing' }] })
+  expect(message.changes).toHaveLength(1)
+  expect(lastData(sent[before]).already_done_for_this_question).toEqual(['Made the board Mine with 1 thing'])
+  expect(await engine.boards()).toMatchObject([{ name: 'Mine', count: 1 }])
+})
+
+test('changes reach only things this chat was given, and nothing private is touched or named', async () => {
+  const engine = await space.open()
+  const shown = await savePicture(engine, 'Shown')
+  const secret = (await engine.save({ kind: 'text', text: 'hush plans', title: 'hush', isPrivate: true })).id
+  await engine.createBoard('Surprise party', [secret])
+  reply = doing([
+    ['edit_items', () => ({ items: ['item-77', secret], title: 'Taken' })],
+    ['remove_from_group', () => ({ kind: 'board', name: 'Nope', items: [nameOf(sent[0], 'Shown')] })],
+    ['add_to_group', () => ({ kind: 'folder', name: 'X', items: [nameOf(sent[0], 'Shown')] })],
+    ['delete_items', () => ({ items: [nameOf(sent[0], 'Shown')] })]
+  ], () => 'I could not do that.')
+  const { id } = await engine.sendToChat({ text: 'try things' })
+  expect(await answered(engine, id)).toMatchObject({ state: 'done', changes: [] })
+  expect(everythingSent()).not.toContain('Surprise party')
+  expect(everythingSent()).toContain('There is no tool called delete_items')
+  expect(await engine.get(secret)).toMatchObject({ title: 'hush' })
+  expect(await engine.get(shown)).toMatchObject({ title: 'Shown', boardIds: [] })
+  expect(await engine.boards()).toHaveLength(1)
+})
+
+test('a search can return enough things to group all of a kind', async () => {
+  const engine = await space.open()
+  for (let index = 0; index < 24; index++) await savePicture(engine, `Palette ${index}`)
+  reply = doing([
+    ['search_library', () => ({ words: 'palette', limit: 400 })],
+    ['add_to_group', (body) => ({ kind: 'board', name: 'Palettes', items: lastResult(body).items.map((item: Body) => item.id) })]
+  ], () => 'All of them.')
+  const { id } = await engine.sendToChat({ text: 'group all palettes' })
+  await answered(engine, id)
+  expect(await engine.boards()).toMatchObject([{ name: 'Palettes', count: 24 }])
 })

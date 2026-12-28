@@ -55,6 +55,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
     chatId: chatId || undefined, text: draft.text.trim(), itemIds: draft.items.length ? draft.items.map(item => item.id) : undefined,
     about: draft.about ? { kind: draft.about.kind, id: draft.about.id } : undefined
   })
+  const undo = useCallback((changeId: string) => void chats.undo(chatId, changeId).catch(error => setProblem(problemText(error))), [chatId])
   const retry = useCallback(() => void chats.retry(chatId).catch(error => setProblem(problemText(error))), [chatId])
 
   useEffect(() => { setProblem(''); selection.clear() }, [chatId])
@@ -128,7 +129,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
           const isLast = index === exchanges.length - 1
           return <section key={exchange.question.id} ref={isLast ? latest : undefined} className={styles.exchange} style={isLast && room ? { minHeight: room - 32 } : undefined}>
             <Question message={exchange.question} />
-            {exchange.reply && <Reply message={exchange.reply} viewport={viewport} isLast={isLast} boardName={chat.title} onRetry={retry} />}
+            {exchange.reply && <Reply message={exchange.reply} viewport={viewport} isLast={isLast} boardName={chat.title} onRetry={retry} onUndo={undo} />}
           </section>
         })}
       </div>}

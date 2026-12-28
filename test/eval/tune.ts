@@ -30,7 +30,7 @@ const quietMatters = 2
 export async function tune(dir: string, corpus: Corpus, outputs: Outputs, before: Score): Promise<Tuning> {
   const seen = await sourcesIn(dir, corpus, outputs, 'dev')
   const small = seen.map(({ query, seqOf, sources }) => ({ query, idOf: new Map([...seqOf].map(([id, seq]) => [seq, id])), sources: shortened(sources) }))
-  const worth = (tuning: Tuning) => valueOf(small.map(({ query, idOf, sources }) => ({ query, found: rank(sources, tuning, false).order.slice(0, 10).map((seq) => idOf.get(seq)!), ms: 0 })), before)
+  const worth = (tuning: Tuning) => valueOf(small.map(({ query, idOf, sources }) => ({ query, found: rank(sources, tuning, null).order.slice(0, 10).map((seq) => idOf.get(seq)!), ms: 0 })), before)
   const typicals = seen.map(({ sources }) => sources.topic.typical).sort((one, other) => one - other)
   const best = { ...start, usualTopic: Math.round(typicals[typicals.length >> 1] * 1000) / 1000 }
   let bestWorth = worth(best)

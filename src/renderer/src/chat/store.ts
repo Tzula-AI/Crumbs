@@ -63,6 +63,7 @@ function keep(chat: ChatDetail) {
 export const chats = {
   send: (question: ChatQuestion) => window.crumbs.sendToChat(question).then(keep),
   retry: (chatId: string) => window.crumbs.retryChat(chatId).then(keep),
+  undo: (chatId: string, changeId: string) => window.crumbs.undoChatChange(chatId, changeId).then(keep),
   stop: (chatId: string) => window.crumbs.stopChat(chatId),
   async rename(id: string, title: string) {
     await window.crumbs.renameChat(id, title)

@@ -39,6 +39,42 @@ test('a note is found by what it is about, without AI, private ones included for
   expect(await titles(engine.findShared({ text: 'money' }))).toEqual([])
 })
 
+test('what AI and the chat are sent is the same with and without private items in the library', async () => {
+  const sentWith = async (hasPrivate: boolean) => {
+    const sent: string[] = []
+    const ownReader = new FakeReader()
+    ownReader.has = 'all'
+    const own = testSpace({ localReader: ownReader })
+    try {
+      const engine = await own.open(
+        {
+          privateAi: { ...exampleAi, embedModel: '' },
+          fetch: async (_url, init) => {
+            const body = String(init?.body)
+            if (body.includes('question') || body.includes('Question')) sent.push(body.replace(/\\*"now\\*":\\*"[^"]*"/g, ''))
+            return Response.json({ choices: [{ message: { content: JSON.stringify({ title: 'Note', summary: 'Plain.', tags: ['x'], answer: 'Fine.', ids: [], words: ['shelf'] }) } }] })
+          }
+        },
+        { localRestShare: 0 }
+      )
+      for (const text of ['Tomato seedlings', 'Garden shed', 'Oak shelf']) await settled(engine, (await engine.save({ kind: 'text', text })).id)
+      if (hasPrivate) for (let at = 0; at < 9; at++) await engine.save({ kind: 'text', text: `Garden tomato salary secret ${at}`, isPrivate: true })
+      await engine.turnOnLocalSearch()
+      await untilRead(engine)
+      await engine.ask('What about the garden?')
+      const { id } = await engine.sendToChat({ text: 'Show my garden shelf' })
+      await eventually(async () => !['searching', 'writing'].includes((await engine.chat(id))!.messages.at(-1)!.state))
+      return sent
+    } finally {
+      await own.cleanUp()
+    }
+  }
+  const without = await sentWith(false)
+  expect(without.length).toBeGreaterThanOrEqual(2)
+  expect(without.join()).toContain('Garden shed')
+  expect(await sentWith(true)).toEqual(without)
+})
+
 test('words read from a picture count for what it is about', async () => {
   reader.words = () => 'Invoice for June'
   const engine = await open()

@@ -147,6 +147,19 @@ export class Styles {
     this.parts.db.prepare('DELETE FROM styles WHERE id = ?').run(id)
   }
 
+  rename(id: string, name: string): void {
+    this.update(id, { name })
+  }
+
+  nameOf(id: string): string | undefined {
+    return (this.parts.db.prepare('SELECT name FROM styles WHERE id = ?').get(id) as { name: string } | undefined)?.name
+  }
+
+  itemIds(id: string): string[] {
+    const rows = this.parts.db.prepare('SELECT items.id FROM style_items JOIN items ON seq = item_seq WHERE style_id = ?').all(id) as { id: string }[]
+    return rows.map((row) => row.id)
+  }
+
   add(id: string, itemIds: readonly string[]): void {
     this.requireStyle(id)
     transaction(this.parts.db, () => this.insertItems(id, itemIds))

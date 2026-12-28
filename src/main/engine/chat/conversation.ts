@@ -8,6 +8,7 @@ import type { MediaStore } from '../media'
 import type { Wanted } from '../retrieval/filter'
 import { callers, type Retrieval } from '../retrieval/retrieve'
 import { shorten } from '../text'
+import type { ChangeRecord, LibraryChanges } from './changes'
 import type { Group, Overview } from './overview'
 import { tools } from './prompt'
 import type { ChatStore, MessageRow } from './store'
@@ -19,6 +20,9 @@ export interface ConversationParts {
   retrieval: Retrieval
   overview: Overview
   store: ChatStore
+  changes: LibraryChanges
+  doneBefore: readonly ChangeRecord[]
+  remember(change: ChangeRecord): void
 }
 
 const maxEarlierMessages = 16
@@ -28,6 +32,9 @@ const maxSubjectItems = 30
 const maxCandidates = 12
 const fewCandidates = 6
 const maxFoundItems = 16
+const mostFoundItems = 50
+const maxChangedItems = 200
+const maxToldChanges = 16
 const maxLookedAt = 8
 const maxFollowedItems = 6
 const maxFirstPictures = 12
@@ -39,6 +46,7 @@ const thumbWidth = 640
 const picturedTypes = new Set<ItemType>(['image', 'component', 'video', 'link', 'file'])
 const leftOut = '(This answer is not available any more.)'
 const noAnswer = '(No answer was given.)'
+const unknownItems = 'You do not know items with these names.'
 
 export class LibraryConversation {
   readonly exchanges: Exchange[] = []
@@ -75,7 +83,7 @@ export class LibraryConversation {
   }
 
   private async open(question: MessageRow, earlier: readonly MessageRow[]): Promise<void> {
-    const { library, retrieval, overview } = this.parts
+    const { library, retrieval, overview, changes, doneBefore } = this.parts
     const earlierIds = this.addEarlier(earlier)
     const lastReply = earlier.findLast((message) => message.sender === 'crumbs' && message.item_ids.length)
     const lastIds = library.shareable(lastReply?.item_ids ?? [])
@@ -97,6 +105,8 @@ export class LibraryConversation {
     const candidates = fitting.length < fewCandidates ? uniqueItems([...fitting, ...retrieval.newestToShare(fewCandidates)]) : fitting
 
     const items = uniqueItems([...attached, ...ofSubject.items, ...followed, ...candidates])
+    const changedEarlier = changes.toldToAi(earlier.flatMap((message) => message.changes)).slice(-maxToldChanges)
+    const alreadyDone = changes.toldToAi(doneBefore)
     const data = {
       now: new Date().toString().slice(0, 21),
       library: overview.facts(),
@@ -105,6 +115,8 @@ export class LibraryConversation {
         this_question_is_about: { [question.about!.kind]: subject.name, holds: ofSubject.total, items: ofSubject.items.map((item) => this.nameOf(item)) }
       }),
       ...(followed.length && { items_of_your_last_answer_in_order: followed.map((item) => this.nameOf(item)) }),
+      ...(changedEarlier.length && { changes_you_made_earlier: changedEarlier }),
+      ...(alreadyDone.length && { already_done_for_this_question: alreadyDone }),
       items: items.map((item) => this.factsAbout(item)),
       earlier_items: library
         .visibleItems(library.shareable(earlierIds))
@@ -154,7 +166,7 @@ export class LibraryConversation {
     if (name === 'search_library') {
       const { wanted, problem } = this.searchFrom(fields)
       if (problem) return { facts: { problem }, items: [] }
-      const { items, total } = await retrieval.retrieve({ ...wanted, limit: maxFoundItems }, callers.chat)
+      const { items, total } = await retrieval.retrieve({ ...wanted, limit: mostWanted(fields.limit) }, callers.chat)
       return { facts: { matches: total, shown: items.length }, items }
     }
     if (name === 'find_similar') {
@@ -165,9 +177,39 @@ export class LibraryConversation {
     }
     if (name === 'look_at') {
       const ids = this.knownIds(Array.isArray(fields.items) ? fields.items : []).slice(0, maxLookedAt)
-      return { facts: ids.length ? {} : { problem: 'You do not know items with these names.' }, items: library.visibleItems(ids) }
+      return { facts: ids.length ? {} : { problem: unknownItems }, items: library.visibleItems(ids) }
     }
+    const outcome = this.change(name, fields)
+    if (outcome) return { facts: outcome, items: [] }
     return { facts: { problem: `There is no tool called ${shorten(name, 40)}. Use ${tools.map((tool) => tool.name).join(', ')}.` }, items: [] }
+  }
+
+  private change(tool: string, fields: Record<string, unknown>): Record<string, unknown> | null {
+    const { changes } = this.parts
+    const text = (field: string) => (typeof fields[field] === 'string' ? fields[field].trim() : '')
+    const list = (field: string) => (Array.isArray(fields[field]) ? fields[field].map(String) : [])
+    const ids = this.knownIds(list('items')).slice(0, maxChangedItems)
+    if (list('items').length && !ids.length) return { problem: unknownItems }
+    if (tool === 'edit_items') {
+      const [title, note] = [text('title') || undefined, typeof fields.note === 'string' ? text('note') : undefined]
+      if ((title ?? note) !== undefined && ids.length > 1) return { problem: 'Give a title or note to one item at a time.' }
+      return this.outcome(changes.edit(ids, { title, note }, { added: list('add_tags'), removed: list('remove_tags') }))
+    }
+    if (tool !== 'add_to_group' && tool !== 'remove_from_group' && tool !== 'rename_group') return null
+    const [kind, name, newName] = [text('kind'), text('name'), text('new_name')]
+    if (kind !== 'board' && kind !== 'style') return { problem: 'kind must be board or style.' }
+    if (!name) return { problem: `Give the name of the ${kind}.` }
+    if (tool === 'add_to_group') return this.outcome(changes.add(kind, name, ids))
+    const group = changes.groupNamed(kind, name)
+    if (!group) return { problem: `There is no ${kind} with this name.` }
+    if (tool === 'remove_from_group') return this.outcome(changes.remove(group, ids))
+    return newName ? this.outcome(changes.rename(group, newName)) : { problem: 'Give the new name.' }
+  }
+
+  private outcome(change: ChangeRecord | null): Record<string, unknown> {
+    if (!change) return { done: 'Nothing had to change. It was already like this.' }
+    this.parts.remember(change)
+    return { done: this.parts.changes.toldToAi([change])[0] }
   }
 
   private searchFrom(fields: Record<string, unknown>): { wanted: Wanted; problem: string } {
@@ -252,6 +294,10 @@ export class LibraryConversation {
     }
     return parts
   }
+}
+
+function mostWanted(limit: unknown): number {
+  return typeof limit === 'number' && limit >= 1 ? Math.min(Math.floor(limit), mostFoundItems) : maxFoundItems
 }
 
 function uniqueItems(items: readonly Item[]): Item[] {

@@ -68,7 +68,7 @@ export class Retrieval {
     const meaning = text ? await (caller.waitMs ? this.meanings.within(caller.waitMs, text, caller.usesRelatedWords) : this.meanings.soFar(text)) : null
     const sources = await this.sourcesFor(text, meaning, color, filter)
     this.parts.whenRanked?.(wanted, sources)
-    const { order, reasons } = rank(sources, this.parts.tuning, caller.isQuestion)
+    const { order, reasons } = rank(sources, this.parts.tuning, caller.isQuestion ? limit : null)
     const shown = order.slice(offset, offset + limit)
     const items = this.parts.library.itemsInOrder(shown)
     return {

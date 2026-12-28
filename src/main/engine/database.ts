@@ -185,6 +185,7 @@ export const migrations = [
     UNIQUE (chat_id, item_id)
   );
   `,
+  `ALTER TABLE chat_messages ADD COLUMN changes TEXT NOT NULL DEFAULT '[]';`,
   `
   CREATE VIRTUAL TABLE shared_words USING fts5(
     title, note, summary, tags, artist, source, url, readable_text, details,

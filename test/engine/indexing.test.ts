@@ -193,7 +193,7 @@ test('what the last version learned is copied, searchable at once and not read a
   await engine.close()
 
   reader.versions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'fake-parts/1', text: 'fake-text/1' }
-  const before = 8
+  const before = 9
   const [{ seq }] = rowsOf<{ seq: number }>(`SELECT seq FROM items WHERE id = '${kept.id}'`)
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
   db.exec(`

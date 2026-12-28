@@ -140,10 +140,18 @@ export interface ChatMessage {
   text: string
   items: Item[]
   attachedItems: Item[]
+  changes: ChatChange[]
   about: ChatSubject | null
   state: 'searching' | 'writing' | 'done' | 'stopped' | 'failed'
   error: string
   createdAt: number
+}
+
+export interface ChatChange {
+  id: string
+  text: string
+  group: ChatSubject | null
+  isUndone: boolean
 }
 
 export type ChatSubject = { kind: 'board' | 'style'; id: string; name: string }
@@ -266,6 +274,7 @@ export interface CrumbsApi extends UpdatesApi {
   sendToChat(question: ChatQuestion): Promise<ChatDetail>
   retryChat(chatId: string): Promise<ChatDetail>
   stopChat(chatId: string): Promise<void>
+  undoChatChange(chatId: string, changeId: string): Promise<ChatDetail>
   renameChat(id: string, title: string): Promise<void>
   deleteChat(id: string): Promise<void>
   mostUsedTags(limit?: number): Promise<{ tag: string; count: number }[]>

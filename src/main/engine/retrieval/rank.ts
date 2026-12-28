@@ -31,7 +31,8 @@ const colourWeight = 0.4
 const evenWeakOnes = 0.001
 const itemsToTrustTypical = 50
 
-export function rank(sources: Sources, tuning: Tuning, isQuestion: boolean): Ranked {
+export function rank(sources: Sources, tuning: Tuning, mostPerSource: number | null): Ranked {
+  const isQuestion = mostPerSource !== null
   const { strict, loose, topic, look, described, related, colour, hasText, isUnderstood, isPending } = sources
   const strengths = new Map<number, number>()
   const reasons = new Map<number, MatchReason['by'][]>()
@@ -45,7 +46,7 @@ export function rank(sources: Sources, tuning: Tuning, isQuestion: boolean): Ran
   }
   const addAbove = (by: MatchReason['by'], scored: readonly Scored[], floor: number, span: number, reach: number, weight: number) => {
     const least = Math.max(floor, (scored[0]?.score ?? 0) * reach)
-    for (const { seq, score } of scored) {
+    for (const { seq, score } of isQuestion ? scored.slice(0, mostPerSource) : scored) {
       if (score < least && !isQuestion) break
       add(by, seq, weight * Math.min(1, Math.max(0, (score - floor) / span)) + evenWeakOnes * (1 + score))
     }

@@ -367,6 +367,11 @@ const blobOf = (bytes: Uint8Array, type = '') => new Blob([bytes as BlobPart], {
 const fakeChat = makeFakeChat({
   scenario, aiReady, changed, matches,
   items: () => items,
+  makeBoard: (name, ids) => makeBoard(name, ids).id,
+  removeBoard(id) {
+    boardRecords.splice(boardRecords.findIndex(record => record.id === id), 1)
+    syncBoardIds()
+  },
   nameOf: about => (about.kind === 'board' ? boardRecords : styleRecords).find(entry => entry.id === about.id)?.name
 })
 

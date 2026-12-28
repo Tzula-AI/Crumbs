@@ -8,12 +8,14 @@ interface Library {
   matches(item: Item, text: string): boolean
   aiReady(): boolean
   changed(): void
+  makeBoard(name: string, ids: string[]): string
+  removeBoard(id: string): void
   nameOf(about: NonNullable<ChatQuestion['about']>): string | undefined
 }
 
-type ChatMethods = Pick<CrumbsApi, 'chats' | 'chat' | 'sendToChat' | 'retryChat' | 'stopChat' | 'renameChat' | 'deleteChat' | 'onChatMessage'>
+type ChatMethods = Pick<CrumbsApi, 'chats' | 'chat' | 'sendToChat' | 'retryChat' | 'undoChatChange' | 'stopChat' | 'renameChat' | 'deleteChat' | 'onChatMessage'>
 
-export function makeFakeChat({ scenario, items, matches, aiReady, changed, nameOf }: Library): ChatMethods {
+export function makeFakeChat({ scenario, items, matches, aiReady, changed, makeBoard, removeBoard, nameOf }: Library): ChatMethods {
   let counter = 5000
   const picked = (ids: string[]) => ids.map(id => items().find(item => item.id === id)).filter(item => item !== undefined)
   const chatListeners = new Set<Parameters<CrumbsApi['onChatMessage']>[0]>()
@@ -23,8 +25,16 @@ export function makeFakeChat({ scenario, items, matches, aiReady, changed, nameO
   const KEEP_SAVING = ['player', 'glass', 'press', 'keys', 'no-soft', 'index', 'stack', 'sofa', 'vases', 'desk', 'rain']
   const WARMER = ['sofa', 'vases', 'desk', 'dial', 'clay']
 
-  function replyTo(question: ChatQuestion, earlier: ChatMessage[]): { text: string; items: Item[] } {
+  function replyTo(question: ChatQuestion, earlier: ChatMessage[]): Pick<ChatMessage, 'text' | 'items'> & Partial<ChatMessage> {
     const asked = question.text.toLowerCase()
+    if (/group|board/.test(asked) && !question.about) {
+      const id = makeBoard('Warm colours', WARMER)
+      return {
+        text: 'I put the five warm ones together. The **rust sofa** and the **terracotta vases** set the tone, and the thermostat dial joins them for its peach ring.',
+        items: picked(WARMER),
+        changes: [{ id: `x${++counter}`, text: `Made the board Warm colours with ${WARMER.length} things`, group: { kind: 'board', id, name: 'Warm colours' }, isUndone: false }]
+      }
+    }
     if (question.itemIds?.length || question.about) {
       const given = question.about ? items().filter(item => (question.about!.kind === 'board' ? item.boardIds : item.styleIds).includes(question.about!.id)) : picked(question.itemIds!)
       return {
@@ -47,7 +57,7 @@ export function makeFakeChat({ scenario, items, matches, aiReady, changed, nameO
   }
 
   function runChat(chat: ChatDetail, question: ChatQuestion) {
-    const answer: ChatMessage = { id: `m${++counter}`, from: 'crumbs', text: '', items: [], attachedItems: [], about: null, state: 'searching', error: '', createdAt: Date.now() }
+    const answer: ChatMessage = { id: `m${++counter}`, from: 'crumbs', text: '', items: [], attachedItems: [], changes: [], about: null, state: 'searching', error: '', createdAt: Date.now() }
     const earlier = chat.messages.filter(message => message.from === 'crumbs')
     chat.messages = [...chat.messages, answer]
     let current = answer
@@ -66,7 +76,8 @@ export function makeFakeChat({ scenario, items, matches, aiReady, changed, nameO
       const reply = replyTo(question, earlier)
       const words = reply.text.split(/(?<= )/)
       let sent = 0
-      tell({ state: 'writing', items: reply.items })
+      tell({ ...reply, text: '', state: 'writing' })
+      changed()
       const step = () => {
         sent = Math.min(words.length, sent + 2)
         if (sent === words.length) return end({ state: 'done', text: reply.text })
@@ -80,8 +91,8 @@ export function makeFakeChat({ scenario, items, matches, aiReady, changed, nameO
   if (scenario.has('chats')) {
     const past = (id: string, title: string, days: number, question: string, ids: string[], text: string) => chatRecords.push({
       id, title, updatedAt: Date.now() - days * DAY, messages: [
-        { id: `${id}-q`, from: 'person', text: question, items: [], attachedItems: [], about: null, state: 'done', error: '', createdAt: Date.now() - days * DAY },
-        { id: `${id}-a`, from: 'crumbs', text, items: picked(ids), attachedItems: [], about: null, state: 'done', error: '', createdAt: Date.now() - days * DAY }
+        { id: `${id}-q`, from: 'person', text: question, items: [], attachedItems: [], changes: [], about: null, state: 'done', error: '', createdAt: Date.now() - days * DAY },
+        { id: `${id}-a`, from: 'crumbs', text, items: picked(ids), attachedItems: [], changes: [], about: null, state: 'done', error: '', createdAt: Date.now() - days * DAY }
       ]
     })
     past('c-posters', 'Posters with one big shape', 1, 'Which posters use one big shape?', ['clay', 'no-soft', 'stack'], 'Three do. The **ceramics fair poster** sets one oversized circle against tilted bars, and the two type posters let a single word fill the sheet.')
@@ -107,7 +118,7 @@ export function makeFakeChat({ scenario, items, matches, aiReady, changed, nameO
       }
       const subject = question.about ? nameOf(question.about) : undefined
       chat.messages = [...chat.messages, {
-        id: `m${++counter}`, from: 'person', text: question.text, items: [], attachedItems: picked(question.itemIds ?? []),
+        id: `m${++counter}`, from: 'person', text: question.text, items: [], attachedItems: picked(question.itemIds ?? []), changes: [],
         about: question.about && subject ? { ...question.about, name: subject } : null, state: 'done', error: '', createdAt: Date.now()
       }]
       runChat(chat, question)
@@ -120,6 +131,20 @@ export function makeFakeChat({ scenario, items, matches, aiReady, changed, nameO
       const asked = chat.messages.findLast(message => message.from === 'person')!
       chat.messages = chat.messages.slice(0, chat.messages.indexOf(asked) + 1)
       runChat(chat, { text: asked.text, itemIds: asked.attachedItems.map(item => item.id), about: asked.about ?? undefined })
+      return { ...chat }
+    },
+    async undoChatChange(chatId, changeId) {
+      const chat = chatRecords.find(entry => entry.id === chatId)
+      if (!chat) throw new Error('That chat is gone.')
+      chat.messages = chat.messages.map(message => ({
+        ...message,
+        changes: message.changes.map(change => {
+          if (change.id !== changeId) return change
+          if (change.group) removeBoard(change.group.id)
+          return { ...change, isUndone: true, group: null }
+        })
+      }))
+      changed()
       return { ...chat }
     },
     async stopChat(chatId) { chatRuns.get(chatId)?.stop() },
