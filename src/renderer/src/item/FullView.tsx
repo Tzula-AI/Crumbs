@@ -92,7 +92,7 @@ export function FullView({ image, title, onClose, onStep }: FullViewProps) {
             onLoad={event => setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => { press.current = null }} />
         </div>
-        <div className={styles.bar} data-glass="dark" data-no-drag>
+        <div className={styles.bar} data-no-drag>
           {natural && <span>{natural.width} × {natural.height}</span>}
           {canGrow && <button type="button" onClick={toggle}>{isActual ? 'Fit to window' : 'Actual size'}</button>}
           <DialogPrimitive.Close className={styles.close} aria-label="Close"><Icon icon={Cancel01Icon} size={16} /></DialogPrimitive.Close>

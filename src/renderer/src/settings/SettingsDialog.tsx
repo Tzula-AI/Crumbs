@@ -285,7 +285,7 @@ export function SettingsDialog({ open }: { open: boolean }) {
   const body = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (open) body.current?.closest('[role="dialog"]')?.scrollTo({ top: 0 }) }, [open])
   return <Dialog open={open} onOpenChange={next => navigate({ settings: next }, 'replace')}>
-    <DialogContent title="Settings" className={styles.dialog} data-glass="" aria-describedby={undefined}>
+    <DialogContent title="Settings" className={styles.dialog} aria-describedby={undefined}>
       <div ref={body}>{settings ? <SettingsBody settings={settings} /> : null}</div>
     </DialogContent>
   </Dialog>

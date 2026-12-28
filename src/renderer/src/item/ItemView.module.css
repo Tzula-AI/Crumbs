@@ -3,7 +3,7 @@
 .stage { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .top { display: flex; align-items: center; justify-content: space-between; height: 52px; flex: none; padding: 0 var(--space-4); }
 :global(html[data-platform='darwin']) .top { padding-left: 88px; }
-.steps { display: flex; gap: var(--space-1); padding: 3px; border-radius: var(--radius-control); }
+.steps { display: flex; gap: var(--space-1); }
 .frame { flex: 1; min-height: 0; display: grid; place-items: center; margin: 0 var(--space-8) var(--space-8); container-type: size; }
 .picture { width: min(100cqw, 100cqh * var(--ratio), var(--widest, 100cqw)); aspect-ratio: var(--ratio); object-fit: contain; border-radius: var(--radius-control); will-change: transform; }
 img.picture { cursor: zoom-in; }

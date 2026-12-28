@@ -27,7 +27,7 @@
   --glass-cast: 0 0 0 .5px oklch(0% 0 0 / .45), 0 1px 2px oklch(0% 0 0 / .3), 0 10px 24px -10px oklch(0% 0 0 / .6);
 }
 
-:root:root :is([data-glass]:not(.orb), [data-radix-popper-content-wrapper] > *, .glass-toasts li > div) {
+:root:root [data-glass] {
   --foreground: var(--glass-ink);
   --text-secondary: var(--glass-ink-soft);
   --text-muted: var(--glass-ink-soft);
@@ -42,11 +42,10 @@
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);
 }
-:root:root [data-glass~='bar'] { --surface: transparent; --border: transparent; }
 :root:root [data-glass][data-glass~='drawn'] { background: var(--glass-sheen), var(--glass-fill-drawn); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root:root :is([data-glass]:not(.orb), [data-radix-popper-content-wrapper] > *, .glass-toasts li > div) {
+  :root:root [data-glass] {
     background: var(--glass-solid);
     box-shadow: 0 0 0 1px color-mix(in oklab, var(--glass-ink) 45%, transparent), var(--glass-cast);
     -webkit-backdrop-filter: none;

@@ -69,7 +69,7 @@ export function StylePage({ styleId }: { styleId: string }) {
     <header className={board.bar} data-drag>
       {style && <InlineEdit as="h1" variant="title" label="Style name" value={style.name} className={board.title} validate={next => next.trim() ? null : 'Give the style a name'}
         onSave={next => window.crumbs.updateStyle(styleId, { name: next.trim() }).then(setStyle, failed)} />}
-      {style && <span className={board.tools} data-glass="bar">
+      {style && <span className={board.tools}>
         <Button variant="secondary" size="sm" disabled={!found.items.length} onClick={() => askAbout({ about: { kind: 'style', id: style.id, name: style.name } })}>Ask about this</Button>
         <Button variant="secondary" size="sm" disabled={!found.items.length} onClick={() => void makeBoard(style)}>Make a board</Button>
         <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [

@@ -33,7 +33,7 @@ export function SelectionBar({ items, styleId }: { items: Item[]; styleId?: stri
   }, [count])
 
   return <AnimatePresence>
-    {count > 0 && <motion.div className={styles.bar} data-glass="" role="toolbar" aria-label="Selected items"
+    {count > 0 && <motion.div className={styles.bar} role="toolbar" aria-label="Selected items"
       initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, transition: { duration: reduced ? 0 : motionTokens.duration.exit } }} transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}>
       <span className={styles.count}>{count} selected</span>

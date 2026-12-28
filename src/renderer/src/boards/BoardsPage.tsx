@@ -41,7 +41,7 @@ export function BoardsPage() {
   return <>
     <header className={styles.bar} data-drag>
       <h1>Boards</h1>
-      {boards.length > 0 && <Button size="sm" variant="secondary" data-glass="bar" onClick={() => void createBoardAndOpen()}>New board</Button>}
+      {boards.length > 0 && <Button size="sm" onClick={() => void createBoardAndOpen()}>New board</Button>}
     </header>
     <ScrollArea className={styles.scroll} viewportClassName={styles.viewport} fade={0}>
       {boards.length

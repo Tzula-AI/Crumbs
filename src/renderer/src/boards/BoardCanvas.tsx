@@ -35,9 +35,6 @@ const SNAP_PX = 6
 const MIN_SIDE = 48
 
 const MAX_PLAYING = 12
-const TOP_BAR = 52
-
-const coveredEdges = (surface: HTMLElement) => ({ side: -Number.parseFloat(getComputedStyle(surface).marginLeft) || 0, top: TOP_BAR })
 
 export function BoardCanvas({ boardId }: { boardId: string }) {
   const { toast } = useToastStack()
@@ -101,10 +98,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
 
   const fit = useCallback((animated = false) => {
     const node = surface.current
-    if (!node) return
-    const { side, top } = coveredEdges(node)
-    const camera = fitCamera(latest.current.placements, node.clientWidth - side, node.clientHeight - top)
-    applyCamera({ ...camera, x: camera.x + side, y: camera.y + top }, animated)
+    if (node) applyCamera(fitCamera(latest.current.placements, node.clientWidth, node.clientHeight), animated)
   }, [applyCamera])
 
   const merge = useCallback((detail: BoardDetail) => {
@@ -321,9 +315,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
 
   const zoomBy = useCallback((factor: number) => {
     const node = surface.current
-    if (!node) return
-    const { side, top } = coveredEdges(node)
-    applyCamera(zoomAt(camera.current, factor, (node.clientWidth + side) / 2, (node.clientHeight + top) / 2), true)
+    if (node) applyCamera(zoomAt(camera.current, factor, node.clientWidth / 2, node.clientHeight / 2), true)
   }, [applyCamera])
 
   useEffect(() => {
@@ -389,7 +381,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
     <header className={styles.bar} data-drag>
       <InlineEdit as="h1" variant="title" label="Board name" value={name} className={styles.title} validate={next => next.trim() ? null : 'Give the board a name'}
         onSave={next => window.crumbs.renameBoard(boardId, next.trim()).then(() => setName(next.trim()))} />
-      <span className={styles.tools} data-glass="bar">
+      <span className={styles.tools}>
         <AddFromLibrary chosen={onBoard} onToggle={toggleFromLibrary} />
         <Button variant="secondary" size="sm" disabled={empty} onClick={() => askAbout({ about: { kind: 'board', id: boardId, name } })}>Ask about this</Button>
         <Button variant="secondary" size="sm" disabled={placements.length < 2} onClick={tidyUp}>Tidy up</Button>
@@ -424,11 +416,11 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
       </div>
       {empty && <EmptyState className={styles.empty} title="This board is empty" description="Use Add from library, or drop anything on this window." />}
     </div>
-    {selected.size > 0 && <div className={selectionStyles.bar} data-glass="" role="toolbar" aria-label="Selected items">
+    {selected.size > 0 && <div className={selectionStyles.bar} role="toolbar" aria-label="Selected items">
       <Button variant="secondary" size="sm" onClick={bringToFront}>Bring to front</Button>
       <Button variant="ghost" size="sm" onClick={removeSelected}>Remove from board</Button>
     </div>}
-    <div className={styles.zoom} data-glass="" role="group" aria-label="Zoom">
+    <div className={styles.zoom} role="group" aria-label="Zoom">
       <Button variant="ghost" size="sm" iconOnly aria-label="Zoom out" onClick={() => zoomBy(0.8)}><Icon icon={MinusSignIcon} /></Button>
       <Tooltip content="Fit the board"><button type="button" className={styles.percent} onClick={() => fit(true)}>{Math.round(zoom * 100)}%</button></Tooltip>
       <Button variant="ghost" size="sm" iconOnly aria-label="Zoom in" onClick={() => zoomBy(1.25)}><Icon icon={Add01Icon} /></Button>

@@ -197,8 +197,8 @@ export function ItemView({ id }: { id: string }) {
     <div className={styles.backdrop} />
     <div className={styles.stage}>
       <header className={styles.top} data-drag>
-        <Button ref={back} variant="ghost" size="sm" data-glass="bar" onClick={close}><Icon icon={ArrowLeft01Icon} />Back</Button>
-        <span className={styles.steps} data-glass="bar">
+        <Button ref={back} variant="ghost" size="sm" onClick={close}><Icon icon={ArrowLeft01Icon} />Back</Button>
+        <span className={styles.steps}>
           {isPicture && <Tooltip content="Full size"><Button variant="ghost" size="sm" iconOnly aria-label="Full size" onClick={() => setIsFull(true)}><Icon icon={FullScreenIcon} /></Button></Tooltip>}
           {item && (isPicture || words) && <CopyButton key={item.id} copy={() => isPicture ? window.crumbs.copyImage(item.id) : navigator.clipboard.writeText(words)} />}
           {item && item.type !== 'file' && (item.media || item.image) && <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [

@@ -1,8 +1,6 @@
-.shell { --side: 224px; --top: 52px; position: relative; display: grid; grid-template-columns: var(--side) minmax(0, 1fr); height: 100%; }
-.main { --page: var(--background); position: relative; grid-area: 1 / 1 / 2 / -1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-left: var(--side); background: var(--page); }
-:global(html[data-platform='darwin']) .main { --page: color-mix(in oklab, var(--background) 66%, transparent); }
-.main > header { position: absolute; top: 0; left: var(--side); right: 0; z-index: 4; }
-.main > header::before { content: ''; position: absolute; inset: 0 0 calc(var(--space-6) * -1); z-index: -1; background: linear-gradient(color-mix(in oklab, var(--background) 58%, transparent) 55%, transparent); pointer-events: none; }
+.shell { position: relative; display: grid; grid-template-columns: 224px minmax(0, 1fr); height: 100%; }
+.main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--background); }
+:global(html[data-platform='darwin']) .main { border-radius: var(--radius-control) 0 0 var(--radius-control); box-shadow: -1px 0 0 var(--border); }
 .drop { position: absolute; inset: 0; z-index: 80; display: grid; place-items: center; background: color-mix(in oklab, var(--background) 82%, transparent); pointer-events: none; }
 .drop p { font: 500 var(--text-3xl) / var(--leading-display) var(--font-display); letter-spacing: var(--tracking-display); }
-@media (max-width: 880px) { .shell { --side: 192px; } }
+@media (max-width: 880px) { .shell { grid-template-columns: 192px minmax(0, 1fr); } }
