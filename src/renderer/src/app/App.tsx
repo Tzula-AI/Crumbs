@@ -11,6 +11,7 @@ import { Setup } from '@/setup/Setup'
 import { StylePage } from '@/styles/StylePage'
 import { StyleReview } from '@/styles/StyleReview'
 import { StylesPage } from '@/styles/StylesPage'
+import { Tutorial } from '@/tutorial/Tutorial'
 import { BinPage } from '@/bin/BinPage'
 import { AppDataProvider, useAppData } from './data'
 import { useIncoming } from './incoming'
@@ -64,6 +65,7 @@ function Shell() {
   const drop = dragging && <div className={styles.drop} aria-hidden="true"><p>{board ? `Drop to add to ${board.name}` : 'Drop to save'}</p></div>
   if (!settings) return null
   if (!settings.hasFinishedSetup) return <div className={styles.shell}><Setup />{drop}</div>
+  if (route.tutorial) return <div className={styles.shell}><Tutorial onDone={() => navigate({ tutorial: false }, 'replace')} />{drop}</div>
 
   return <div className={styles.shell}>
     <Sidebar route={route} />

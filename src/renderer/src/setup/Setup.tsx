@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { PermissionState } from '@shared/types'
 import { providerPresets, type AiProvider, type SignInProvider } from '@shared/providers'
 import { ArrowLeft01Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
-import { Kbd } from '@/components/arc/kbd/kbd'
 import { Switch } from '@/components/arc/switch/switch'
 import { CrumbsMark } from '@/capture/mark'
 import { problemText } from '@/app/actions'
 import { useAppData } from '@/app/data'
-import { acceleratorToShortcut } from '@/app/shortcuts'
+import type { Settings } from '@shared/types'
+import { usePermission } from '@/tutorial/permission'
+import { Tutorial } from '@/tutorial/Tutorial'
 import { ACCOUNT_WORDS, KeyForm, SERVICES, ServiceList, ServiceLogo, serviceName, signsIn, useSignIn } from './ai'
 import styles from './Setup.module.css'
 
@@ -29,18 +29,6 @@ function useAfter(ms: number, run: (() => void) | false) {
     const timer = setTimeout(() => { if (latest.current) latest.current() }, ms)
     return () => clearTimeout(timer)
   }, [active, ms])
-}
-
-function usePermission(): PermissionState | null {
-  const [state, setState] = useState<PermissionState | null>(null)
-  useEffect(() => {
-    const check = () => void window.crumbs.screenPermission().then(setState)
-    check()
-    const timer = setInterval(check, 1500)
-    window.addEventListener('focus', check)
-    return () => { clearInterval(timer); window.removeEventListener('focus', check) }
-  }, [])
-  return state
 }
 
 interface FrameProps { parts: Part[]; step: Step; onBack?(): void; children: ReactNode }
@@ -75,17 +63,27 @@ function SignIn({ provider, onDone, onUseKey }: { provider: SignInProvider; onDo
   </>
 }
 
+function hasChosenAi(settings: Settings): boolean {
+  if (!settings.aiEnabled || settings.aiProvider === 'private') return true
+  return settings.aiProvider !== 'not-chosen' && (settings.aiAccess === 'account' ? !!settings.aiAccountName : settings.hasKey)
+}
+
 export function Setup() {
-  const { settings, saveSettings } = useAppData()
+  const { settings } = useAppData()
+  return settings && <SetupSteps settings={settings} />
+}
+
+function SetupSteps({ settings }: { settings: Settings }) {
+  const { saveSettings } = useAppData()
   const permission = usePermission()
-  const [step, setStep] = useState<Step>('welcome')
+  const [step, setStep] = useState<Step>(() => hasChosenAi(settings) ? 'try' : 'welcome')
   const [provider, setProvider] = useState<AiProvider | ''>('')
   const [chosen, setChosen] = useState<AiProvider | ''>('')
   const [problem, setProblem] = useState('')
   const [connected, setConnected] = useState(false)
   const [asksPermission, setAsksPermission] = useState(false)
 
-  const ready = !!settings?.hasPrivateAi
+  const ready = settings.hasPrivateAi
   const blocked = permission === 'denied' || permission === 'unknown'
   if (blocked && !asksPermission) setAsksPermission(true)
   const parts: Part[] = ['welcome', ...(ready ? [] : ['choose', 'connect'] as Part[]), ...(asksPermission ? ['permission'] as Part[] : []), 'try']
@@ -96,16 +94,6 @@ export function Setup() {
   useAfter(MOVE_ON_MS, step === 'key' && connected && afterAi)
   useAfter(900, step === 'permission' && !blocked && permission !== null && (() => setStep('try')))
 
-  useEffect(() => {
-    if (step !== 'try') return
-    let current = true
-    const check = () => void window.crumbs.query({ limit: 1 }).then(found => { if (current && found.total > 0) void saveSettings({ hasFinishedSetup: true }) })
-    check()
-    const stop = window.crumbs.onLibraryChange(check)
-    return () => { current = false; stop() }
-  }, [step, saveSettings])
-
-  if (!settings) return null
   const platform = window.crumbs.platform
   const mac = platform === 'darwin'
 
@@ -157,13 +145,14 @@ export function Setup() {
     <div className={styles.system} aria-hidden="true" inert>
       <span className={styles.appIcon}><CrumbsMark size={18} /></span>Crumbs<Switch checked={!blocked} tabIndex={-1} />
     </div>
-    <div className={styles.actions}><Button onClick={() => void window.crumbs.openScreenPermissionSettings()}>Open System Settings</Button></div>
+    <div className={styles.actions}>
+      <Button onClick={() => void window.crumbs.openScreenPermissionSettings()}>Open System Settings</Button>
+      <Button variant="ghost" onClick={() => setStep('try')}>Not now</Button>
+    </div>
   </Frame>
 
-  return <Frame parts={parts} step="try" onBack={() => setStep(asksPermission ? 'permission' : ready ? 'welcome' : 'choose')}>
-    <h1>Save your first thing</h1>
-    <p className={styles.keys}>Press <Kbd keys={acceleratorToShortcut(settings.shortcutCapture, platform)} platform={mac ? 'mac' : 'pc'} />{settings.showButton && ' or the floating button'}, anywhere on your {mac ? 'Mac' : 'computer'}.</p>
-    {problem && <p className={styles.problem} role="alert">{problem}</p>}
-    <div className={styles.quiet}><Button variant="ghost" onClick={() => void saveSettings({ hasFinishedSetup: true }).catch(failed)}>Skip</Button></div>
-  </Frame>
+  return <>
+    <Tutorial onBack={() => setStep(asksPermission ? 'permission' : ready ? 'welcome' : 'choose')} onDone={() => void saveSettings({ hasFinishedSetup: true }).catch(failed)} />
+    {problem && <p className={styles.failed} role="alert">{problem}</p>}
+  </>
 }

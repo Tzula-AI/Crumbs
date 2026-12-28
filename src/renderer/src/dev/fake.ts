@@ -4,6 +4,8 @@ import { providerPresets, type SignInProvider } from '@shared/providers'
 import { readSound, readVideo } from '@shared/media-details'
 import { finishWebm } from '@/capture/webm'
 import * as art from './art'
+import { PRACTICE } from '@/tutorial/practice'
+import { fakeCapture } from './fakeCapture'
 import { makeFakeChat } from './fakeChat'
 
 type Seed = Partial<Item> & { id: string; title: string; type?: ItemType; picture?: art.Art | art.Clip; bars?: number[]; seconds?: number; morePages?: art.Art[] }
@@ -219,7 +221,7 @@ let settings: Settings = {
 const home = platform === 'darwin' ? '/Users/ilse/Library/Application Support/Crumbs' : '/home/ilse/.config/Crumbs'
 const extensionListeners = new Set<(status: ExtensionStatus) => void>()
 let extension: ExtensionStatus = {
-  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), folder: `${home}/extension`, browsersFound: ['Chrome'],
+  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), folder: `${home}/extension`, browsersFound: scenario.has('nobrowser') ? [] : ['Chrome'],
   connected: scenario.has('extension') ? [{ browser: 'Chrome', canReadPages: !scenario.has('extensionblind') }] : []
 }
 let agents: AgentConnection = {
@@ -681,13 +683,14 @@ const api: CrumbsApi = {
   onLibraryChange(cb) { listeners.add(cb); return () => { listeners.delete(cb) } },
   onNavigateRequest(cb) { navigateListeners.add(cb); return () => { navigateListeners.delete(cb) } },
 
-  capture: {
-    open() {
-      const picture = art.soft(COOL, 'player')
-      add({ type: 'image', title: 'Music player with soft keys', picture })
-    }
-  } as CaptureApi
+  capture: { open: () => openCapture() } as CaptureApi
 }
+
+const openCapture = fakeCapture(
+  scenario.has('setup') || scenario.has('button'),
+  picture => { if (permission === 'granted' || permission === 'not-needed') add({ type: 'image', title: 'Crumbs', picture: { src: picture.src, width: PRACTICE.width, height: PRACTICE.height, colors: PRACTICE.colors } }) },
+  () => add({ type: 'image', title: 'Music player with soft keys', picture: art.soft(COOL, 'player') })
+)
 
 window.crumbs = api
 Object.assign(window, { __crumbsFake: { capture: () => api.capture.open(), navigate: (to: Parameters<Parameters<CrumbsApi['onNavigateRequest']>[0]>[0]) => navigateListeners.forEach(listener => listener(to)) } })

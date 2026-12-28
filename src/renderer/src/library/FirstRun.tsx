@@ -4,6 +4,7 @@ import { Button } from '@/components/arc/button/button'
 import { Kbd } from '@/components/arc/kbd/kbd'
 import { useAppData } from '@/app/data'
 import { acceleratorToShortcut } from '@/app/shortcuts'
+import { navigate } from '@/app/route'
 import styles from './FirstRun.module.css'
 
 export function useScreenPermission(): [PermissionState, () => void] {
@@ -31,5 +32,6 @@ export function FirstRun() {
       ? <Button onClick={openPermission}>Open System Settings</Button>
       : <Button onClick={() => window.crumbs.capture.open()}>Capture the screen</Button>}
     <p className={styles.also}>You can also drop or paste anything here.</p>
+    <Button variant="ghost" size="sm" onClick={() => navigate({ tutorial: true })}>Show the tutorial</Button>
   </section>
 }

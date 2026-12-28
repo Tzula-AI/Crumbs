@@ -8,37 +8,62 @@ import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { problemText } from '@/app/actions'
 import styles from './SettingsDialog.module.css'
 
-function Copyable({ label, text }: { label: string; text: string }) {
+export function useCopy(text: string): [boolean, () => void] {
   const [copied, setCopied] = useState(false)
+  return [copied, () => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600) })]
+}
+
+export function Copyable({ label, text }: { label: string; text: string }) {
+  const [copied, copy] = useCopy(text)
   return <div className={styles.copyable}>
     <span className={styles.copyLabel}>{label}</span>
     <pre tabIndex={0}><code>{text}</code></pre>
     <Tooltip content={copied ? 'Copied' : 'Copy'}>
-      <Button variant="ghost" size="sm" iconOnly aria-label={`Copy ${label}`} onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600) })}>
+      <Button variant="ghost" size="sm" iconOnly aria-label={`Copy ${label}`} onClick={copy}>
         <Icon icon={copied ? Tick02Icon : Copy01Icon} />
       </Button>
     </Tooltip>
   </div>
 }
 
-export function BrowserExtension() {
+export interface ExtensionSetup {
+  status: ExtensionStatus | null
+  problem: string
+  connectedTo: string
+  cannotSeePagesIn: string
+  turn(isOn: boolean): void
+  showFolder(): void
+}
+
+export function useBrowserExtension(): ExtensionSetup {
   const [status, setStatus] = useState<ExtensionStatus | null>(null)
   const [problem, setProblem] = useState('')
+  const failed = (error: unknown) => setProblem(problemText(error))
 
   useEffect(() => {
     void window.crumbs.extensionStatus().then(setStatus)
     return window.crumbs.onExtensionChange(setStatus)
   }, [])
 
+  const connected = status?.isOn ? status.connected : []
+  return {
+    status, problem,
+    connectedTo: connected.map(entry => entry.browser).join(' and '),
+    cannotSeePagesIn: connected.filter(entry => !entry.canReadPages).map(entry => entry.browser).join(' and '),
+    turn: isOn => void window.crumbs.setExtensionOn(isOn).then(next => { setStatus(next); setProblem('') }, failed),
+    showFolder: () => void window.crumbs.showExtensionFolder().catch(failed)
+  }
+}
+
+export function BrowserExtension() {
+  const { status, problem, connectedTo, cannotSeePagesIn, turn, showFolder } = useBrowserExtension()
   if (!status?.isSupported) return null
-  const blind = status.connected.filter(entry => !entry.canReadPages)
 
   return <>
-    <Switch label="Browser extension" checked={status.isOn}
-      onCheckedChange={isOn => void window.crumbs.setExtensionOn(isOn).then(next => { setStatus(next); setProblem('') }, error => setProblem(problemText(error)))} />
+    <Switch label="Browser extension" checked={status.isOn} onCheckedChange={turn} />
     {problem && <p className={styles.problem} role="alert">{problem}</p>}
-    {status.isOn && status.connected.length > 0 && <p className={styles.plain}>Connected to {status.connected.map(entry => entry.browser).join(' and ')}.</p>}
-    {status.isOn && blind.length > 0 && <p className={styles.problem} role="alert">Crumbs cannot see pages in {blind.map(entry => entry.browser).join(' and ')} yet. Press the Crumbs button in the browser toolbar and allow it.</p>}
+    {connectedTo && <p className={styles.plain}>Connected to {connectedTo}.</p>}
+    {cannotSeePagesIn && <p className={styles.problem} role="alert">Crumbs cannot see pages in {cannotSeePagesIn} yet. Press the Crumbs button in the browser toolbar and allow it.</p>}
     {status.isOn && status.connected.length === 0 && <div className={styles.steps}>
       <ol>
         <li>Open <code>chrome://extensions</code> in your browser.</li>
@@ -46,7 +71,7 @@ export function BrowserExtension() {
         <li>Press Load unpacked and choose this folder.</li>
       </ol>
       <Copyable label="Folder" text={status.folder} />
-      <div><Button variant="secondary" size="sm" onClick={() => void window.crumbs.showExtensionFolder().catch(error => setProblem(problemText(error)))}>Show folder</Button></div>
+      <div><Button variant="secondary" size="sm" onClick={showFolder}>Show folder</Button></div>
     </div>}
   </>
 }

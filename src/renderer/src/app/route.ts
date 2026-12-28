@@ -13,6 +13,7 @@ export interface Route {
   tag: string
   item: string
   settings: boolean
+  tutorial: boolean
 }
 
 const PLAIN_VIEWS: readonly string[] = ['chat', 'styles', 'review', 'boards', 'bin']
@@ -33,7 +34,8 @@ export function parseRoute(hash: string): Route {
     color: /^[0-9a-f]{6}$/i.test(color) ? `#${color.toLowerCase()}` : '',
     tag: params.get('tag') ?? '',
     item: params.get('item') ?? '',
-    settings: params.has('settings')
+    settings: params.has('settings'),
+    tutorial: params.has('tutorial')
   }
 }
 
@@ -47,6 +49,7 @@ export function formatRoute(route: Route): string {
   }
   if (route.item) params.set('item', route.item)
   if (route.settings) params.set('settings', '1')
+  if (route.tutorial) params.set('tutorial', '1')
   const path = route.view === 'board' ? `board/${encodeURIComponent(route.boardId)}` : route.view === 'style' ? `style/${encodeURIComponent(route.styleId)}` : route.view === 'chat' && route.chatId ? `chat/${encodeURIComponent(route.chatId)}` : route.view === 'library' ? '' : route.view
   const search = params.toString()
   return `#/${path}${search ? `?${search}` : ''}`

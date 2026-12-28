@@ -268,6 +268,12 @@ function SettingsBody({ settings }: { settings: Settings }) {
     </section>
 
     <Storage />
+
+    <section className={styles.group}>
+      <div className={styles.row}><span>How Crumbs works</span>
+        <Button variant="secondary" size="sm" onClick={() => navigate({ settings: false, tutorial: true }, 'replace')}>Show tutorial</Button>
+      </div>
+    </section>
   </div>
 }
 
