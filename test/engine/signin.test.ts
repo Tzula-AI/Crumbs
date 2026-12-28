@@ -551,14 +551,21 @@ test('a refused code is followed by one more round with the same registration', 
   for (const [index, value] of first.entries()) expect(second[index]).not.toBe(value)
 })
 
-test('a code that is refused twice says so, and the next try still keeps the registration', async () => {
+test.each([
+  ['refuses the second code too', () => accounts.approve],
+  ['only lets them cancel', () => accounts.deny]
+])('an account without a paid plan is told so when ChatGPT %s, and another one can sign in', async (_, secondAnswer) => {
   const engine = await space.open()
   accounts.beforeToken = () => refused(400, 'invalid_grant')
-  await expect(engine.signInToAi('openai')).rejects.toThrow('(code, 400, invalid_grant)')
+  accounts.browser = (url) => (accounts.opened.length === 1 ? accounts.approve(url) : secondAnswer().call(accounts, url))
+  await expect(engine.signInToAi('openai')).rejects.toThrow('That takes a ChatGPT Go, Plus, Pro or Business plan')
   expect(accounts.opened).toHaveLength(2)
   accounts.beforeToken = () => undefined
-  await engine.signInToAi('openai')
-  expect(accounts.opened.map((url) => url.searchParams.get('client_id'))).toEqual(['dynamic_agent_client', 'oaiapp_1', 'oaiapp_1'])
+  accounts.browser = (url) => accounts.approve(url)
+  accounts.subject = 'user-2'
+  accounts.email = 'paid@example.com'
+  expect(await engine.signInToAi('openai')).toMatchObject({ aiAccountName: 'paid@example.com' })
+  expect(accounts.opened[2].searchParams.get('client_id')).toBe('dynamic_agent_client')
 })
 
 test('a registration that stopped working is replaced on the next try', async () => {

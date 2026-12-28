@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 export const unconfirmedSignIn = 'This sign-in could not be confirmed. Try again.'
 
 export class SignInRefused extends Error {}
+export class AccessNotGiven extends Error {}
 
 export interface CallbackListener {
   redirectUri: string
@@ -52,7 +53,7 @@ export async function listenForCallback({
     const isDenied = searchParams.has('error') && (isExpected || (denialMayOmitState && !states.length))
     response.on('close', () => {
       if (isDenied && searchParams.get('error') === 'access_denied') {
-        reject(new Error('Access was not given. Nothing has changed.'))
+        reject(new AccessNotGiven('Access was not given. Nothing has changed.'))
       }
       else if (isDenied) reject(new SignInRefused('The sign-in did not work. Try again.'))
       else if (isExpected) resolve(searchParams)

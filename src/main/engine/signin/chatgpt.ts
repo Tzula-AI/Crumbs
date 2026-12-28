@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { providerPresets } from '@shared/providers'
 import type { ChatGptAccount, ChatGptRegistration, SettingsStore } from '../settings'
-import { listenForCallback, SignInRefused, unconfirmedSignIn } from './callback'
+import { AccessNotGiven, listenForCallback, SignInRefused, unconfirmedSignIn } from './callback'
 import { chooseModel } from './models'
 import { newProof, randomToken } from './proof'
 import { errorCodeOf, notFinished, requestJson } from './request'
@@ -25,6 +25,8 @@ const scopes = `openid profile email offline_access resource.invoke ${planScope}
 const uselessRegistration = /invalid_client|unauthorized_client/
 const firstTimeClientId = 'dynamic_agent_client'
 
+const needsPaidPlan = 'ChatGPT did not let Crumbs use this account. That takes a ChatGPT Go, Plus, Pro or Business plan. Choose another account, or use a key instead.'
+
 class CodeRefused extends Error {}
 
 export async function signInToChatGpt(tools: SignInTools): Promise<ChatGptAccount> {
@@ -32,7 +34,11 @@ export async function signInToChatGpt(tools: SignInTools): Promise<ChatGptAccoun
     return await authorize(tools, { ext_agent_host_id: tools.settings.agentHostId(() => `urn:uuid:${randomUUID()}`) })
   } catch (error) {
     if (!(error instanceof CodeRefused)) throw error
-    return authorize(tools, {})
+    return authorize(tools, {}).catch((again: unknown) => {
+      if (!(again instanceof CodeRefused || again instanceof AccessNotGiven)) throw again
+      tools.settings.saveRegistration(null)
+      throw new Error(needsPaidPlan)
+    })
   }
 }
 
