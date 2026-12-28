@@ -17,11 +17,6 @@ export interface Job {
   createdAt: number
 }
 
-interface Wanted {
-  savedAfter: number
-  seqs: readonly number[]
-}
-
 const pictures = `SELECT seq AS from_seq, '' AS picture_key, 0 AS page_number, media_ext AS picture_ext FROM items WHERE media_ext <> '' AND type <> 'colour'
   UNION ALL SELECT item_seq, key, page, ext FROM pages`
 const wholeItems = `SELECT seq AS from_seq, '' AS picture_key, 0 AS page_number, media_ext AS picture_ext FROM items`
@@ -38,16 +33,21 @@ export class Ledger {
     private readonly retryAfterMs: readonly number[]
   ) {}
 
-  next(stage: Stage, limit: number, wanted?: Wanted): Job[] {
-    const only = wanted ? 'AND (created_at > ? OR seq IN (SELECT value FROM json_each(?)))' : ''
-    const values = wanted ? [wanted.savedAfter, JSON.stringify(wanted.seqs)] : []
+  savedAfter(time: number): number[] {
+    const rows = this.db.prepare('SELECT seq FROM items WHERE created_at > ? AND binned_at IS NULL ORDER BY created_at DESC, seq DESC').all(time) as { seq: number }[]
+    return rows.map(({ seq }) => seq)
+  }
+
+  next(stage: Stage, limit: number, among?: readonly number[]): Job[] {
+    const only = among ? 'AND from_seq IN (SELECT value FROM json_each(?))' : ''
+    const values = among ? [JSON.stringify(among)] : []
     const rows = this.db
       .prepare(
         `SELECT seq, id, picture_key AS picture, picture_ext AS ext, created_at AS createdAt ${toRead(stage)}
          AND ${isDue} ${only}
-         ORDER BY seq IN (SELECT value FROM json_each(?)) DESC, seq DESC, page_number LIMIT ?`
+         ORDER BY seq DESC, page_number LIMIT ?`
       )
-      .all(stage.name, stage.version, this.mostTries, this.now(), ...values, JSON.stringify(wanted?.seqs ?? []), limit)
+      .all(stage.name, stage.version, this.mostTries, this.now(), ...values, limit)
     return (rows as unknown as Omit<Job, 'stage'>[]).map((row) => ({ ...row, stage }))
   }
 

@@ -113,7 +113,7 @@ async function untilRead(engine: Engine, files: readonly string[]): Promise<void
     const { itemsLeft } = await engine.localSearchStatus()
     const texts = await Promise.all(files.map((id) => engine.get(id)))
     if (!itemsLeft && texts.every((item) => item?.readableText)) return
-    await pause(20)
+    await pause(files.length ? 20 : 500)
   }
 }
 

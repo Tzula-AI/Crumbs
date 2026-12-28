@@ -203,7 +203,7 @@ export const migrations = [
     PRIMARY KEY (item_seq, space, picture, part)
   );
   CREATE INDEX views_by_space ON views (space);
-  CREATE INDEX items_to_search ON items (binned_at, is_private, id);
+  CREATE INDEX items_to_search ON items (id, binned_at, is_private);
   CREATE TABLE index_work (
     item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE,
     stage TEXT NOT NULL,

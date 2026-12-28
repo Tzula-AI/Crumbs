@@ -106,10 +106,14 @@ export class Indexer {
   }
 
   private urgent(): Job | null {
-    const wanted = { savedAfter: this.parts.library.now() - freshForMs, seqs: [...this.wanted] }
-    const stages = this.wanted.size ? [this.words, ...this.stages] : this.stages
-    for (const stage of stages) {
-      const [job] = this.ledger.next(stage, 1, wanted)
+    if (this.wanted.size) {
+      const [asked] = this.ledger.next(this.words, 1, [...this.wanted])
+      if (asked) return asked
+    }
+    const fresh = this.ledger.savedAfter(this.parts.library.now() - freshForMs)
+    if (!fresh.length) return null
+    for (const stage of this.stages) {
+      const [job] = this.ledger.next(stage, 1, fresh)
       if (job) return job
     }
     return null
