@@ -91,6 +91,13 @@ async function shoot(folder) {
   })
   const page = await context.newPage()
   page.on('pageerror', (error) => { throw error })
+  await page.exposeFunction('filmPicture', async () => {
+    const setShown = (value) => page.evaluate((visibility) => { document.getElementById('overlay').style.visibility = visibility }, value)
+    await setShown('hidden')
+    const picture = await page.screenshot({ clip: { x: 0, y: 0, width: SIZE.width, height: 607 } })
+    await setShown('')
+    return `data:image/png;base64,${picture.toString('base64')}`
+  })
   await page.clock.install()
   await page.goto(`${address}film/film.html`)
   for (let waited = 0; !(await page.evaluate(() => !!window.film)); waited++) {
@@ -106,7 +113,9 @@ async function shoot(folder) {
   const last = Math.round(Math.min(length, Number(asked.to ?? length)) * FPS)
   let kept = 0
   for (let frame = 0; frame < last; frame++) {
-    for (const key of await page.evaluate((t) => window.film.seek(t), frame / FPS)) await page.keyboard.press(key)
+    const { mouse, inputs } = await page.evaluate((t) => window.film.seek(t), frame / FPS)
+    await page.mouse.move(mouse.x, mouse.y)
+    for (const { key } of inputs) await (key ? page.keyboard.press(key) : page.mouse.click(mouse.x, mouse.y))
     await page.clock.runFor(1000 / FPS)
     await page.evaluate(stepAnimations, 1000 / FPS)
     if (frame < first) continue

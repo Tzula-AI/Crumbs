@@ -15,10 +15,12 @@
       #view { position: absolute; left: 0; top: 0; width: 1200px; height: 607px; overflow: hidden; perspective: 1500px; }
       #world { position: absolute; left: 0; top: 0; width: 1200px; height: 607px; transform-origin: 0 0; }
 
-      #crumbs { position: absolute; left: 88px; top: 18px; width: 1024px; height: 576px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px rgb(255 255 255 / .09), 0 18px 40px rgb(0 0 0 / .5); }
+      .window { position: absolute; left: 88px; top: 18px; width: 1024px; height: 576px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px rgb(255 255 255 / .09), 0 18px 40px rgb(0 0 0 / .5); }
+      .layer { position: absolute; inset: 0; width: 1200px; height: 607px; border: 0; background: transparent; color-scheme: dark; pointer-events: none; }
+      .layer.is-live { pointer-events: auto; }
       #library { width: 1120px; height: 630px; border: 0; transform: scale(calc(1024 / 1120)); transform-origin: 0 0; background: #111; }
       #button { position: absolute; left: 564px; top: 517px; width: 72px; height: 72px; border: 0; background: transparent; color-scheme: dark; }
-      #cursor { position: absolute; left: 0; top: 0; margin: -3px 0 0 -5px; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .45)); }
+      #cursor { position: absolute; left: 0; top: 0; margin: -3px 0 0 -5px; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .45)); pointer-events: none; }
 
       #caption { position: absolute; left: 0; right: 0; top: 607px; height: 68px; margin: 0; display: grid; place-items: center; color: #f2f2f0; font-size: 27px; font-weight: 550; letter-spacing: -.018em; }
       #caption span { transition: opacity .16s linear; }
@@ -37,6 +39,26 @@
       #desktop.is-piling .is-new { animation: land .22s cubic-bezier(.2, .9, .3, 1.2) both; }
       #desktop .is-chosen img { outline: 4px solid rgb(255 255 255 / .35); }
       #desktop .is-chosen span { background: #1f6fe5; text-shadow: none; }
+      #site { background: #101114; color: #f1f1ef; }
+      .chrome { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; background: #1b1c20; }
+      .chrome i { width: 12px; height: 12px; border-radius: 50%; background: #3a3b40; }
+      .chrome .address { margin: 0 auto; transform: translateX(-34px); width: 420px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: #101114; color: #a5a6ab; font-size: 12.5px; }
+      .page { display: grid; grid-template-columns: 130px 470px 300px; gap: 34px; padding: 34px 28px; align-items: start; }
+      .page nav { display: grid; gap: 18px; color: #a5a6ab; font-size: 16px; }
+      .page nav b { color: #f1f1ef; font-size: 22px; letter-spacing: -.03em; }
+      #post { padding: 18px 20px 20px; border-radius: 18px; background: #18191d; }
+      #post p { margin: 0 0 12px; font-size: 17px; line-height: 1.4; }
+      #post .by { display: flex; align-items: center; gap: 8px; color: #a5a6ab; font-size: 14px; }
+      #post .by i { width: 30px; height: 30px; border-radius: 50%; background: #8a9a7b; }
+      #post .by b { color: #f1f1ef; }
+      #post img { display: block; width: 100%; height: 330px; object-fit: cover; border-radius: 12px; }
+      #follow-card { display: grid; gap: 16px; padding: 18px; border-radius: 18px; background: #18191d; }
+      #follow-card h2 { margin: 0; font-size: 19px; font-weight: 750; letter-spacing: -.02em; }
+      #follow-card .person { display: flex; align-items: center; gap: 10px; }
+      #follow-card .person i { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 50%; color: #18191d; font: normal 700 13px/1 inherit; }
+      #follow-card .person p { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.35; }
+      #follow-card .person span { display: block; color: #a5a6ab; font-size: 13px; }
+      #follow-card button { height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: #f1f1ef; color: #18191d; font: 650 13px/1 inherit; font-family: inherit; }
       @keyframes land { from { opacity: 0; transform: scale(1.5); } to { opacity: 1; transform: none; } }
       #desktop .marquee { position: absolute; display: none; border: 1px solid rgb(255 255 255 / .75); background: rgb(255 255 255 / .16); }
       #desktop .carried { position: absolute; left: 0; top: 0; opacity: 0; }
@@ -53,7 +75,10 @@
         <div id="world">
           <section id="desktop"></section>
           <iframe id="button" title="Save something" tabindex="-1"></iframe>
-          <section id="crumbs" class="is-away"><iframe id="library" title="Crumbs" tabindex="-1"></iframe></section>
+          <section id="site" class="window is-away"></section>
+          <section id="crumbs" class="window is-away"><iframe id="library" title="Crumbs" tabindex="-1"></iframe></section>
+          <iframe id="overlay" class="layer" title="Capture" tabindex="-1"></iframe>
+          <iframe id="dock" class="layer is-away" title="Saved" tabindex="-1"></iframe>
           <svg id="cursor" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 3 V19.5 L9.4 15.6 L12.2 22 L15 20.8 L12.2 14.5 H18z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
         </div>
       </div>
