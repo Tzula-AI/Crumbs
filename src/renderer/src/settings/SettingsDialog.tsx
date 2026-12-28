@@ -19,6 +19,7 @@ import { ModelPicker } from '@/setup/ModelPicker'
 import { ACCOUNT_WORDS, KeyForm, SERVICES, ServiceList, ServiceLogo, serviceName, signsIn, useSignIn } from '@/setup/ai'
 import { sizeText } from '@/ui/format'
 import { AgentDetails, BrowserExtension } from './Connections'
+import { Updates } from './Updates'
 import styles from './SettingsDialog.module.css'
 
 const THEMES = [{ value: 'system', label: 'Match system' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]
@@ -268,6 +269,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
     </section>
 
     <Storage />
+    <Updates />
   </div>
 }
 

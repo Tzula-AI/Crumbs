@@ -7,6 +7,7 @@ import { createReadStream, readFileSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { connectMethods, dataMethods, type Reply } from '@shared/ipc'
 import type { SignInProvider } from '@shared/providers'
+import { updateMethods } from '@shared/updates'
 import type { NoteDraft, OverlayChoice, PickMode, Point, Recorded, Rect } from '@shared/capture'
 import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { Capture } from './capture'
@@ -25,6 +26,8 @@ import { shortcutNames, Shortcuts } from './shortcuts'
 import { screenPermission } from './screenshot'
 import { AgentPost } from './send-to-agent'
 import type { AgentTarget } from '@shared/agents'
+import type { Updates } from './updates'
+import { createUpdates } from './updates/create'
 import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
 
 const QUIT_DEADLINE_MS = 8000
@@ -45,6 +48,7 @@ let engine: Engine
 let capture: Capture
 let shortcuts: Shortcuts
 let connect: Connect
+let updates: Updates | undefined
 let library: BrowserWindow | null = null
 let tray: Tray | null = null
 let trayMenu: Menu | null = null
@@ -355,6 +359,14 @@ function connectPages(): void {
   on('button:menu', () => trayMenu?.popup())
 }
 
+function connectUpdates(): void {
+  const created = createUpdates((status) => {
+    if (!quitting && library && !library.isDestroyed()) library.webContents.send('update:changed', status)
+  })
+  updates = created
+  for (const name of updateMethods) handle(name, () => created[name]())
+}
+
 function sealKey(plain: string): Uint8Array {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('This computer could not store the key safely, so it was not saved.')
   return safeStorage.encryptString(plain)
@@ -408,6 +420,7 @@ async function start(): Promise<void> {
     openSettings: () => navigate({ view: 'settings' })
   })
   connectPages()
+  connectUpdates()
   const settings = await engine.settings()
   applySettings(settings)
   app.on('browser-window-focus', () => shortcuts.retryMissing())
@@ -415,6 +428,7 @@ async function start(): Promise<void> {
   void removeOldCopies(sentFolder(), SENT_KEPT_FOR_DAYS)
   await connect.start().catch((error) => console.error('Browsers and agents can not connect:', plainMessage(error)))
   showLibrary()
+  void updates?.start().catch((error) => console.error('Updates can not be checked:', plainMessage(error)))
   const taken = shortcuts.problems.map((name) => settings[name]).join()
   if (taken && taken !== memory.current.toldTaken) capture.tellTakenShortcut(settings[shortcuts.problems[0]])
   memory.change({ toldTaken: taken })
@@ -500,9 +514,10 @@ else {
     void untilDone(finishEdits(library))
     const deadline = new Promise((done) => setTimeout(done, QUIT_DEADLINE_MS))
     const finished = settle().then(() => engine?.close()).catch((error) => console.error('Crumbs did not close cleanly:', plainMessage(error)))
-    void Promise.race([finished, deadline]).then(() => {
+    void Promise.race([finished, deadline]).then(async () => {
+      const reopens = updates ? await updates.finish(opensAgain) : opensAgain
       isSettled = true
-      if (opensAgain) app.relaunch()
+      if (reopens) app.relaunch()
       setTimeout(() => app.exit(0), LAST_STEP_MS)
       capture?.destroy()
       for (const window of BrowserWindow.getAllWindows()) window.destroy()

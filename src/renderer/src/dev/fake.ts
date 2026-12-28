@@ -5,6 +5,7 @@ import { readSound, readVideo } from '@shared/media-details'
 import { finishWebm } from '@/capture/webm'
 import * as art from './art'
 import { makeFakeChat } from './fakeChat'
+import { makeFakeUpdates } from './fakeUpdates'
 
 type Seed = Partial<Item> & { id: string; title: string; type?: ItemType; picture?: art.Art | art.Clip; bars?: number[]; seconds?: number; morePages?: art.Art[] }
 
@@ -389,6 +390,7 @@ const api: CrumbsApi = {
     return { text: 'Rust, ochre and sage. The rust sofa and the terracotta vases carry the warm side, and the sage bedroom is the calm one you keep pairing with them.', items: based }
   },
   ...fakeChat,
+  ...makeFakeUpdates(scenario),
   async mostUsedTags(limit = 12) {
     const counts = new Map<string, number>()
     for (const item of items) for (const tag of item.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
