@@ -23,7 +23,7 @@ const MOST_LISTS = 12
 const LISTS_DEADLINE_MS = 2500
 const OFF_LIMITS = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/i
 
-const isOffLimits = (address: string) => OFF_LIMITS.test(URL.parse(address)?.hostname ?? '')
+export const isOffLimits = (address: string) => OFF_LIMITS.test(URL.parse(address)?.hostname ?? '')
 
 async function streamFor(around: MediaAround, data: PageData | null): Promise<Stream | null> {
   const near = new Set([...(isStreamList(around.own) ? [around.own] : []), ...(data?.near ?? [])])

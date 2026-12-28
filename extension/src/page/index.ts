@@ -2,11 +2,12 @@ import type { Described, PageFacts, WebPart } from '@shared/bridge'
 import type { Point, Rect } from '@shared/capture'
 import { answerWith, askBackground, isCall } from '../messages'
 import { describeComponent } from './describe'
-import { aroundMedia, watchLoading } from './loaded'
+import { aroundMedia, soundsHere, watchLoading } from './loaded'
 import { Mark } from './mark'
-import { isMedia, LoopPlayer, planFor, watchForProtection, type MediaFacts } from './media'
+import { isMedia, isProtected, LoopPlayer, planFor, watchForProtection, type MediaFacts } from './media'
 import { offeredPicture, type OfferedPicture } from './offered'
 import { frameDocument, isElement, partsAt, pictureAddress } from './parts'
+import type { SoundsHere } from '../playing-sound'
 import type { PanelNews } from '../panel-messages'
 import { ScreenMap } from './screen'
 import { ScrollingPicture, scrollerAt, type StitchPlan } from './scroll'
@@ -156,9 +157,10 @@ const handlers = {
   'blob-close': ({ address }: { address: string }) => void blobs.delete(address)
 }
 
-const started = globalThis as { crumbsStarted?: boolean }
+const started = globalThis as { crumbsStarted?: boolean; crumbsSounds?: () => SoundsHere }
 if (!started.crumbsStarted) {
   started.crumbsStarted = true
+  started.crumbsSounds = () => soundsHere(isProtected)
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || !isCall(message) || !Object.hasOwn(handlers, message.crumbs)) return
     const run = handlers[message.crumbs as keyof typeof handlers] as (value: unknown) => unknown

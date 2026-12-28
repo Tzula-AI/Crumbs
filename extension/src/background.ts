@@ -3,12 +3,13 @@ import type { PlayingSong, Point, Rect } from '@shared/capture'
 import { Connection, mayReadPages } from './connection'
 import { sendAddress, sendBlob, type AskPage } from './files'
 import { answerWith, isCall, readReply, type PageCall } from './messages'
-import { planOf, type MediaPlan } from './find-media'
+import { isOffLimits, planOf, type MediaPlan } from './find-media'
 import type { DescribedHere } from './page'
 import type { MediaFacts } from './page/media'
 import type { OfferedPicture } from './page/offered'
 import { PANEL_PORT, type Thumb } from './panel-messages'
 import { sendPicture } from './pictures'
+import { findPlayingSound, type FoundSound } from './playing-sound'
 import { Problem, Saves, type Job } from './saves'
 import { stitch } from './stitch'
 import { openStream } from './streams/join'
@@ -157,6 +158,12 @@ async function saveMedia(line: Line, target: Target, frameId = 0, job: Job = { s
   return recordMedia(line, target, facts, page, ask)
 }
 
+async function saveSound(line: Line, { tabId, address }: FoundSound): Promise<MediaOutcome> {
+  const [file, page] = [await sendAddress(line, address, 'sound', pageIn(tabId)), await factsOf(tabId)]
+  if (!file) throw new Error('This sound could not be read.')
+  return { itemId: await line.ask<string>('save', { as: 'file', ...file, page } satisfies PageSave, SAVE_DEADLINE_MS), message: savedWords('sound') }
+}
+
 async function sendStream(line: Line, stream: Stream, kind: MediaFacts['kind'], { signal, onShare }: Job) {
   onShare(0)
   const joined = await openStream(stream, kind, signal)
@@ -190,7 +197,9 @@ const connection = new Connection({
   stitch: async (target: Target) => stitchPage(await connection.ready(), target),
   'media-plan': (target: Target) => howToSave(target),
   'save-media': async (target: Target) => saveMedia(await connection.ready(), target),
-  song: songPlaying
+  song: songPlaying,
+  'playing-sound': () => findPlayingSound(isOffLimits),
+  'save-sound': async (found: FoundSound) => saveSound(await connection.ready(), found)
 })
 
 async function savePage(): Promise<MediaOutcome> {

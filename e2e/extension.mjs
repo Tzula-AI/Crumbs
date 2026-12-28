@@ -268,7 +268,7 @@ try {
   })
 
   await checkOriginals({
-    step, origin, library, site: media, pressMark, savedAfter, countOf,
+    step, origin, library, site: media, pressMark, savedAfter, countOf, desktop, openOverlay, closeNote,
     async open(address) {
       await page.goto(address)
       await page.evaluate(() => window.ready)

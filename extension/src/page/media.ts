@@ -20,14 +20,15 @@ export function watchForProtection(): void {
   addEventListener('encrypted', ({ target, isTrusted }) => { if (isTrusted && target instanceof Element) encrypted.add(target) }, true)
 }
 
+export const isProtected = (media: HTMLMediaElement) => !!media.mediaKeys || encrypted.has(media)
+
 function factsOf(media: MediaElement): MediaFacts {
   const kind = media.localName === 'video' ? 'video' : 'sound'
   const metaPoster = document.querySelector<HTMLMetaElement>('meta[property="og:image"], meta[name="twitter:image"]')?.content ?? ''
   const poster = (media instanceof HTMLVideoElement && media.poster) || (metaPoster && URL.parse(metaPoster, document.baseURI)?.href) || ''
-  const isProtected = !!media.mediaKeys || encrypted.has(media)
   const address = media.srcObject ? '' : media.currentSrc || media.src || media.querySelector('source')?.src || ''
   const isFile = /^(https?|blob|data):/.test(address) && !isStreamList(address)
-  return { kind, how: isProtected ? 'protected' : isFile ? 'file' : 'record', address: isFile ? address : '', poster }
+  return { kind, how: isProtected(media) ? 'protected' : isFile ? 'file' : 'record', address: isFile ? address : '', poster }
 }
 
 export async function planFor(media: MediaElement): Promise<MediaFacts> {

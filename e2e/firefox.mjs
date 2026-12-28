@@ -223,7 +223,7 @@ try {
   })
 
   await checkOriginals({
-    step, origin, library, site: media, pressMark, savedAfter, countOf,
+    step, origin, library, site: media, pressMark, savedAfter, countOf, desktop, openOverlay, closeNote,
     async open(address) {
       await driver.goTo(address)
       await driver.inPage(() => window.ready.then(() => null))

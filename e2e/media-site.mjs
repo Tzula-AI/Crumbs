@@ -27,6 +27,8 @@ async function makeStreams(dir) {
   for (const name of ['ts', 'fmp4', 'aes', 'bytes', 'dash', 'other', 'live', 'locked']) await mkdir(at(name))
   await Promise.all([
     ffmpeg(film('testsrc2', 440, 12), coded, '-movflags', '+faststart', at('large.mp4')),
+    ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=330:duration=6', at('whole.mp3')),
+    ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=550:duration=3', at('other.mp3')),
     ffmpeg(film('smptebars', 660, 9), coded, '-movflags', '+faststart', at('other.mp4'))
   ])
   await writeFile(at('aes/key.bin'), randomBytes(16))
@@ -79,7 +81,15 @@ const pictures = {
   drawing: '<img id="drawing" src="drawing.svg">',
   moving: '<a href="moving-still.png"><img id="moving" src="moving-200x125.gif"></a>'
 }
+const SYNTH = `const player = new AudioContext()
+    const [loud] = await Promise.all(['whole.mp3'EXTRA].map(async (name) => player.decodeAudioData(await (await fetch(name)).arrayBuffer())))
+    const source = new AudioBufferSourceNode(player, { buffer: loud, loop: true })
+    source.connect(player.destination)
+    source.start()
+    window.quiet = () => player.close()`
 const PAGES = {
+  sound: page('', SYNTH.replace('EXTRA', '')),
+  sounds: page('', SYNTH.replace('EXTRA', ", 'other.mp3'")),
   pictures: `<!doctype html><meta charset="utf-8"><title>Pictures</title><style>body{margin:10px;display:grid;grid-template-columns:repeat(3,320px);gap:12px}img{width:320px;height:200px;display:block}</style>${Object.values(pictures).join('')}`,
   'two-sizes': page('<video id="film" muted><source src="small.mp4" type="video/mp4"><source src="large.mp4" type="video/mp4"></video>'),
   'hls-ts': page(one, "await play('film', 'ts/list.m3u8', 'large.whole.mp4')"),

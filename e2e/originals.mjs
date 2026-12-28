@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -44,7 +44,7 @@ async function checkFile(library, item, wanted) {
   assert.ok(Math.abs(played.duration - wanted.seconds) < 0.2)
 }
 
-export async function checkOriginals({ step, origin, site, library, open, pressMark, savedAfter, countOf, newestIs, dock, said }) {
+export async function checkOriginals({ step, origin, site, library, open, pressMark, savedAfter, countOf, newestIs, dock, said, desktop, openOverlay, closeNote }) {
   const expectWords = async (words) => { if (said) assert.match(await said(), words) }
   const full = { width: 1280, height: 720, seconds: 12 }
   const save = async (name, selector = '#film') => {
@@ -93,6 +93,27 @@ export async function checkOriginals({ step, origin, site, library, open, pressM
     const drawing = await savedAfter(before)
     assert.deepEqual([drawing.type, drawing.mime, drawing.fileName], ['file', 'image/svg+xml', 'drawing.svg'])
     await sleep(4500)
+  })
+
+  await step('sound that a page plays by script is saved as its file, and recorded when it could be another', async () => {
+    const take = async (name) => {
+      await open(`${origin}/originals/${name}.html`)
+      await sleep(2500)
+      const before = await countOf()
+      await openOverlay()
+      desktop.input('key', 'a')
+      return before
+    }
+    const file = await savedAfter(await take('sound'))
+    assert.deepEqual([file.type, file.mime, file.sizeBytes, file.url], ['sound', 'audio/mpeg', (await stat(join(site.dir, 'whole.mp3'))).size, `${origin}/originals/sound.html`])
+    await closeNote()
+    const before = await take('sounds')
+    await sleep(3000)
+    await dock.stopRecording()
+    const recorded = await savedAfter(before)
+    assert.deepEqual([recorded.type, recorded.mime], ['sound', 'audio/webm'])
+    await closeNote()
+    await open(`${origin}/originals/pictures.html`)
   })
 
   await step('two players that can not be told apart are recorded, not guessed', async () => {
