@@ -25,6 +25,8 @@
 
 **Arrange.** Put anything on a board, move it around and export the board as a picture.
 
+**Learn it.** A short tutorial at the first start lets you save, find and use something yourself, and sets up the browser extension. Settings opens it again.
+
 **Hand it to an AI agent.** "Send to agent" opens Claude, Claude Code in the terminal or Codex with the things you chose and a prompt that is written but not sent. Agents can also search your library over MCP once you allow it in Settings.
 
 <p>
@@ -58,11 +60,19 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.2-linux-x64.tar.gz
-./Crumbs-0.1.2-linux-x64/install.sh
+tar -xzf Crumbs-0.1.3-linux-x64.tar.gz
+./Crumbs-0.1.3-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
+
+## Updates
+
+From 0.1.3, Crumbs looks for a new release when it starts and every six hours, and offers to install it. Settings has "Check for updates". The download is checked before it replaces anything, and your library stays where it is. On a Mac, macOS may ask for screen recording again after an update.
+
+## Browser extension
+
+In Chrome, Edge, Brave, Vivaldi or Chromium, the extension saves pictures in their full size, videos on X as their original file, and whole scrolling pages. Turn it on in the tutorial or in Settings. After an update of Crumbs, press the reload arrow on its card in `chrome://extensions` once.
 
 ## Shortcuts
 

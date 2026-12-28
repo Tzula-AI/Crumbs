@@ -95,6 +95,7 @@ export class Capture {
   private mediaBeingSaved = 0
   private isQuitting = false
   private readonly glass = new MacGlass()
+  private outlines: Rect[] = []
 
   constructor(private readonly options: CaptureOptions) {
     const surface = (name: SurfaceName, width: number, height: number) => new Surface(name, {
@@ -182,7 +183,8 @@ export class Capture {
     this.setFrozen(false, false)
     this.openingPicture = shootDisplay(this.display)
     await this.openingPicture
-    this.parts.begin(() => this.overlay.send('overlay:parts-ready'))
+    this.outlines = []
+    this.parts.begin(() => this.overlay.send('overlay:parts-ready', false))
 
     const { memory } = this.options
     const { lastArea, openings } = memory.current
@@ -211,8 +213,8 @@ export class Capture {
   private async findVideos(): Promise<void> {
     const looks = await lookTwice({ display: this.display, afterMs: LOOK_FOR_VIDEO_MS, gapMs: LOOK_FOR_VIDEO_MS, isWanted: this.untilItChanges() })
     if (!looks) return
-    this.detectedParts.compareWith(...looks)
-    this.overlay.send('overlay:parts-ready')
+    this.detectedParts.compareWith(...looks, this.outlines)
+    this.overlay.send('overlay:parts-ready', true)
   }
 
   private untilItChanges(): () => boolean {
@@ -262,6 +264,10 @@ export class Capture {
     const words = mode === 'text' && chain.find((part) => part.kind === 'text')
     if (words) return [words]
     return chain
+  }
+
+  outlined(area: Rect): void {
+    if (this.stage === 'choosing') this.outlines.push(area)
   }
 
   async picture(): Promise<RawPicture> {

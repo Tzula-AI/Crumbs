@@ -13,7 +13,8 @@ const DIMMED = 0.88
 const LEAST_CELLS = 6
 const LEAST_SHARE = 0.02
 const LEAST_PATCH = 6
-const MORE_THAN_AN_OUTLINE = 0.4
+const LINE = 7
+const LABEL = { width: 260, height: 34 }
 const DENSE = 0.6
 
 interface Moved {
@@ -28,17 +29,19 @@ export interface Movement {
   patches: Rect[]
 }
 
-export function findMovement([first, second, third]: readonly [Pixels, Pixels, Pixels]): Movement {
-  const [early, late, overall] = [movedBetween(first, second), movedBetween(second, third), movedBetween(first, third)]
-  const isEnough = ({ cells, share }: Moved) => cells >= LEAST_CELLS && share >= LEAST_SHARE
-  return { isIn: (area) => {
-      const [soon, later] = [early.in(area), late.in(area)]
-      const isBroad = Math.min(soon.share, later.share) >= MORE_THAN_AN_OUTLINE
-      return isEnough(soon) && isEnough(later) && (isBroad || isEnough(overall.in(area)))
-    }, in: late.in, patches: late.patches() }
+export function drawnFor({ x, y, width, height }: Rect): Rect[] {
+  const line = { x: x - LINE, y: y - LINE, width: width + LINE * 2, height: LINE * 2 }
+  const side = { x: x - LINE, y: y - LINE, width: LINE * 2, height: height + LINE * 2 }
+  return [line, { ...line, y: y + height - LINE }, side, { ...side, x: x + width - LINE }, { x: x - LINE, y: y - LABEL.height, width: LABEL.width, height: LABEL.height * 2 }]
 }
 
-function movedBetween(before: Pixels, later: Pixels): { in(area: Rect): Moved; patches(): Rect[] } {
+export function findMovement([first, second, third]: readonly [Pixels, Pixels, Pixels], drawnOver: readonly Rect[] = []): Movement {
+  const [early, late] = [movedBetween(first, second, drawnOver), movedBetween(second, third, drawnOver)]
+  const isEnough = ({ cells, share }: Moved) => cells >= LEAST_CELLS && share >= LEAST_SHARE
+  return { isIn: (area) => isEnough(early.in(area)) && isEnough(late.in(area)), in: late.in, patches: late.patches() }
+}
+
+function movedBetween(before: Pixels, later: Pixels, drawnOver: readonly Rect[]): { in(area: Rect): Moved; patches(): Rect[] } {
   const columns = Math.floor(before.width / CELL)
   const rows = Math.floor(before.height / CELL)
   const isMoving = new Uint8Array(columns * rows)
@@ -49,6 +52,12 @@ function movedBetween(before: Pixels, later: Pixels): { in(area: Rect): Moved; p
         const [light, laterLight] = [readCell(before, column, row, one), readCell(later, column, row, other)]
         if (changeBesidesLight(one, other) > LEAST_CHANGE || !isSameLight(light, laterLight)) isMoving[row * columns + column] = 1
       }
+    }
+  }
+  for (const { x, y, width, height } of drawnOver) {
+    for (let row = Math.max(0, Math.floor(y / CELL)); row <= Math.min(rows - 1, Math.floor((y + height) / CELL)); row++) {
+      const [left, right] = [Math.max(0, Math.floor(x / CELL)), Math.min(columns - 1, Math.floor((x + width) / CELL))]
+      if (right >= left) isMoving.fill(0, row * columns + left, row * columns + right + 1)
     }
   }
   const movedIn = ({ x, y, width, height }: Rect): Moved => {

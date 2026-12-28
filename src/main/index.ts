@@ -331,6 +331,7 @@ function connectPages(): void {
   on('capture:problem', (message: string) => capture.tellProblem(message))
   on('capture:finish-pages', () => capture.finishPages())
   handle('overlay:parts', (point: Point, mode: PickMode) => capture.partsAt(point, mode))
+  on('overlay:outlined', (area: Rect) => capture.outlined(area))
   handle('overlay:picture', () => capture.picture())
   on('overlay:frozen', (isFrozen: boolean, isAskedFor: boolean) => capture.setFrozen(isFrozen, isAskedFor))
   on('overlay:save', (choice: OverlayChoice, addsPage: boolean) => void capture.choose(choice, addsPage))

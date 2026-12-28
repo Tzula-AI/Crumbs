@@ -53,6 +53,7 @@ const capture: CaptureApi = {
     onRecording: listen('overlay:recording'),
     onClear: listen('overlay:clear'),
     partsAt: ask('overlay:parts'),
+    outlined: tell('overlay:outlined'),
     picture: ask('overlay:picture'),
     setFrozen: tell('overlay:frozen'),
     save: tell('overlay:save'),

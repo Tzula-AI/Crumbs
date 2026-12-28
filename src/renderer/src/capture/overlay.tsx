@@ -100,12 +100,15 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   const [isFrozen, setFrozen] = useState(false)
   const [target, setTarget] = useState<Target | null>(null)
   const [pointer, setPointer] = useState(opening.pointer)
+  const pointerNow = useRef(opening.pointer)
+  const [isSettled, setSettled] = useState(false)
   const [drag, setDrag] = useState<Rect | null>(null)
   const [wasRemoved, setRemoved] = useState(false)
   const { pixels, load } = usePixels()
   const press = useRef<(Point & { moved: boolean }) | null>(null)
   const lastWheel = useRef(0)
   const asked = useRef(0)
+  const askedAt = useRef(opening.pointer)
   const answer = useRef<Promise<void>>(Promise.resolve())
   const shown = useRef<Target | null>(null)
   const bar = useRef<HTMLDivElement>(null)
@@ -118,6 +121,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   const lookAt = (point: Point, wanted: PickMode) => {
     if (wanted === 'colour') return
     const question = ++asked.current
+    askedAt.current = point
     answer.current = overlay.partsAt(point, wanted).catch(() => []).then((levels) => {
       const current = shown.current
       if (question !== asked.current) return
@@ -135,8 +139,11 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   freezeNow.current = () => { if (!isFrozen && !press.current) void freeze(false) }
   useEffect(() => overlay.onFreeze(() => freezeNow.current()), [])
   const lookAgain = useRef(() => {})
-  lookAgain.current = () => { if (!press.current && !shown.current?.showsTrail) lookAt(pointer, mode) }
-  useEffect(() => overlay.onPartsReady(() => lookAgain.current()), [])
+  lookAgain.current = () => { if (!press.current && !shown.current?.showsTrail) lookAt(pointerNow.current, mode) }
+  useEffect(() => overlay.onPartsReady((isLast) => {
+    if (isLast) setSettled(true)
+    lookAgain.current()
+  }), [])
   useEffect(() => overlay.onRemoved(() => setRemoved(true)), [])
   useEffect(() => {
     if (!wasRemoved) return
@@ -160,7 +167,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
     setMode(next)
     setDrag(null)
     show(null)
-    lookAt(pointer, next)
+    lookAt(pointerNow.current, next)
   }
 
   const step = (by: 1 | -1) => {
@@ -172,7 +179,11 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
 
   const takeTarget = async (point: Point, addsPage: boolean) => {
     if (mode === 'colour') return void (pixels && overlay.save({ what: 'colours', colors: [colorAt(pixels, point, size)] }, false))
-    await answer.current
+    if (Math.hypot(point.x - askedAt.current.x, point.y - askedAt.current.y) >= DRAG_THRESHOLD) lookAt(point, mode)
+    for (let question = -1; question !== asked.current;) {
+      question = asked.current
+      await answer.current
+    }
     const part = shown.current?.levels[shown.current.index]
     if (!part) return
     if (mode === 'video') overlay.record(part.bounds)
@@ -238,6 +249,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   const move = (event: PointerEvent) => {
     const point = { x: event.clientX, y: event.clientY }
     const from = press.current
+    pointerNow.current = point
     setPointer(point)
     if (from) {
       if (mode === 'window' || mode === 'scrolling') return
@@ -265,11 +277,12 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
   }
 
   const part = !drag && mode !== 'colour' && target ? target.levels[target.index] : null
+  useLayoutEffect(() => { if (part && !isSettled) overlay.outlined(part.bounds) }, [part, isSettled])
   const palette = drag && mode === 'colour' && pixels ? paletteIn(pixels, drag, size) : []
   const showsPicture = pixels && (isFrozen || mode === 'colour')
 
   return (
-    <div className="overlay" data-mode={mode} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { press.current = null; setDrag(null) }} onWheel={wheel}>
+    <div className="overlay" data-mode={mode} data-settled={isSettled || undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { press.current = null; setDrag(null) }} onWheel={wheel}>
       {showsPicture && <Still pixels={pixels} />}
       {!part && !drag && <div className="dimmed" />}
       {part && <div className="part" style={placed(part.bounds)} />}

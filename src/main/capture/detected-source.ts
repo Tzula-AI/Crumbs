@@ -1,10 +1,10 @@
 /// <reference types="electron-vite/node" />
 import { Worker } from 'node:worker_threads'
-import type { PartKind } from '@shared/capture'
+import type { PartKind, Rect } from '@shared/capture'
 import { boxesAt, sharedShare, type DetectedBox } from './detect'
 import createDetector from './detect-worker?nodeWorker'
 import type { Part, PartSource, Point } from './parts'
-import { findMovement } from './movement'
+import { drawnFor, findMovement } from './movement'
 import type { ScreenPicture } from './picture'
 import { findVideos } from './video-frames'
 
@@ -39,9 +39,11 @@ export class DetectedParts implements PartSource {
     }))
   }
 
-  compareWith(soon: ScreenPicture, later: ScreenPicture): void {
+  compareWith(soon: ScreenPicture, later: ScreenPicture, outlines: readonly Rect[]): void {
     if (!this.picture) return
-    const videos = findVideos(this.picture, this.boxes, findMovement([this.picture, soon, later]))
+    const { scale } = this.picture
+    const drawn = outlines.flatMap(drawnFor).map(({ x, y, width, height }) => ({ x: x * scale, y: y * scale, width: width * scale, height: height * scale }))
+    const videos = findVideos(this.picture, this.boxes, findMovement([this.picture, soon, later], drawn))
     const others = this.boxes.filter((box) => !videos.some((video) => sharedShare(video, box) > 0.92))
     this.boxes = [...others, ...videos.map((video) => ({ ...video, kind: 'video' as const }))]
   }
