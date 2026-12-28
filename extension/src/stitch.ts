@@ -31,7 +31,7 @@ export async function stitch(tabId: number, id: string, askPage: AskPage): Promi
       if (!canvas) {
         size = Math.min(scale, scale * Math.sqrt(MOST_PIXELS / (view.width * height * scale * scale)))
         canvas = new OffscreenCanvas(Math.round(view.width * size), Math.round(height * size))
-        pen = canvas.getContext('2d', { alpha: false })!
+        pen = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
       }
       pen!.drawImage(shot, view.x * scale, view.y * scale, view.width * scale, view.height * scale, 0, Math.round(top * size), Math.round(view.width * size), Math.round(view.height * size))
       shot.close()

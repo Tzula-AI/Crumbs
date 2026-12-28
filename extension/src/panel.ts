@@ -40,7 +40,8 @@ class Panel {
       event.preventDefault()
       this.tell({ does: 'finish' })
     })
-    this.form.addEventListener('keydown', (event) => {
+    document.addEventListener('keydown', (event) => {
+      if (document.activeElement === document.body) this.focus()
       this.stay()
       if (event.key === 'Escape') this.tell({ does: 'finish' })
       else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !this.note.value && this.isSaved) this.tell({ does: 'undo' })

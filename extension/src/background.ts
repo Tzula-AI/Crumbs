@@ -190,7 +190,7 @@ async function thumbFrom({ address, rect, viewWidth }: Thumb, windowId: number):
   const { x, y, width, height } = { x: Math.max(0, rect.x) * scale, y: Math.max(0, rect.y) * scale, width: rect.width * scale, height: rect.height * scale }
   const fit = Math.min(width / 120, height / 80)
   const canvas = new OffscreenCanvas(120, 80)
-  canvas.getContext('2d')!.drawImage(shot, x + (width - 120 * fit) / 2, y + (height - 80 * fit) / 2, 120 * fit, 80 * fit, 0, 0, 120, 80)
+  canvas.getContext('2d', { willReadFrequently: true })!.drawImage(shot, x + (width - 120 * fit) / 2, y + (height - 80 * fit) / 2, 120 * fit, 80 * fit, 0, 0, 120, 80)
   shot.close()
   const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer())
   return `data:image/jpeg;base64,${btoa(String.fromCharCode(...bytes))}`
