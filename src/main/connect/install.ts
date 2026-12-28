@@ -88,7 +88,7 @@ export class Installation {
   }
 
   announceOpen(): void {
-    if (isWindows) this.writePlace()
+    this.writePlace()
   }
 
   private writePlace(): void {

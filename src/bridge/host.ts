@@ -92,6 +92,6 @@ process.stdin.on('data', (bytes: Buffer) => reader.push(bytes))
 process.stdin.on('end', () => process.exit(0))
 process.stdout.on('error', () => process.exit(0))
 watch(process.env['CRUMBS_BRIDGE'] ?? '', (_event, name) => {
-  if (name === 'place.json' || (name === 'app.sock' && !app)) soon(NEWS_SETTLES_MS)
+  if (name === 'place.json') soon(NEWS_SETTLES_MS)
 }).on('error', () => {})
 join()

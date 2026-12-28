@@ -58,6 +58,7 @@ test('a refusal is not followed by one call after another, and turning off ends 
     visits++
     socket.end()
   })
+  place(true)
   await pause(2600)
   expect(visits).toBe(1)
   place(false)
