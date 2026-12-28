@@ -105,9 +105,12 @@ const openOverlay = async () => {
   await until('dock ready', () => session.dock)
   await sleep(250)
 }
-const closeNote = async (note = '') => {
+const untilNoteIsReady = async () => {
   await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
   await until('note focused', () => session.dock.evaluate(() => document.hasFocus() && document.activeElement?.tagName === 'INPUT'))
+}
+const closeNote = async (note = '') => {
+  await untilNoteIsReady()
   if (note) await session.dock.keyboard.type(note)
   if (desktop) press('Return')
   else await session.dock.keyboard.press('Enter')
@@ -300,8 +303,7 @@ try {
     const before = await countOf()
     await openOverlay()
     await click(160, 120)
-    await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
-    await until('note focused', () => session.dock.evaluate(() => document.hasFocus()))
+    await untilNoteIsReady()
     if (desktop) press('ctrl+z')
     else await session.dock.keyboard.press('ControlOrMeta+z')
     await session.dock.getByText('Removed').waitFor()
@@ -337,8 +339,7 @@ try {
   await captureStep('Tab puts the save on a new board', async () => {
     await openOverlay()
     await click(160, 120)
-    await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
-    await until('note focused', () => session.dock.evaluate(() => document.hasFocus()))
+    await untilNoteIsReady()
     await session.dock.keyboard.type('for the fair')
     await session.dock.keyboard.press('Tab')
     await session.dock.keyboard.type('Posters')
