@@ -6,7 +6,7 @@ import { Button } from '@/components/arc/button/button'
 import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import { ScrollArea } from '@/components/arc/scroll-area/scroll-area'
 import { useAppData } from '@/app/data'
-import { navigate } from '@/app/route'
+import { boardRoute, navigate } from '@/app/route'
 import { createBoardAndOpen } from '@/app/Sidebar'
 import { useMenu } from '@/ui/menu'
 import { useDeleteBoard } from './boardActions'
@@ -16,7 +16,7 @@ function BoardCard({ board }: { board: Board }) {
   const showMenu = useMenu()
   const deleteBoard = useDeleteBoard()
   const [renaming, setRenaming] = useState(false)
-  const open = () => navigate({ view: 'board', boardId: board.id, item: '' })
+  const open = () => navigate(boardRoute(board.id))
   const menu = (anchor: Element | { x: number; y: number }) => showMenu(anchor, [
     { label: 'Rename', onSelect: () => setRenaming(true) },
     { label: 'Delete board', destructive: true, onSelect: () => void deleteBoard(board.id, false) }

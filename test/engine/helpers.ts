@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Item } from '@shared/types'
@@ -74,6 +74,12 @@ export function testSpace(defaults: Partial<EngineOptions> = {}): TestSpace {
       rmSync(dir, { recursive: true, force: true })
     }
   }
+}
+
+export const v3SavedAt = 1798420156154
+
+export function copyV3Library(dir: string): void {
+  cpSync(join(import.meta.dirname, 'fixtures/library-v3'), dir, { recursive: true })
 }
 
 export const offline: typeof fetch = async () => {

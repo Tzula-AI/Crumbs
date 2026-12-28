@@ -2,6 +2,7 @@ import type { Boards } from '../boards'
 import type { EngineOptions } from '../contract'
 import type { ItemRow, Library } from '../library'
 import { readPicture, type MediaStore, type Picture } from '../media'
+import { NotShared, type Privacy } from '../privacy'
 import { hostName, knownSiteName, parseWebUrl } from '../text'
 import { Worker } from '../worker'
 import { readWebPage, type PageFacts } from './metadata'
@@ -11,6 +12,7 @@ interface PageReaderParts {
   library: Library
   boards: Boards
   media: MediaStore
+  privacy: Privacy
   network: PageNetwork
   decodeImage: EngineOptions['decodeImage']
   backoffMs: readonly number[]
@@ -28,7 +30,8 @@ export class PageReader {
       backoffMs: parts.backoffMs,
       nextSeq: (busy) => parts.library.nextUnreadPage(busy),
       run: (seq, signal, isLastTry) => this.read(seq, signal, isLastTry),
-      giveUp: (seq) => {
+      giveUp: (seq, error) => {
+        if (error instanceof NotShared) return
         parts.library.change(seq, { page: 'failed' })
         parts.finished()
       }
@@ -44,23 +47,29 @@ export class PageReader {
   }
 
   private async read(seq: number, signal: AbortSignal, acceptPartial: boolean): Promise<void> {
-    const { library, network, media, decodeImage } = this.parts
-    const row = library.rowBySeq(seq)
+    const row = this.parts.library.rowBySeq(seq)
     if (!row) return
+    await this.parts.privacy.whileShared([row.id], (stopped) =>
+      this.readShared(row, AbortSignal.any([signal, stopped]), acceptPartial)
+    )
+    this.parts.finished()
+  }
+
+  private async readShared(row: ItemRow, signal: AbortSignal, acceptPartial: boolean): Promise<void> {
+    const { network, media, decodeImage } = this.parts
     const facts = row.artwork_url ? null : await readWebPage(network, row.url, signal, acceptPartial)
     const bytes = facts ? facts.picture : (await fetchPublic(network, row.artwork_url, signal)).bytes
     signal.throwIfAborted()
 
     const picture = bytes && !row.media_ext ? await readPicture(bytes, decodeImage).catch(() => null) : null
     signal.throwIfAborted()
-    if (picture) await media.write(row.id, picture)
+    if (picture) await media.writePicture(row.id, '', picture)
     try {
       this.store(row, facts, picture)
     } catch (error) {
-      if (picture) await media.remove(row.id, picture.ext)
+      if (picture) await media.remove({ id: row.id, pictures: [{ key: '', ext: picture.ext }], originalExt: '' })
       throw error
     }
-    this.parts.finished()
   }
 
   private store(asked: ItemRow, facts: PageFacts | null, picture: Picture | null): void {
@@ -69,8 +78,8 @@ export class PageReader {
     if (!row) throw new Error('This item no longer exists.')
     const changes: Partial<ItemRow> = { page: 'read', text_version: row.text_version + 1 }
     if (picture) {
-      const { ext, width, height, palette } = picture
-      Object.assign(changes, { media_ext: ext, width, height, palette: JSON.stringify(palette) })
+      const { ext, width, height, palette, bytes } = picture
+      Object.assign(changes, { media_ext: ext, width, height, palette: JSON.stringify(palette), size_bytes: bytes.byteLength })
     }
     if (facts && row.type !== 'music') {
       const hasPicture = picture !== null || row.media_ext !== ''

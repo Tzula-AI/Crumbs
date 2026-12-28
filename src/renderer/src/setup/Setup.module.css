@@ -1,0 +1,20 @@
+.frame { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; background: var(--background); }
+.top { display: flex; align-items: center; height: 52px; flex: none; padding: 0 var(--space-4); }
+:global(html[data-platform='darwin']) .top { padding-left: 88px; }
+.column { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); width: min(400px, calc(100% - var(--space-12))); margin: auto; padding-bottom: 52px; }
+.column h1 { font: 500 var(--text-4xl) / var(--leading-display) var(--font-display); letter-spacing: var(--tracking-display); text-wrap: balance; }
+.column > p { font-size: var(--text-lg); color: var(--text-secondary); text-wrap: pretty; }
+.column > .problem { font-size: var(--text-sm); color: var(--danger); }
+.mark { display: grid; place-items: center; width: 88px; height: 88px; margin-bottom: var(--space-4); border-radius: 22px; background: var(--foreground); color: var(--background); }
+.badge { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: var(--space-2); border-radius: 16px; background: var(--surface-muted); }
+.titled { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-3xl); }
+.titled svg { flex: none; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.quiet { display: flex; gap: var(--space-2); margin-left: calc(var(--space-3) * -1); }
+.progress { position: absolute; left: 0; right: 0; bottom: var(--space-10); display: flex; justify-content: center; gap: var(--space-2); pointer-events: none; }
+.progress span { width: 6px; height: 6px; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--foreground) 16%, transparent); }
+.progress span[data-on] { background: var(--foreground); }
+.system { display: flex; align-items: center; gap: var(--space-3); width: 100%; box-sizing: border-box; height: 56px; padding: 0 var(--space-4); border-radius: var(--radius-control); background: var(--surface-muted); font-weight: 500; }
+.system > :last-child { margin-left: auto; min-height: 0; }
+.appIcon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--foreground); color: var(--background); }
+.keys > :global(kbd), .keys > span { margin-inline: var(--space-1); vertical-align: middle; }

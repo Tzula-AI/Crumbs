@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta property="og:site_name" content="Perch">
+<title>Home on Perch</title>
+<style>
+  :root { --card: #15181b; --ink: #e7e9ea; --gap: 16px; --round: calc(var(--gap)); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0f12; color: var(--ink); font: 400 15px/22px Inter, sans-serif; }
+  main { position: relative; height: 2400px; }
+  #side { position: absolute; left: 700px; top: 40px; width: 400px; height: 700px; padding: 10px; border-left: 1px solid #25282d; }
+  #card { background: var(--card); border-radius: var(--round); padding: var(--gap); display: grid; gap: var(--gap); }
+  #card h2 { margin: 0; font-size: 19px; font-weight: 800; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row b { flex: 1; font-weight: 700; }
+  .follow { border: 0; border-radius: 16px; padding: 0 16px; height: 32px; background: var(--ink); color: #0d0f12; font: 700 14px/20px Inter, sans-serif; }
+  .follow:hover { background: red; }
+  .badge::after { content: "new"; color: #ff0044; padding-left: 4px; }
+  #photo { position: absolute; left: 40px; top: 40px; width: 300px; height: 200px; }
+  #cover { position: absolute; left: 40px; top: 40px; width: 300px; height: 200px; }
+  #inside { position: absolute; left: 40px; top: 300px; width: 320px; height: 180px; border: 5px solid #333; padding: 7px; }
+  #shadow { position: absolute; left: 400px; top: 300px; }
+  #tools svg { width: 24px; height: 24px; color: #ff8800; }
+  #tools { position: absolute; left: 400px; top: 40px; }
+</style>
+<svg width="0" height="0" style="position:absolute"><symbol id="star" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-6 4 2 7-6-4-6 4 2-7-6-4h7z" fill="currentColor"/></symbol></svg>
+<main>
+  <img id="photo" alt="Chair" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" srcset="/small.jpg 400w, /large.jpg 1600w" sizes="300px"><a id="cover" href="/photo"></a>
+  <button id="tools" aria-label="Star"><svg id="icon"><use href="#star"></use></svg></button>
+  <aside id="side"><div id="wrapper"><div id="card">
+    <h2 id="title">Who to follow</h2>
+    <div class="row"><b class="badge" onclick="steal()">Noor Haddad</b><button class="follow" id="follow"><span>Follow</span></button></div>
+    <div class="row"><b>Pim de Wit</b><button class="follow"><span>Follow</span></button></div>
+    <input id="secret" value="my password" placeholder="Search"><script>window.x = 1</script><a href="javascript:alert(1)" id="bad">Bad &lt;b&gt;</a>
+  </div></div></aside>
+  <iframe id="inside" srcdoc="<style>body{margin:0;background:#fff}#deep{margin:20px;width:120px;height:40px;background:#2743d8;border-radius:9px;color:#fff}</style><button id=deep>Deep</button>"></iframe>
+  <div id="shadow"></div>
+</main>
+<script>
+  const root = document.getElementById('shadow').attachShadow({ mode: 'open' })
+  root.innerHTML = '<style>#pill{width:140px;height:60px;border-radius:30px;background:#20c040;border:2px solid #fff}</style><div id="pill"><slot></slot></div>'
+</script>

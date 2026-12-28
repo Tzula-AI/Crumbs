@@ -8,11 +8,12 @@
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "dev": "node scripts/build-connect.mjs && electron-vite dev",
+    "build": "electron-vite build && node scripts/build-connect.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:app": "npm run build && node e2e/run.mjs",
+    "test:extension": "npm run build && node e2e/extension.mjs",
     "mac": "scripts/pack-mac.sh"
   },
   "dependencies": {
@@ -32,6 +33,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@huggingface/tokenizers": "0.2.0",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",

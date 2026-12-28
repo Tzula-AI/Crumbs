@@ -17,7 +17,7 @@ const endedSessionCodes = [
 ]
 
 export class ChatGptSession {
-  private refreshing: Promise<string> | null = null
+  private refreshing: { usedToken: string; accessToken: Promise<string> } | null = null
 
   constructor(
     private readonly fetcher: typeof fetch,
@@ -28,14 +28,19 @@ export class ChatGptSession {
   async accessToken(refusedToken = ''): Promise<string> {
     const account = this.settings.chatGptAccount()
     if (!account?.refreshToken) throw new Error(signInAgainError)
-    const { accessToken, expiresAt } = account
+    const { accessToken, refreshToken, expiresAt } = account
     const isUsable = accessToken !== refusedToken && expiresAt > Date.now()
     if (isUsable && expiresAt > Date.now() + refreshMarginMs) return accessToken
 
-    this.refreshing = this.refresh(account).finally(() => {
-      this.refreshing = null
-    })
-    return this.refreshing.catch((error: unknown) => {
+    if (this.refreshing?.usedToken !== refreshToken) {
+      const refreshing = { usedToken: refreshToken, accessToken: this.refresh(account) }
+      this.refreshing = refreshing
+      const forget = () => {
+        if (this.refreshing === refreshing) this.refreshing = null
+      }
+      refreshing.accessToken.then(forget, forget)
+    }
+    return this.refreshing.accessToken.catch((error: unknown) => {
       if (isUsable && error instanceof TemporaryError) return accessToken
       throw error
     })
@@ -44,12 +49,12 @@ export class ChatGptSession {
   async chooseModelAgain(signal: AbortSignal): Promise<string> {
     const model = await chooseModel(this.fetcher, await this.accessToken(), signal)
     const account = this.settings.chatGptAccount()
-    if (account) this.settings.replaceChatGptAccount(account.refreshToken, { ...account, model })
+    if (account) this.settings.changeChatGptAccount(account.refreshToken, { model })
     return model
   }
 
   async idle(): Promise<void> {
-    await this.refreshing?.catch(() => undefined)
+    await this.refreshing?.accessToken.catch(() => undefined)
   }
 
   async revoke({ clientId, refreshToken }: ChatGptAccount): Promise<void> {
@@ -77,11 +82,11 @@ export class ChatGptSession {
     const tokens = status === 200 ? readTokens(reply) : null
     const hasLostPlan = typeof reply.scope === 'string' && !reply.scope.split(' ').includes(planScope)
     if (tokens && !hasLostPlan) {
-      this.settings.replaceChatGptAccount(account.refreshToken, { ...account, ...tokens })
+      this.settings.changeChatGptAccount(account.refreshToken, tokens)
       return tokens.accessToken
     }
     if (hasLostPlan || endedSessionCodes.includes(errorCodeOf(reply))) {
-      this.settings.replaceChatGptAccount(account.refreshToken, { ...account, accessToken: '', refreshToken: '' })
+      this.settings.changeChatGptAccount(account.refreshToken, { accessToken: '', refreshToken: '' })
       this.ended()
       throw new Error(signInAgainError)
     }

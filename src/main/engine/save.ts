@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import type { SaveInput } from '@shared/types'
+import type { HexColor, SaveInput } from '@shared/types'
+import { hexToLab } from './colors'
+import { cleanComponent } from './component'
 import type { EngineOptions } from './contract'
+import { droppedFileType, recordingType } from './filetypes'
 import type { ItemRow, Library, NewItem } from './library'
-import { readPicture, type MediaStore } from './media'
+import { previewOfFile, readPicture, type MediaStore } from './media'
 import { siteFromAddress } from './page/reader'
+import { drawSwatch, maxSwatchColors } from './swatch'
 import { hostName, parseWebUrl, shorten } from './text'
 
 interface SaveParts {
@@ -13,38 +17,105 @@ interface SaveParts {
   startingAiState(): Pick<ItemRow, 'ai' | 'ai_error'>
 }
 
-type ItemBasics = Pick<NewItem, 'type' | 'title' | 'note' | 'url' | 'artist' | 'artwork_url' | 'page' | 'picture'>
+type ItemBasics = Omit<NewItem, 'id' | 'source' | 'is_private' | 'ai' | 'ai_error' | 'title_edited'>
 
 const maxTitle = 200
+const maxFileBytes = 500 * 1024 * 1024
+const maxWaveformPoints = 1000
 
 export async function saveItem(input: SaveInput, parts: SaveParts): Promise<ItemRow> {
   const basics = await basicsFor(input, parts.decodeImage)
+  const givenTitle = input.kind === 'music' ? '' : shorten(input.title ?? '', maxTitle)
   const id = randomUUID()
-  const { picture } = basics
-  if (picture) await parts.media.write(id, picture)
+  const { picture, original } = basics
+  const files = { id, pictures: picture ? [{ key: '', ext: picture.ext }] : [], originalExt: original?.ext ?? '' }
   try {
+    if (picture) await parts.media.writePicture(id, '', picture)
+    if (original) await parts.media.writeOriginal(id, original.ext, original.bytes)
     return parts.library.insert({
       ...basics,
+      ...(givenTitle && { title: givenTitle }),
+      title_edited: givenTitle ? 1 : 0,
       id,
       source: input.source?.trim() || siteFromAddress(basics.url),
-      ...parts.startingAiState()
+      is_private: input.isPrivate ? 1 : 0,
+      ...(input.isPrivate ? { ai: 'off', ai_error: '' } : parts.startingAiState())
     })
   } catch (error) {
-    if (picture) await parts.media.remove(id, picture.ext)
+    await parts.media.remove(files)
     throw error
   }
 }
 
 async function basicsFor(input: SaveInput, decodeImage: EngineOptions['decodeImage']): Promise<ItemBasics> {
+  if ('bytes' in input && input.bytes.byteLength > maxFileBytes) {
+    throw new Error('This file is larger than 500 MB, so it was not saved.')
+  }
   const note = input.note?.trim() ?? ''
   const pageUrl = parseWebUrl(input.pageUrl ?? '')?.href ?? ''
   const pageTitle = shorten(input.pageTitle ?? '', maxTitle)
-  const plain = { note, url: pageUrl, artist: '', artwork_url: '', page: 'none', picture: null } as const
+  const plain = {
+    note,
+    url: pageUrl,
+    artist: '',
+    artwork_url: '',
+    page: 'none',
+    picture: null,
+    original: null,
+    file_name: '',
+    duration_ms: 0,
+    waveform: '[]',
+    component: ''
+  } as const
 
   switch (input.kind) {
     case 'image': {
       const picture = await readPicture(input.bytes, decodeImage)
       return { ...plain, type: 'image', title: pageTitle || firstLine(note) || 'Picture', picture }
+    }
+    case 'component': {
+      const picture = await readPicture(input.bytes, decodeImage)
+      const component = cleanComponent(input.component)
+      const title = component.name || pageTitle || firstLine(note) || 'Component'
+      return { ...plain, type: 'component', title, picture, component: JSON.stringify(component) }
+    }
+    case 'video': {
+      const type = recordingType('video', input.bytes, input.mime)
+      const poster = await readPicture(input.poster, decodeImage).catch(() => null)
+      const hasSize = input.width > 0 && input.height > 0
+      return {
+        ...plain,
+        type: 'video',
+        title: pageTitle || firstLine(note) || 'Video',
+        picture: poster && hasSize ? { ...poster, width: Math.round(input.width), height: Math.round(input.height) } : poster,
+        original: { ...type, bytes: input.bytes },
+        duration_ms: wholeMs(input.durationMs)
+      }
+    }
+    case 'sound':
+      return {
+        ...plain,
+        type: 'sound',
+        title: pageTitle || firstLine(note) || 'Sound',
+        original: { ...recordingType('sound', input.bytes, input.mime), bytes: input.bytes },
+        duration_ms: wholeMs(input.durationMs),
+        waveform: JSON.stringify(cleanWaveform(input.waveform))
+      }
+    case 'colour': {
+      const colors = cleanColors(input.colors)
+      const title = colors.map((color) => color.toUpperCase()).join(', ')
+      return { ...plain, type: 'colour', title, picture: { ...drawSwatch(colors), thumbJpeg: null, ext: 'png', palette: colors } }
+    }
+    case 'file': {
+      const name = cleanFileName(input.name)
+      return {
+        ...plain,
+        type: 'file',
+        title: name,
+        file_name: name,
+        picture: await previewOfFile(input.bytes, decodeImage),
+        original: { ...droppedFileType(name, input.mime), bytes: input.bytes }
+      }
     }
     case 'url': {
       const url = parseWebUrl(input.url)
@@ -74,6 +145,28 @@ async function basicsFor(input: SaveInput, decodeImage: EngineOptions['decodeIma
       }
     }
   }
+}
+
+function wholeMs(ms: number): number {
+  return Number.isFinite(ms) && ms > 0 ? Math.round(ms) : 0
+}
+
+function cleanWaveform(points: readonly number[]): number[] {
+  return Array.from(points.slice(0, maxWaveformPoints), (point) =>
+    Number.isFinite(point) ? Math.min(1, Math.max(0, point)) : 0
+  )
+}
+
+function cleanColors(colors: readonly HexColor[]): HexColor[] {
+  const clean = [...new Set(colors.map((color) => color.toLowerCase() as HexColor))]
+  if (!clean.length || !clean.every((color) => hexToLab(color))) throw new Error('This color could not be read.')
+  if (clean.length > maxSwatchColors) throw new Error(`Save at most ${maxSwatchColors} colors at once.`)
+  return clean
+}
+
+function cleanFileName(name: string): string {
+  const lastPart = name.split(/[/\\]/).at(-1) ?? ''
+  return lastPart.replace(/\p{Cc}/gu, '').trim().slice(-maxTitle) || 'File'
 }
 
 function firstLine(text: string): string {

@@ -1,10 +1,10 @@
 import { useCallback } from 'react'
-import type { Board, Item } from '@shared/types'
+import type { Board, Item, Style } from '@shared/types'
 import { Add01Icon } from '@hugeicons/core-free-icons'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
 import { useMenu } from '@/ui/menu'
 import { useAppData } from './data'
-import { navigate } from './route'
+import { boardRoute, navigate, styleRoute } from './route'
 import { selection } from './selection'
 
 export function problemText(error: unknown): string {
@@ -31,7 +31,7 @@ export function useBoardPicker() {
 
   return useCallback((items: Pick<Item, 'id' | 'boardIds'>[], anchor: Element | { x: number; y: number }) => {
     const ids = items.map(item => item.id)
-    const added = (board: Board) => toast({ title: `Added to ${board.name}`, action: { label: 'Open board', onClick: () => navigate({ view: 'board', boardId: board.id, item: '' }) } })
+    const added = (board: Board) => toast({ title: `Added to ${board.name}`, action: { label: 'Open board', onClick: () => navigate(boardRoute(board.id)) } })
     const failed = (error: unknown) => toast({ type: 'error', title: 'Could not add to the board', description: problemText(error) })
     showMenu(anchor, [
       ...boards.map(board => {
@@ -52,4 +52,37 @@ export function useBoardPicker() {
       }
     ])
   }, [boards, showMenu, toast])
+}
+
+export function useStylePicker() {
+  const { styles } = useAppData()
+  const { toast } = useToastStack()
+  const showMenu = useMenu()
+
+  return useCallback((items: Pick<Item, 'id' | 'styleIds'>[], anchor: Element | { x: number; y: number }) => {
+    const ids = items.map(item => item.id)
+    const added = (style: Style) => toast({ title: `Added to ${style.name}`, action: { label: 'Open style', onClick: () => navigate(styleRoute(style.id)) } })
+    const failed = (error: unknown) => toast({ type: 'error', title: 'Could not change the style', description: problemText(error) })
+    showMenu(anchor, [
+      ...styles.map(style => {
+        const inStyle = items.every(item => item.styleIds.includes(style.id))
+        return {
+          label: style.name,
+          checked: inStyle,
+          onSelect: () => {
+            if (inStyle) void window.crumbs.removeFromStyle(style.id, ids).catch(failed)
+            else void window.crumbs.addToStyle(style.id, ids).then(() => added(style), failed)
+            selection.clear()
+          }
+        }
+      }),
+      {
+        label: 'New style', icon: Add01Icon, separatorBefore: styles.length > 0,
+        onSelect: () => {
+          selection.clear()
+          void window.crumbs.createStyle('New style', ids).then(style => navigate(styleRoute(style.id)), failed)
+        }
+      }
+    ])
+  }, [styles, showMenu, toast])
 }

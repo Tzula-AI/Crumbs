@@ -13,7 +13,7 @@ export function openInBrowser(url: string): void {
   if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
 }
 
-export function loadPage(window: BrowserWindow, page: 'library' | 'capture', hash = ''): Promise<void> {
+export function keepOnOwnPages(window: BrowserWindow): void {
   window.webContents.setWindowOpenHandler(({ url }) => {
     openInBrowser(url)
     return { action: 'deny' }
@@ -21,6 +21,9 @@ export function loadPage(window: BrowserWindow, page: 'library' | 'capture', has
   window.webContents.on('will-navigate', (event) => {
     if (!isOwnPage(event.url)) event.preventDefault()
   })
+}
+
+export function loadPage(window: BrowserWindow, page: 'library' | 'capture', hash = ''): Promise<void> {
   return devServer
     ? window.loadURL(`${devServer}/${page}.html#${hash}`)
     : window.loadFile(join(import.meta.dirname, `../renderer/${page}.html`), { hash })
@@ -36,6 +39,7 @@ export function createLibraryWindow(): BrowserWindow {
     webPreferences: { ...securePreferences, preload: join(import.meta.dirname, '../preload/index.cjs') }
   })
   window.once('ready-to-show', () => window.show())
+  keepOnOwnPages(window)
   void loadPage(window, 'library')
   return window
 }

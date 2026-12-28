@@ -10,7 +10,7 @@
 .songTitle { font-weight: 500; line-height: 18px; }
 .songArtist { font-size: var(--text-xs); line-height: 16px; color: var(--text-secondary); }
 
-.tile[data-kind='note'] .open, .tile[data-kind='link'] .open { padding: var(--space-4); background: var(--surface-muted); transition: background-color var(--duration-fast) var(--ease-standard); }
+.tile:is([data-kind='note'], [data-kind='link'], [data-kind='file']) .open { padding: var(--space-4); background: var(--surface-muted); transition: background-color var(--duration-fast) var(--ease-standard); }
 .note, .linkTitle { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--text-lg); line-height: 22px; }
 .note { font-family: var(--font-display); letter-spacing: -.01em; }
 .link { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-width: 0; }
@@ -26,7 +26,7 @@
 
 .caption, .quickButton { opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), transform var(--duration-spring) var(--ease-spring); }
 .tile:hover :is(.caption, .quickButton), .tile:focus-within :is(.caption, .quickButton) { opacity: 1; }
-.tile:hover:is([data-kind='note'], [data-kind='link']) .open { background: color-mix(in oklab, var(--surface-muted), var(--foreground) 4%); }
+.tile:hover:is([data-kind='note'], [data-kind='link'], [data-kind='file']) .open { background: color-mix(in oklab, var(--surface-muted), var(--foreground) 4%); }
 
 .tile[data-selected] { outline: 2px solid var(--foreground); outline-offset: 2px; }
 .tile[data-selected] .quickButton[data-check] { opacity: 1; background: var(--foreground); color: var(--background); backdrop-filter: none; }
@@ -36,3 +36,25 @@
 .status[data-tone='failed']:hover { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); }
 
 @media (prefers-reduced-motion: reduce) { .caption, .quickButton, .open { transition: none; } }
+
+.blank { width: 100%; height: 100%; border-radius: inherit; background: var(--surface-muted); }
+.preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; pointer-events: none; }
+.play { position: absolute; top: var(--space-2); left: var(--space-2); display: grid; place-items: center; width: 24px; height: 24px; padding-left: 1px; border-radius: var(--radius-pill); background: var(--picture-scrim); color: var(--on-picture); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); pointer-events: none; }
+
+.tile[data-kind='sound'], .tile[data-kind='sound'] .open { display: flex; flex-direction: column; gap: var(--space-2); }
+.tile[data-kind='sound'] .open { overflow: visible; }
+.soundWave { display: flex; align-items: center; gap: var(--space-3); width: 100%; flex: none; box-sizing: border-box; padding: var(--space-6) var(--space-4); border-radius: var(--radius-control); background: var(--surface-muted); color: var(--foreground); transition: background-color var(--duration-fast) var(--ease-standard); }
+button.soundWave:hover { background: color-mix(in oklab, var(--surface-muted), var(--foreground) 4%); }
+.soundWave svg { flex: 1; min-width: 0; height: 100%; }
+.soundPlay { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--foreground) 10%, transparent); }
+.soundLine { display: grid; min-width: 0; padding-inline: 2px; border-radius: 6px; text-align: left; }
+
+.tile[data-pages]::after { content: ''; position: absolute; left: var(--space-3); right: var(--space-3); top: 100%; height: 5px; border-radius: 0 0 var(--space-2) var(--space-2); background: color-mix(in oklab, var(--foreground) 14%, var(--background)); pointer-events: none; }
+
+.tile:not([data-mode='open']) .quickButton { opacity: 0; }
+.tile[data-mode='review'] .quickButton, .tile[data-mode='select'][data-selected] .quickButton, .tile[data-mode='select']:hover .quickButton { opacity: 1; }
+.tile[data-left] :is(.picture, .artwork, .soundWave, .note, .link) { opacity: .4; }
+.tile :is(.picture, .artwork, .soundWave) { transition: opacity var(--duration-fast) var(--ease-standard); }
+@media (prefers-reduced-motion: reduce) { .tile :is(.picture, .artwork, .soundWave) { transition: none; } }
+.tile:is([data-kind='note'], [data-kind='link'], [data-kind='file'], [data-kind='sound']) .status { top: auto; left: auto; right: var(--space-2); bottom: var(--space-2); }
+.tile[data-kind='sound'] .status { bottom: calc(100% - 88px); }

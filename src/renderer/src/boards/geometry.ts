@@ -69,5 +69,19 @@ export function tidy(placements: Placement[]): Placement[] {
 }
 
 export function defaultSize(item: Item): { w: number; h: number } {
+  if (item.type === 'sound') return { w: 380, h: 175 }
+  if (item.type === 'music') return { w: 250, h: 300 }
   return item.width > 0 ? { w: Math.round(280 * item.width / item.height), h: 280 } : { w: 260, h: 180 }
+}
+
+export function nearestInView<T extends Rect>(rects: T[], camera: Camera, width: number, height: number, max: number): T[] {
+  const view = { x: -camera.x / camera.z, y: -camera.y / camera.z, w: width / camera.z, h: height / camera.z }
+  const cx = view.x + view.w / 2, cy = view.y + view.h / 2
+  const far = (rect: Rect) => Math.hypot(rect.x + rect.w / 2 - cx, rect.y + rect.h / 2 - cy)
+  return rects.filter(rect => intersects(rect, view)).sort((a, b) => far(a) - far(b)).slice(0, max)
+}
+
+export function placeBeside(placements: Placement[], itemId: string, size: { w: number; h: number }): Placement {
+  const bounds = boundsOf(placements)
+  return { itemId, x: bounds ? bounds.x + bounds.w + 40 : 0, y: bounds?.y ?? 0, z: Math.max(0, ...placements.map(p => p.z)) + 1, ...size }
 }

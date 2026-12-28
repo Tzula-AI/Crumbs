@@ -14,7 +14,7 @@ export interface AiClient {
   readonly settings: AiSettings
   readonly lifetime: AbortSignal
   chat(request: ChatRequest): Promise<string>
-  embed(text: string): Promise<Float32Array>
+  embed(text: string, stopped?: AbortSignal): Promise<Float32Array>
 }
 
 export function vectorSpace(baseUrl: string, embedModel: string): string {
@@ -27,6 +27,7 @@ export interface ChatRequest {
   system: string
   content: string | ChatPart[]
   maxAnswerTokens: number
+  stopped?: AbortSignal
 }
 
 const chatTimeoutMs = 90_000
@@ -48,7 +49,7 @@ export class KeyClient implements AiClient {
     this.sendsEffort = isOpenAi
   }
 
-  async chat({ system, content, maxAnswerTokens }: ChatRequest): Promise<string> {
+  async chat({ system, content, maxAnswerTokens, stopped }: ChatRequest): Promise<string> {
     const reply = await this.post(
       '/chat/completions',
       () => ({
@@ -60,17 +61,19 @@ export class KeyClient implements AiClient {
           { role: 'user', content }
         ]
       }),
-      chatTimeoutMs
+      chatTimeoutMs,
+      stopped
     )
     const text = (reply as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]?.message?.content
     return typeof text === 'string' ? text : ''
   }
 
-  async embed(text: string): Promise<Float32Array> {
+  async embed(text: string, stopped?: AbortSignal): Promise<Float32Array> {
     const reply = await this.post(
       '/embeddings',
       () => ({ model: this.settings.embedModel, input: text }),
-      embedTimeoutMs
+      embedTimeoutMs,
+      stopped
     )
     const numbers = (reply as { data?: { embedding?: unknown }[] } | null)?.data?.[0]?.embedding
     const vector = Array.isArray(numbers) ? unitVector(numbers) : null
@@ -81,14 +84,16 @@ export class KeyClient implements AiClient {
   private async post(
     path: string,
     bodyFor: () => { model: string; [field: string]: unknown },
-    timeoutMs: number
+    timeoutMs: number,
+    stopped?: AbortSignal
   ): Promise<unknown> {
     const body = bodyFor()
-    const response = await sendToAi(this.fetcher, this.settings.baseUrl + path, this.key, body, this.lifetime, timeoutMs)
-    const text = await readBody(response, this.lifetime)
+    const lifetime = lifetimeOf(this, stopped)
+    const response = await sendToAi(this.fetcher, this.settings.baseUrl + path, this.key, body, lifetime, timeoutMs)
+    const text = await readBody(response, lifetime)
     if (!response.ok) {
       const refusal = refusalOf(response, text)
-      if (this.adaptTo(fieldRefused(refusal), body)) return this.post(path, bodyFor, timeoutMs)
+      if (this.adaptTo(fieldRefused(refusal), body)) return this.post(path, bodyFor, timeoutMs, stopped)
       throw failureFor(refusal, { ...this.settings, model: body.model })
     }
     try {
@@ -104,6 +109,10 @@ export class KeyClient implements AiClient {
     else this.sendsEffort = false
     return true
   }
+}
+
+export function lifetimeOf(client: Pick<AiClient, 'lifetime'>, stopped: AbortSignal | undefined): AbortSignal {
+  return stopped ? AbortSignal.any([client.lifetime, stopped]) : client.lifetime
 }
 
 export async function sendToAi(

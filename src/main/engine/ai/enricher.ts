@@ -1,6 +1,8 @@
 import { readFile, stat } from 'node:fs/promises'
+import { RecentAnswers } from '../answers'
 import type { ItemRow, Library } from '../library'
 import { mimeByExt, type MediaStore } from '../media'
+import { NotShared, type Privacy } from '../privacy'
 import { siteFromAddress } from '../page/reader'
 import { usageLimitError, recoverableErrors, type SettingsStore } from '../settings'
 import type { ChatGptSession } from '../signin/session'
@@ -16,6 +18,7 @@ interface EnricherParts {
   library: Library
   media: MediaStore
   vectors: Vectors
+  privacy: Privacy
   settings: SettingsStore
   fetcher: typeof fetch
   chatGptSession: ChatGptSession
@@ -32,8 +35,9 @@ export interface QueryVector {
 const concurrency = 2
 const maxSentPictureBytes = 3_700_000
 const maxSentPictureSide = 7900
-const rememberedQueries = 300
 const maxPageTitle = 90
+const readFromPicture = new Set<ItemRow['type']>(['image', 'component', 'video', 'file'])
+const namedByThePerson = new Set<ItemRow['type']>(['music', 'file', 'colour'])
 
 export class Enricher {
   private readonly worker: Worker
@@ -153,11 +157,14 @@ export class Enricher {
   private async describeAndEmbed(client: AiClient, asked: ItemRow): Promise<void> {
     const { library, vectors, changed } = this.parts
     const { seq } = asked
-    const description = await describe(client, asked, await this.pictureDataUrl(asked))
+    const { privacy } = this.parts
+    const description = await privacy.whileShared([asked.id], async (stopped) =>
+      describe(client, asked, await this.pictureDataUrl(asked), stopped)
+    )
     const described = (row: ItemRow): Partial<ItemRow> => ({
       title: row.title_edited || hasOwnName(row) ? row.title : description.title,
       tags: row.tags_edited ? row.tags : JSON.stringify(description.tags),
-      readable_text: row.type === 'image' ? description.readableText : row.readable_text,
+      readable_text: readFromPicture.has(row.type) ? description.readableText : row.readable_text,
       summary: description.summary,
       ai: 'ready',
       ai_error: '',
@@ -167,7 +174,9 @@ export class Enricher {
     const before = library.rowBySeq(seq)
     if (!before) return
     const vector = client.settings.embedModel
-      ? await client.embed(textToEmbed({ ...before, ...described(before) })).catch(() => null)
+      ? await privacy
+          .whileShared([asked.id], (stopped) => client.embed(textToEmbed({ ...before, ...described(before) }), stopped))
+          .catch(() => null)
       : null
     client.lifetime.throwIfAborted()
     const latest = library.rowBySeq(seq)
@@ -181,18 +190,19 @@ export class Enricher {
   }
 
   private async embed(client: AiClient, row: ItemRow): Promise<void> {
-    const vector = await client.embed(textToEmbed(row))
+    const vector = await this.parts.privacy.whileShared([row.id], (stopped) => client.embed(textToEmbed(row), stopped))
     if (!this.parts.library.rowBySeq(row.seq)) return
     this.parts.vectors.save(row.seq, this.vectorSpace(), row.text_version, vector)
   }
 
   private async pictureDataUrl(row: ItemRow): Promise<string> {
     if (!row.media_ext) return ''
-    const original = this.parts.media.path('item', row.id, row.media_ext)
+    const picture = { key: '', ext: row.media_ext }
+    const original = this.parts.media.picturePath(row.id, picture)
     try {
       const sendOriginal =
         (await stat(original)).size <= maxSentPictureBytes && Math.max(row.width, row.height) <= maxSentPictureSide
-      const path = sendOriginal ? original : this.parts.media.path('thumb', row.id, row.media_ext)
+      const path = sendOriginal ? original : this.parts.media.thumbPath(row.id, picture)
       const mime = sendOriginal ? mimeByExt[row.media_ext] : mimeByExt.jpg
       return `data:${mime};base64,${(await readFile(path)).toString('base64')}`
     } catch {
@@ -211,6 +221,7 @@ export class Enricher {
   }
 
   private giveUp(seq: number, error: unknown): void {
+    if (error instanceof NotShared) return
     if (error instanceof UsageLimitReached) {
       this.pauseUntilLimitResets()
       return
@@ -225,29 +236,8 @@ export class Enricher {
   }
 }
 
-class RecentAnswers<T> {
-  private readonly answers = new Map<string, Promise<T>>()
-
-  async get(question: string, waitMs: number, ask: () => Promise<T>): Promise<T | null> {
-    const known = this.answers.get(question)
-    const answer = known ?? ask()
-    this.answers.delete(question)
-    this.answers.set(question, answer)
-    if (!known) answer.catch(() => this.answers.delete(question))
-    if (this.answers.size > rememberedQueries) this.answers.delete(this.answers.keys().next().value!)
-
-    let timer: NodeJS.Timeout | undefined
-    const tooSlow = new Promise<null>((resolve) => {
-      timer = setTimeout(resolve, waitMs, null)
-    })
-    const inTime = await Promise.race([answer.catch(() => null), tooSlow])
-    clearTimeout(timer)
-    return inTime
-  }
-}
-
 function hasOwnName(row: ItemRow): boolean {
-  if (row.type === 'music') return true
+  if (namedByThePerson.has(row.type)) return true
   const isOnlySiteName = [row.source, siteFromAddress(row.url), URL.parse(row.url)?.hostname].includes(row.title)
   return row.type === 'link' && row.page === 'read' && row.title.length <= maxPageTitle && !isOnlySiteName
 }

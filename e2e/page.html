@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Crumbs test page</title>
+<style>
+  body { margin: 0; width: 1000px; height: 700px; position: relative; overflow: hidden; background: #f6f3ec; font: 16px sans-serif; }
+  body > * { position: absolute; }
+  #card { left: 40px; top: 40px; width: 300px; height: 260px; box-sizing: border-box; padding: 20px; border-radius: 14px; background: #fff; }
+  #swatch { height: 140px; border-radius: 8px; background: #2743d8; }
+  #button { margin-top: 24px; width: 140px; height: 40px; border: 0; border-radius: 20px; background: #171512; color: #fff; }
+  #pattern { left: 400px; top: 40px; }
+  #clip { left: 40px; top: 360px; }
+</style>
+<div id="card"><div id="swatch"></div><button id="button">Look</button></div>
+<canvas id="pattern" width="256" height="256"></canvas>
+<canvas id="clip" width="320" height="240"></canvas>
+<script>
+  const pattern = document.getElementById('pattern').getContext('2d')
+  const pixels = pattern.createImageData(256, 256)
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) pixels.data.set([x, y, (x * 7 + y * 13) & 255, 255], (y * 256 + x) * 4)
+  pattern.putImageData(pixels, 0, 0)
+
+  const clip = document.getElementById('clip').getContext('2d')
+  let turn = 0
+  setInterval(() => {
+    clip.fillStyle = '#e03020'
+    clip.fillRect(0, 0, 320, 240)
+    clip.fillStyle = '#20c040'
+    clip.fillRect((turn++ * 4) % 280, 100, 40, 40)
+  }, 33)
+
+  window.playTone = () => {
+    const sound = new AudioContext()
+    const tone = new OscillatorNode(sound, { frequency: 440 })
+    const volume = new GainNode(sound, { gain: 0.4 })
+    tone.connect(volume).connect(sound.destination)
+    tone.start()
+    window.stopTone = () => sound.close()
+  }
+</script>

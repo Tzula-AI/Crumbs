@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import type { BoardDetail, Item, Placement } from '@shared/types'
 import { Add01Icon, MinusSignIcon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
@@ -10,13 +10,15 @@ import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
 import { problemText } from '@/app/actions'
 import { itemSequence, morph } from '@/app/morph'
-import { LIBRARY_HOME, navigate } from '@/app/route'
+import { navigate, placeRoute } from '@/app/route'
 import selectionStyles from '@/library/SelectionBar.module.css'
 import { isEditable, overlayOpen } from '@/ui/keys'
 import { useMenu } from '@/ui/menu'
+import { AddFromLibrary } from './AddFromLibrary'
 import { useDeleteBoard } from './boardActions'
 import { drawBoard } from './export'
-import { boundsOf, defaultSize, fitCamera, intersects, snapMove, tidy, zoomAt } from './geometry'
+import { boundsOf, defaultSize, fitCamera, intersects, nearestInView, placeBeside, snapMove, tidy, zoomAt } from './geometry'
+import { Piece } from './Piece'
 import type { Camera, Rect } from './geometry'
 import styles from './BoardCanvas.module.css'
 
@@ -29,17 +31,8 @@ type Gesture =
 
 const SNAP_PX = 6
 const MIN_SIDE = 48
-const CORNERS: readonly Corner[] = ['nw', 'ne', 'sw', 'se']
 
-const Piece = memo(function Piece({ placement, item, selected, alone }: { placement: Placement; item: Item; selected: boolean; alone: boolean }) {
-  return <div className={styles.piece} data-piece={placement.itemId} data-selected={selected || undefined}
-    style={{ transform: `translate(${placement.x}px, ${placement.y}px)`, width: placement.w, height: placement.h, zIndex: placement.z }}>
-    {item.image
-      ? <img src={item.image} alt={item.title} draggable={false} style={{ backgroundColor: item.colorsByDominance[0] }} />
-      : <p style={{ fontSize: Math.max(12, placement.w / 16) }}>{item.type === 'note' ? item.note || item.title : item.title}</p>}
-    {selected && alone && CORNERS.map(corner => <span key={corner} className={styles.handle} data-handle={corner} />)}
-  </div>
-})
+const MAX_PLAYING = 12
 
 export function BoardCanvas({ boardId }: { boardId: string }) {
   const { toast } = useToastStack()
@@ -68,9 +61,25 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const [zoom, setZoom] = useState(1)
   const [tidying, setTidying] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [live, setLive] = useState<ReadonlySet<string>>(new Set())
+  const liveFrame = useRef(0)
 
   const latest = useRef({ placements, selected })
   latest.current = { placements, selected }
+
+  const chooseLive = useCallback(() => {
+    if (liveFrame.current) return
+    liveFrame.current = requestAnimationFrame(() => {
+      liveFrame.current = 0
+      const node = surface.current
+      if (!node) return
+      const videos = latest.current.placements.filter(p => items.current.get(p.itemId)?.type === 'video')
+      const next = new Set(nearestInView(videos, camera.current, node.clientWidth, node.clientHeight, MAX_PLAYING).map(p => p.itemId))
+      setLive(previous => previous.size === next.size && [...next].every(id => previous.has(id)) ? previous : next)
+    })
+  }, [])
+
+  useEffect(() => () => cancelAnimationFrame(liveFrame.current), [])
 
   const applyCamera = useCallback((next: Camera, animated = false) => {
     camera.current = next
@@ -81,7 +90,8 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
     node.style.transform = `translate(${next.x}px, ${next.y}px) scale(${next.z})`
     surface.current?.style.setProperty('--inv', String(1 / next.z))
     setZoom(next.z)
-  }, [])
+    chooseLive()
+  }, [chooseLive])
 
   const fit = useCallback((animated = false) => {
     const node = surface.current
@@ -121,7 +131,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
     fit()
   }, [loaded, fit])
 
-  useEffect(() => { itemSequence.set(placements.map(p => p.itemId)) }, [placements])
+  useEffect(() => { itemSequence.set(placements.map(p => p.itemId)); chooseLive() }, [placements, chooseLive])
 
   const scheduleSave = useCallback(() => {
     window.clearTimeout(saveTimer.current)
@@ -178,6 +188,16 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
     let top = Math.max(0, ...latest.current.placements.map(p => p.z))
     commit(latest.current.placements.map(p => ids.has(p.itemId) ? { ...p, z: ++top } : p))
   }, [commit])
+
+  const toggleFromLibrary = useCallback((item: Item) => {
+    const now = latest.current.placements
+    if (now.some(p => p.itemId === item.id)) return commit(now.filter(p => p.itemId !== item.id))
+    items.current.set(item.id, item)
+    commit([...now, placeBeside(now, item.id, defaultSize(item))])
+    latest.current.selected = new Set([item.id])
+    setSelected(latest.current.selected)
+    requestAnimationFrame(() => fit(true))
+  }, [commit, fit])
 
   const tidyUp = useCallback(() => {
     setTidying(true)
@@ -353,7 +373,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
     }
   }
 
-  useEffect(() => { if (loaded === 'missing') navigate({ view: 'boards', boardId: '' }, 'replace') }, [loaded])
+  useEffect(() => { if (loaded === 'missing') navigate(placeRoute('boards'), 'replace') }, [loaded])
 
   const empty = loaded === 'ready' && placements.length === 0
 
@@ -362,6 +382,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
       <InlineEdit as="h1" variant="title" label="Board name" value={name} className={styles.title} validate={next => next.trim() ? null : 'Give the board a name'}
         onSave={next => window.crumbs.renameBoard(boardId, next.trim()).then(() => setName(next.trim()))} />
       <span className={styles.tools}>
+        <AddFromLibrary placements={placements} onToggle={toggleFromLibrary} />
         <Button variant="secondary" size="sm" disabled={placements.length < 2} onClick={tidyUp}>Tidy up</Button>
         <Button variant="secondary" size="sm" disabled={empty} loading={exporting} onClick={() => void exportPicture()}>Export picture</Button>
         <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [
@@ -385,14 +406,13 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
       <div ref={world} className={styles.world} data-tidying={tidying || undefined}>
         {placements.map(placement => {
           const item = items.current.get(placement.itemId)
-          return item && <Piece key={placement.itemId} placement={placement} item={item} selected={selected.has(placement.itemId)} alone={selected.size === 1} />
+          return item && <Piece key={placement.itemId} placement={placement} item={item} selected={selected.has(placement.itemId)} alone={selected.size === 1} live={live.has(placement.itemId)} />
         })}
         {marquee && <div className={styles.marquee} style={{ transform: `translate(${marquee.x}px, ${marquee.y}px)`, width: marquee.w, height: marquee.h }} />}
         {guides.x !== null && <div className={styles.guide} data-axis="x" style={{ '--at': `${guides.x}px` } as CSSProperties} />}
         {guides.y !== null && <div className={styles.guide} data-axis="y" style={{ '--at': `${guides.y}px` } as CSSProperties} />}
       </div>
-      {empty && <EmptyState className={styles.empty} title="This board is empty" description="Add things from your library with Add to board, or drop pictures on this window."
-        action={<Button variant="secondary" onClick={() => navigate(LIBRARY_HOME)}>Open library</Button>} />}
+      {empty && <EmptyState className={styles.empty} title="This board is empty" description="Use Add from library, or drop anything on this window." />}
     </div>
     {selected.size > 0 && <div className={selectionStyles.bar} role="toolbar" aria-label="Selected items">
       <Button variant="secondary" size="sm" onClick={bringToFront}>Bring to front</Button>

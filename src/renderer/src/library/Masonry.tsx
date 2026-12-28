@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import type { Item } from '@shared/types'
 import { selection } from '@/app/selection'
-import { layoutMasonry } from './layout'
+import { GAP, columnWidth, layoutMasonry } from './layout'
+import type { Reserved } from './layout'
 import { Tile } from './Tile'
 import styles from './Masonry.module.css'
 
@@ -15,9 +16,11 @@ interface MasonryProps {
   label: string
   onEndReached?(): void
   onRemove?(ids: string[]): void
+  reserved?: Reserved
+  slot?: ReactNode
 }
 
-export function Masonry({ items, viewport, label, onEndReached, onRemove }: MasonryProps) {
+export function Masonry({ items, viewport, label, onEndReached, onRemove, reserved, slot }: MasonryProps) {
   const grid = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [view, setView] = useState({ bucket: 0, height: 900 })
@@ -32,7 +35,8 @@ export function Masonry({ items, viewport, label, onEndReached, onRemove }: Maso
     return () => observer.disconnect()
   }, [])
 
-  const layout = useMemo(() => layoutMasonry(items, width), [items, width])
+  const layout = useMemo(() => layoutMasonry(items, width, reserved), [items, width, reserved])
+  const slotColumns = reserved ? Math.min(reserved.columns, layout.columns) : 0
 
   const measure = useCallback(() => {
     const node = grid.current
@@ -116,7 +120,8 @@ export function Masonry({ items, viewport, label, onEndReached, onRemove }: Maso
     }
   }
 
-  return <div ref={grid} className={styles.grid} role="group" aria-label={label} style={{ height: layout.height }} onKeyDown={onKeyDown}>
+  return <div ref={grid} className={styles.grid} role="group" aria-label={label} style={{ height: Math.max(layout.height, reserved?.height ?? 0) }} onKeyDown={onKeyDown}>
+    {width > 0 && reserved && <div className={styles.slot} style={{ width: slotColumns * columnWidth(width, layout.columns) + (slotColumns - 1) * GAP, height: reserved.height }}>{slot}</div>}
     {width > 0 && visible.map(index => <Tile key={items[index].id} item={items[index]} box={layout.boxes[index]} index={index} />)}
   </div>
 }

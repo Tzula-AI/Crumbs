@@ -6,7 +6,7 @@ import { CrumbsMark } from './mark'
 
 const DRAG_THRESHOLD = 4
 const RESULT_MS = 1100
-const { capture } = window.crumbs
+const { capture, saveFiles } = window.crumbs
 
 type Face = 'mark' | 'saved' | 'failed'
 
@@ -27,22 +27,22 @@ export function CaptureButton() {
     const dy = event.screenY - from.y
     if (!from.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
     press.current = { x: event.screenX, y: event.screenY, moved: true }
-    capture.moveButtonBy(dx, dy)
+    capture.button.moveBy(dx, dy)
   }
   const up = () => {
     const from = press.current
     press.current = null
     if (!from) return
-    if (from.moved) capture.finishMovingButton()
+    if (from.moved) capture.button.finishMoving()
     else capture.open()
   }
   const drop = async (event: DragEvent) => {
     event.preventDefault()
     setHovering(false)
     try {
-      const dropped = await readDropped(event.dataTransfer)
-      if (!dropped) throw new Error()
-      await capture.dropOnButton(dropped)
+      const { files, inputs } = await readDropped(event.dataTransfer)
+      if (!files.length && !inputs.length) throw new Error('Nothing to save')
+      await Promise.all([files.length && saveFiles(files), inputs.length && capture.button.save(inputs)])
       setFace('saved')
     } catch {
       setFace('failed')
@@ -53,7 +53,7 @@ export function CaptureButton() {
   return (
     <motion.button
       className="orb"
-      aria-label="Save what’s on screen"
+      aria-label="Save something"
       data-receiving={hovering || undefined}
       whileHover={{ scale: 1.08 }}
       whileTap={{ scale: 0.94 }}
@@ -65,7 +65,7 @@ export function CaptureButton() {
       onPointerCancel={() => (press.current = null)}
       onContextMenu={(event) => {
         event.preventDefault()
-        capture.openMenu()
+        capture.button.openMenu()
       }}
       onDragEnter={() => setHovering(true)}
       onDragLeave={() => setHovering(false)}

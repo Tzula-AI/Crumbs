@@ -1,4 +1,5 @@
 import type { Item, Placement } from '@shared/types'
+import { clock } from '@/ui/format'
 import { boundsOf } from './geometry'
 
 const PAD = 48
@@ -47,19 +48,55 @@ export async function drawBoard(placements: Placement[], items: Map<string, Item
     const item = items.get(place.itemId)
     if (!item) continue
     context.save()
-    context.beginPath()
-    context.roundRect(place.x, place.y, place.w, place.h, 14)
-    context.clip()
-    if (item.image) {
-      context.drawImage(await bitmapOf(item.image), place.x, place.y, place.w, place.h)
+    const muted = theme.getPropertyValue('--surface-muted'), ink = theme.getPropertyValue('--foreground'), quiet = theme.getPropertyValue('--text-secondary')
+    const font = (size: number, weight = 400) => `${weight} ${size}px ${theme.getPropertyValue('--font-body')}`
+    const unit = place.w / 100
+    context.textBaseline = 'top'
+    if (item.type === 'sound') {
+      const waveHeight = place.h - 13 * unit
+      context.fillStyle = muted
+      context.beginPath()
+      context.roundRect(place.x, place.y, place.w, waveHeight, 14)
+      context.fill()
+      context.fillStyle = ink
+      const bars = item.waveform.length ? item.waveform : [0.06]
+      const left = place.x + 5 * unit, span = place.w - 10 * unit, tall = waveHeight - 14 * unit, step = span / bars.length
+      bars.forEach((level, index) => {
+        const height = Math.max(2, level * tall)
+        context.fillRect(left + index * step, place.y + (waveHeight - height) / 2, step * 0.66, height)
+      })
+      context.font = font(4.2 * unit, 500)
+      context.fillText(item.title, place.x + unit, place.y + waveHeight + 1.6 * unit, place.w - 2 * unit)
+      context.fillStyle = quiet
+      context.font = font(4.2 * unit)
+      context.fillText(clock(item.durationMs), place.x + unit, place.y + waveHeight + 7.2 * unit)
+    } else if (item.type === 'music' && item.image) {
+      context.beginPath()
+      context.roundRect(place.x, place.y, place.w, Math.min(place.w, place.h), 14)
+      context.clip()
+      context.drawImage(await bitmapOf(item.image), place.x, place.y, place.w, place.w)
+      context.restore()
+      context.save()
+      context.fillStyle = ink
+      context.font = font(6.4 * unit, 500)
+      context.fillText(item.title, place.x + unit, place.y + place.w + 3 * unit, place.w - 2 * unit)
+      context.fillStyle = quiet
+      context.font = font(6.4 * unit)
+      context.fillText(item.artist, place.x + unit, place.y + place.w + 11.5 * unit, place.w - 2 * unit)
     } else {
-      context.fillStyle = theme.getPropertyValue('--surface-muted')
-      context.fillRect(place.x, place.y, place.w, place.h)
-      context.fillStyle = theme.getPropertyValue('--foreground')
-      context.font = `400 ${Math.max(12, place.w / 16)}px ${theme.getPropertyValue('--font-body')}`
-      context.textBaseline = 'top'
-      const size = Math.max(12, place.w / 16)
-      wrapText(context, item.type === 'note' ? item.note || item.title : item.title, place.x + size, place.y + size, place.w - size * 2, size * 1.4, Math.floor((place.h - size * 2) / (size * 1.4)))
+      context.beginPath()
+      context.roundRect(place.x, place.y, place.w, place.h, 14)
+      context.clip()
+      if (item.image) {
+        context.drawImage(await bitmapOf(item.image), place.x, place.y, place.w, place.h)
+      } else {
+        context.fillStyle = muted
+        context.fillRect(place.x, place.y, place.w, place.h)
+        context.fillStyle = ink
+        const size = Math.max(12, place.w / 16)
+        context.font = font(size)
+        wrapText(context, item.type === 'note' ? item.note || item.title : item.title, place.x + size, place.y + size, place.w - size * 2, size * 1.4, Math.floor((place.h - size * 2) / (size * 1.4)))
+      }
     }
     context.restore()
   }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type { Item, ItemType, Query } from '@shared/types'
+import type { Item, Query } from '@shared/types'
 import { Search01Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
@@ -8,7 +8,7 @@ import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import { ScrollArea } from '@/components/arc/scroll-area/scroll-area'
 import { SearchField } from '@/components/arc/search-field/search-field'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
-import { useBin, useBoardPicker } from '@/app/actions'
+import { useBin, useBoardPicker, useStylePicker } from '@/app/actions'
 import { useAppData, useItems } from '@/app/data'
 import { itemSequence, morph } from '@/app/morph'
 import { navigate } from '@/app/route'
@@ -17,24 +17,27 @@ import { selection } from '@/app/selection'
 import { useMenu } from '@/ui/menu'
 import { AnswerPanel, useAnswer } from './Answer'
 import { ColorFilter } from './ColorFilter'
+import { FILTERS, typesOf } from './filters'
 import { FirstRun } from './FirstRun'
 import { Masonry, MasonrySkeleton } from './Masonry'
 import { SelectionBar } from './SelectionBar'
+import { ASK_SLOT, StyleAskCard } from './StyleAsk'
 import { TileActionsContext } from './Tile'
 import type { TileActions } from './Tile'
 import styles from './Library.module.css'
 
-const TYPES = [{ value: '', label: 'Everything' }, { value: 'image', label: 'Pictures' }, { value: 'music', label: 'Music' }, { value: 'link', label: 'Links' }, { value: 'note', label: 'Notes' }]
-const NO_FILTERS = { q: '', type: '', color: '', tag: '', ask: false } as const
+const NO_FILTERS = { q: '', kind: '', color: '', tag: '', ask: false } as const
 
 export function useTileActions(extra?: (item: Item) => { label: string; onSelect(): void }[]): TileActions {
   const showMenu = useMenu()
   const pickBoard = useBoardPicker()
+  const pickStyle = useStylePicker()
   const bin = useBin()
-  const latest = useRef({ showMenu, pickBoard, bin, extra })
-  latest.current = { showMenu, pickBoard, bin, extra }
+  const latest = useRef({ showMenu, pickBoard, pickStyle, bin, extra })
+  latest.current = { showMenu, pickBoard, pickStyle, bin, extra }
 
   return useMemo<TileActions>(() => ({
+    mode: 'open',
     open(item, picture) {
       morph.from(item.id, picture)
       navigate({ item: item.id })
@@ -44,6 +47,7 @@ export function useTileActions(extra?: (item: Item) => { label: string; onSelect
       latest.current.showMenu(at, [
         { label: 'Open', onSelect: () => navigate({ item: item.id }) },
         { label: 'Add to board', onSelect: () => latest.current.pickBoard([item], at) },
+        { label: 'Add to style', onSelect: () => latest.current.pickStyle([item], at) },
         ...(item.image ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : []),
         ...(item.url ? [{ label: 'Open original page', onSelect: () => void window.crumbs.openUrl(item.url) }] : []),
         { label: selection.has(item.id) ? 'Deselect' : 'Select', onSelect: () => selection.toggle(item.id) },
@@ -57,7 +61,7 @@ export function useTileActions(extra?: (item: Item) => { label: string; onSelect
 }
 
 export function Library({ route, searchRef }: { route: Route; searchRef: RefObject<HTMLInputElement | null> }) {
-  const { tags } = useAppData()
+  const { tags, suggestion, broughtBackId } = useAppData()
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
   const [draft, setDraft] = useState(route.q)
   const sent = useRef(route.q)
@@ -81,15 +85,23 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
   useEffect(() => () => selection.clear(), [])
 
   const query = useMemo<Query>(() => ({
-    text: route.q || undefined, type: route.type || undefined, nearColor: route.color || undefined, tag: route.tag || undefined
-  }), [route.q, route.type, route.color, route.tag])
-  const found = useItems(route.ask ? null : query)
+    text: route.q || undefined, nearColor: route.color || undefined, tag: route.tag || undefined
+  }), [route.q, route.color, route.tag])
+  const types = useMemo(() => typesOf(route.kind), [route.kind])
+  const found = useItems(route.ask ? null : query, types)
   const { state: answer, retry } = useAnswer(route.q, route.ask)
   const items = route.ask ? (answer.status === 'done' ? answer.answer.items : []) : found.items
-  const filtered = !!(route.q || route.type || route.color || route.tag)
+  const filtered = !!(route.q || route.kind || route.color || route.tag)
+
+  const [asked, setAsked] = useState(suggestion)
+  const latestSuggestion = useRef(suggestion)
+  latestSuggestion.current = suggestion
+  useEffect(() => { if (!suggestion || !found.ready || suggestion.id === broughtBackId) setAsked(suggestion) }, [suggestion, found.ready, broughtBackId])
+  useEffect(() => { setAsked(latestSuggestion.current) }, [filtered, route.ask])
+  const asking = asked && !filtered && !route.ask && found.items.length > 0 ? asked : null
 
   useEffect(() => { itemSequence.set(items.map(item => item.id)) }, [items])
-  useEffect(() => { viewport?.scrollTo({ top: 0 }) }, [viewport, query, route.ask])
+  useEffect(() => { viewport?.scrollTo({ top: 0 }) }, [viewport, query, types, route.ask])
 
   function ask() {
     if (!draft.trim()) return
@@ -109,7 +121,7 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
             if (event.key === 'Escape') { event.preventDefault(); if (draft) setDraft(''); else event.currentTarget.blur() }
           }} />
       </div>
-      <SegmentedControl label="Kind" options={TYPES} value={route.type} onValueChange={type => navigate({ type: type as ItemType | '', ask: false }, 'replace')} />
+      <SegmentedControl label="Kind" options={FILTERS} value={route.kind} onValueChange={kind => navigate({ kind, ask: false }, 'replace')} />
       <ColorFilter value={route.color} onChange={color => navigate({ color, ask: false }, 'replace')} />
     </header>}
     {!firstRun && tags.length > 0 && <div className={styles.tags} role="group" aria-label="Tags">
@@ -121,7 +133,8 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
       {firstRun && <FirstRun />}
       {!route.ask && found.ready && found.total === 0 && filtered && <EmptyState className={styles.none} icon={<Icon icon={Search01Icon} size={20} />} title="Nothing matches" description="Try fewer words or remove a filter."
           action={<Button variant="secondary" onClick={() => navigate(NO_FILTERS)}>Show everything</Button>} />}
-      {items.length > 0 && <Masonry items={items} viewport={viewport} label="Saved items" onEndReached={route.ask ? undefined : found.loadMore} onRemove={bin} />}
+      {items.length > 0 && <Masonry items={items} viewport={viewport} label="Saved items" onEndReached={route.ask ? undefined : found.loadMore} onRemove={bin}
+        reserved={asking ? ASK_SLOT : undefined} slot={asking && <StyleAskCard suggestion={asking} />} />}
     </ScrollArea>
     <SelectionBar items={items} />
   </TileActionsContext.Provider>

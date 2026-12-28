@@ -30,6 +30,6 @@ export function FirstRun() {
     {denied
       ? <Button onClick={openPermission}>Open System Settings</Button>
       : <Button onClick={() => window.crumbs.capture.open()}>Capture the screen</Button>}
-    <p className={styles.also}>You can also drop or paste pictures and links here.</p>
+    <p className={styles.also}>You can also drop or paste anything here.</p>
   </section>
 }

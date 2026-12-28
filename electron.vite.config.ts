@@ -13,13 +13,16 @@ const contentPolicy: Plugin = {
     injectTo: 'head-prepend',
     attrs: {
       'http-equiv': 'Content-Security-Policy',
-      content: "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' media: data: blob: https:; font-src 'self' data:; connect-src 'self' media:"
+      content: "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' media: blob:; img-src 'self' media: data: blob: https:; font-src 'self' data:; connect-src 'self' media:"
     }
   }]
 }
 
 export default defineConfig({
-  main: { resolve: { alias } },
+  main: {
+    resolve: { alias },
+    build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), 'reader-page': resolve('src/main/local/page/main.ts') } } }
+  },
   preload: { resolve: { alias }, build: { rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } } } },
   renderer: {
     root: 'src/renderer',

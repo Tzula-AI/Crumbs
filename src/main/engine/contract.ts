@@ -3,14 +3,28 @@ import type { CrumbsApi } from '@shared/types'
 type DataMethods =
   | 'query' | 'get' | 'similar' | 'ask' | 'mostUsedTags'
   | 'save' | 'update' | 'moveToBin' | 'restoreFromBin' | 'retryAi'
+  | 'deleteForever' | 'emptyBin' | 'addPages' | 'styles' | 'style' | 'createStyle' | 'updateStyle' | 'deleteStyleKeepingItems'
+  | 'addToStyle' | 'removeFromStyle' | 'styleSuggestion' | 'acceptStyle' | 'declineStyle' | 'reopenStyle' | 'storage'
   | 'boards' | 'board' | 'createBoard' | 'renameBoard' | 'deleteBoardKeepingItems'
   | 'addToBoard' | 'removeFromBoard' | 'setPlacements'
   | 'settings' | 'updateSettings' | 'checkAiConnection'
-  | 'signInToAi' | 'cancelAiSignIn' | 'signOutOfAi'
+  | 'signInToAi' | 'cancelAiSignIn' | 'signOutOfAi' | 'localSearchStatus' | 'turnOnLocalSearch' | 'turnOffLocalSearch'
 
 export interface Engine extends Pick<CrumbsApi, DataMethods> {
-  mediaFile(kind: 'item' | 'thumb', id: string): { path: string; mime: string } | null
+  mediaFile(kind: 'item' | 'thumb' | 'media', id: string, page?: number): { path: string; mime: string } | null
+  wordsIn(id: string): Promise<string>
   close(): Promise<void>
+}
+
+export interface LocalReader {
+  readonly space: string
+  readonly downloadBytes: number
+  isInstalled(): Promise<boolean>
+  install(received: (bytes: number) => void, stopped: AbortSignal): Promise<void>
+  uninstall(): Promise<void>
+  readPicture(bytes: Uint8Array): Promise<{ vector: Float32Array; text: string }>
+  embedText(words: string): Promise<Float32Array>
+  close(): void
 }
 
 export interface DecodedImage {
@@ -34,6 +48,7 @@ export interface EngineOptions {
   onLibraryChange(): void
   openInBrowser(url: string): void
   privateAi?: PrivateAi
+  localReader?: LocalReader
   fetch?: typeof fetch
 }
 

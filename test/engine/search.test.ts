@@ -198,3 +198,15 @@ function fillLibrary(count: number): void {
   db.exec('COMMIT')
   db.close()
 }
+
+test('several types are ranked together, best match first, and paged as one list', async () => {
+  const engine = await space.open()
+  await engine.save({ kind: 'text', text: 'Notes', note: 'a long text that mentions rain once among many other words' })
+  const song = await engine.save({ kind: 'music', title: 'Rain', artist: 'Ana' })
+  const sound = await engine.save({ kind: 'sound', bytes: Uint8Array.from([0x49, 0x44, 0x33]), mime: '', durationMs: 1, waveform: [], note: 'Street with rain' })
+  const audio = await engine.query({ text: 'rain', types: ['sound', 'music'] })
+  expect(audio).toMatchObject({ total: 2, items: [{ id: song.id }, { id: sound.id }] })
+  expect(await engine.query({ types: ['sound', 'music'], limit: 1, offset: 1 })).toMatchObject({ total: 2, items: [{ id: song.id }] })
+  expect((await engine.query({ types: [] })).total).toBe(3)
+  expect((await engine.query({ type: 'music', types: ['sound', 'music'] })).total).toBe(1)
+})

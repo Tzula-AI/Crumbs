@@ -1,0 +1,18 @@
+.player { position: relative; overflow: hidden; }
+.player video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.controls { position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); display: flex; align-items: center; gap: var(--space-3); height: 44px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--picture-scrim); color: var(--on-picture); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.controls button { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-pill); }
+.controls button:hover { background: var(--picture-scrim-strong); }
+.controls :is(button, .scrub):focus-visible { outline: 2px solid var(--on-picture); outline-offset: 1px; }
+.scrub { flex: 1; display: grid; align-items: center; height: 32px; border-radius: var(--radius-pill); cursor: ew-resize; touch-action: none; }
+.scrub > span { display: block; height: 4px; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--on-picture) 30%, transparent); overflow: hidden; pointer-events: none; }
+.scrub > span > span { display: block; height: 100%; border-radius: inherit; background: var(--on-picture); }
+.broken { position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--picture-scrim-strong); color: var(--on-picture); }
+
+.soundStage { display: grid; gap: var(--space-6); width: min(100%, 760px); }
+.soundScrub { height: min(240px, 50cqh); box-sizing: border-box; padding: var(--space-10); border-radius: var(--radius-control); background: var(--surface-muted); color: var(--foreground); cursor: ew-resize; touch-action: none; }
+.soundScrub svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+.soundBar { display: flex; align-items: center; gap: var(--space-4); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.soundBar button { display: grid; place-items: center; width: 44px; height: 44px; padding-left: 2px; border-radius: var(--radius-pill); background: var(--foreground); color: var(--background); }
+.soundBar button:disabled { opacity: .4; }
+.soundBar span:last-child { margin-left: auto; }

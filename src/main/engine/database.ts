@@ -71,6 +71,72 @@ const migrations = [
     WHERE name = 'preferences' AND EXISTS (SELECT 1 FROM settings WHERE name = 'aiKey');
   UPDATE settings SET value = json_remove(value, '$.aiBaseUrl', '$.aiModel', '$.embedModel') WHERE name = 'preferences';
   UPDATE settings SET name = 'aiKey:other' WHERE name = 'aiKey';
+  `,
+  `
+  ALTER TABLE items ADD COLUMN file_ext TEXT NOT NULL DEFAULT '';
+  ALTER TABLE items ADD COLUMN mime TEXT NOT NULL DEFAULT '';
+  ALTER TABLE items ADD COLUMN file_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE items ADD COLUMN size_bytes INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE items ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE items ADD COLUMN waveform TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE items ADD COLUMN component TEXT NOT NULL DEFAULT '';
+  ALTER TABLE items ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE pages (
+    item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE,
+    page INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    ext TEXT NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    PRIMARY KEY (item_seq, page)
+  );
+  CREATE TABLE styles (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE style_items (
+    style_id TEXT NOT NULL REFERENCES styles (id) ON DELETE CASCADE,
+    item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE,
+    PRIMARY KEY (style_id, item_seq)
+  );
+  CREATE INDEX style_items_by_item ON style_items (item_seq);
+  CREATE TABLE style_suggestions (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    item_seqs TEXT NOT NULL,
+    look TEXT NOT NULL,
+    state TEXT NOT NULL,
+    offered_at INTEGER NOT NULL,
+    quiet_until INTEGER NOT NULL DEFAULT 0
+  );
+  DROP TABLE item_words;
+  CREATE VIRTUAL TABLE item_words USING fts5(
+    title, note, summary, tags, artist, source, url, readable_text, details,
+    content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2', prefix='2 3'
+  );
+  INSERT INTO item_words (rowid, title, note, summary, tags, artist, source, url, readable_text, details)
+    SELECT seq, title, note, summary, coalesce((SELECT group_concat(value, char(10)) FROM json_each(items.tags)), ''),
+      artist, source, url, readable_text, '' FROM items;
+  UPDATE settings SET value = json_remove(value, '$.shortcutCapture') WHERE name = 'preferences'
+    AND lower(value ->> '$.shortcutCapture') = 'alt+shift+s' AND coalesce(value ->> '$.shortcutSearch', '') NOT LIKE '%+shift+1';
+  UPDATE settings SET value = json_remove(value, '$.shortcutArea') WHERE name = 'preferences';
+  INSERT INTO settings (name, value) SELECT 'preferences', '{}'
+    WHERE EXISTS (SELECT 1 FROM items) AND NOT EXISTS (SELECT 1 FROM settings WHERE name = 'preferences');
+  UPDATE settings SET value = json_set(value, '$.hasFinishedSetup', json('true'))
+    WHERE name = 'preferences' AND EXISTS (SELECT 1 FROM items);
+  `,
+  `
+  ALTER TABLE items ADD COLUMN local_text TEXT NOT NULL DEFAULT '';
+  ALTER TABLE items ADD COLUMN local_space TEXT NOT NULL DEFAULT '';
+  CREATE TABLE local_vectors (
+    item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE,
+    page INTEGER NOT NULL,
+    vector BLOB NOT NULL,
+    PRIMARY KEY (item_seq, page)
+  );
   `
 ]
 

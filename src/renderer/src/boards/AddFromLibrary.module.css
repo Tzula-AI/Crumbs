@@ -1,0 +1,5 @@
+.adder { display: grid; gap: var(--space-3); width: 328px; padding: var(--space-3); }
+.adder label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.choice { position: relative; }
+.choice .tick { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: var(--radius-pill); background: var(--foreground); color: var(--background); }
+.none { padding: var(--space-4) var(--space-1); color: var(--text-secondary); }

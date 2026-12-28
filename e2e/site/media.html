@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta property="og:site_name" content="Lumen">
+<meta property="og:image" content="/poster.png">
+<title>Clips on Lumen</title>
+<style>
+  body { margin: 0; background: #14161a; color: #eee; font: 15px sans-serif; }
+  video { position: absolute; width: 480px; height: 270px; border-radius: 12px; background: #000; }
+  #file { left: 40px; top: 30px; }
+  #stream { left: 40px; top: 330px; }
+  #locked { left: 560px; top: 30px; }
+  #photo { position: absolute; left: 560px; top: 330px; width: 320px; height: 200px; }
+  #sound { position: absolute; left: 560px; top: 550px; width: 320px; }
+</style>
+<video id="file" src="clip.webm" loop muted autoplay></video>
+<video id="stream" loop playsinline></video>
+<video id="locked"></video>
+<img id="photo" src="photo.png" alt="Grid">
+<audio id="sound" src="tone.mp3" controls></audio>
+<script>
+  window.ready = (async () => {
+    const source = new MediaSource()
+    const stream = document.getElementById('stream')
+    stream.src = URL.createObjectURL(source)
+    await new Promise((done) => source.addEventListener('sourceopen', done, { once: true }))
+    const buffer = source.addSourceBuffer('video/webm; codecs="vp8"')
+    buffer.appendBuffer(await (await fetch('stream.webm')).arrayBuffer())
+    await new Promise((done) => buffer.addEventListener('updateend', done, { once: true }))
+    source.endOfStream()
+    const access = await navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{ initDataTypes: ['webm'], videoCapabilities: [{ contentType: 'video/webm; codecs="vp9"' }] }])
+    const locked = document.getElementById('locked')
+    await locked.setMediaKeys(await access.createMediaKeys())
+    locked.src = 'clip.webm'
+  })()
+  window.playSong = async () => {
+    const song = new Audio('clip.webm')
+    song.loop = true
+    navigator.mediaSession.metadata = new MediaMetadata({ title: 'Low Tide', artist: 'Marlowe Kite', artwork: [{ src: `${location.origin}/photo.png`, sizes: '96x96' }, { src: `${location.origin}/poster.png`, sizes: '512x512' }] })
+    await song.play()
+    window.stopSong = () => song.pause()
+  }
+</script>

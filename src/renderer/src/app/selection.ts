@@ -21,6 +21,7 @@ export const selection = {
     if (!next.delete(id)) next.add(id)
     publish(next)
   },
+  set(ids: Iterable<string>) { publish(new Set(ids)) },
   clear() {
     if (selected.size) publish(new Set())
   },

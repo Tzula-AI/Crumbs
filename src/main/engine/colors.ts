@@ -82,6 +82,20 @@ export function dominantColors(rgba: Uint8Array): HexColor[] {
   return chosen.sort(byWeight).map((cluster) => labToHex(cluster.lab))
 }
 
+export function sharedColors(palettes: readonly (readonly HexColor[])[]): HexColor[] {
+  const swatches = palettes.flatMap((palette) =>
+    palette.flatMap((hex, rank) => {
+      const lab = hexToLab(hex)
+      return lab ? [{ lab, weight: 1 / (rank + 1) }] : []
+    })
+  )
+  let clusters: Cluster[] = []
+  for (let round = 0; round < 4; round++) clusters = groupAround(swatches.sort(byWeight), clusters)
+  return mergeNearDuplicates(clusters)
+    .slice(0, maxColors)
+    .map(({ lab }) => labToHex(lab))
+}
+
 export function colorCloseness(palette: readonly string[], wanted: Lab): number {
   const reach = neutralReach + chroma(wanted) * reachPerChroma
   let best = 0

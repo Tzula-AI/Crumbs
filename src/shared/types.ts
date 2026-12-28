@@ -1,10 +1,27 @@
+import type { CaptureApi } from './capture'
 import type { AiProvider, SignInProvider } from './providers'
 
-export type ItemType = 'image' | 'link' | 'music' | 'note'
+export type ItemType = 'image' | 'component' | 'video' | 'sound' | 'music' | 'colour' | 'link' | 'note' | 'file'
 
 export type HexColor = `#${string}`
 
 export type AiState = 'pending' | 'ready' | 'failed' | 'off'
+
+export interface ComponentDetails {
+  name: string
+  html: string
+  css: string
+  fonts: { family: string; weight: string; sizePx: number }[]
+  spacing: { label: string; value: string }[]
+  svg: string
+}
+
+export interface Page {
+  image: string
+  thumb: string
+  width: number
+  height: number
+}
 
 export interface Item {
   id: string
@@ -26,6 +43,34 @@ export interface Item {
   ai: AiState
   aiError: string
   boardIds: string[]
+  styleIds: string[]
+  media: string
+  mime: string
+  fileName: string
+  sizeBytes: number
+  durationMs: number
+  waveform: number[]
+  pages: Page[]
+  component: ComponentDetails | null
+  isPrivate: boolean
+  binnedAt: number | null
+}
+
+export interface Style {
+  id: string
+  name: string
+  description: string
+  colors: HexColor[]
+  count: number
+  covers: string[]
+}
+
+export interface StyleSuggestion {
+  id: string
+  name: string
+  description: string
+  colors: HexColor[]
+  items: Item[]
 }
 
 export interface Board {
@@ -53,9 +98,12 @@ export interface BoardDetail extends Board {
 export interface Query {
   text?: string
   type?: ItemType
+  types?: ItemType[]
   nearColor?: HexColor
   tag?: string
   boardId?: string
+  styleId?: string
+  isInBin?: boolean
   limit?: number
   offset?: number
 }
@@ -73,17 +121,24 @@ export interface Answer {
 export type SaveInput = {
   note?: string
   boardId?: string
+  isPrivate?: boolean
+  title?: string
   pageUrl?: string
   pageTitle?: string
   source?: string
 } & (
   | { kind: 'image'; bytes: Uint8Array }
+  | { kind: 'component'; bytes: Uint8Array; component: ComponentDetails }
+  | { kind: 'video'; bytes: Uint8Array; mime: string; poster: Uint8Array; durationMs: number; width: number; height: number }
+  | { kind: 'sound'; bytes: Uint8Array; mime: string; durationMs: number; waveform: number[] }
+  | { kind: 'colour'; colors: HexColor[] }
+  | { kind: 'file'; bytes: Uint8Array; name: string; mime: string }
   | { kind: 'url'; url: string }
   | { kind: 'text'; text: string }
   | { kind: 'music'; title: string; artist: string; url?: string; artworkUrl?: string }
 )
 
-export type ItemPatch = Partial<Pick<Item, 'title' | 'note' | 'tags'>>
+export type ItemPatch = Partial<Pick<Item, 'title' | 'note' | 'tags' | 'isPrivate'>>
 
 export interface Settings {
   aiEnabled: boolean
@@ -96,14 +151,39 @@ export interface Settings {
   embedModel: string
   hasKey: boolean
   shortcutCapture: string
-  shortcutArea: string
   shortcutSearch: string
   showButton: boolean
   openAtLogin: boolean
+  agentAccess: 'off' | 'read' | 'read-and-save'
+  hasFinishedSetup: boolean
+  localSearch: 'off' | 'downloading' | 'on'
   theme: 'system' | 'light' | 'dark'
 }
 
-export type SettingsPatch = Partial<Omit<Settings, 'hasKey' | 'hasPrivateAi' | 'aiAccountName'>> & { aiKey?: string }
+export type SettingsPatch = Partial<Omit<Settings, 'hasKey' | 'hasPrivateAi' | 'aiAccountName' | 'localSearch'>> & { aiKey?: string }
+
+export interface LocalSearchStatus {
+  state: Settings['localSearch']
+  downloadBytes: number
+  receivedBytes: number
+  picturesLeft: number
+  error: string
+}
+
+export interface ExtensionStatus {
+  isOn: boolean
+  isSupported: boolean
+  folder: string
+  browsersFound: string[]
+  connected: { browser: string; canReadPages: boolean }[]
+}
+
+export interface AgentConnection {
+  claudeCommand: string
+  codexCommand: string
+  config: string
+  http: { isOn: boolean; address: string; hasToken: boolean }
+}
 
 export type PermissionState = 'granted' | 'denied' | 'unknown' | 'not-needed'
 
@@ -121,7 +201,24 @@ export interface CrumbsApi {
   update(id: string, patch: ItemPatch): Promise<Item>
   moveToBin(ids: string[]): Promise<void>
   restoreFromBin(ids: string[]): Promise<void>
+  deleteForever(ids: string[]): Promise<void>
+  emptyBin(): Promise<void>
+  addPages(id: string, pictures: Uint8Array[]): Promise<Item>
   retryAi(id: string): Promise<void>
+
+  styles(): Promise<Style[]>
+  style(id: string): Promise<Style | null>
+  createStyle(name: string, itemIds: string[]): Promise<Style>
+  updateStyle(id: string, patch: { name?: string; description?: string }): Promise<Style>
+  deleteStyleKeepingItems(id: string): Promise<void>
+  addToStyle(styleId: string, itemIds: string[]): Promise<void>
+  removeFromStyle(styleId: string, itemIds: string[]): Promise<void>
+  styleSuggestion(): Promise<StyleSuggestion | null>
+  acceptStyle(suggestionId: string, choice: { name: string; itemIds: string[] }): Promise<Style>
+  declineStyle(suggestionId: string, how: 'later' | 'never'): Promise<void>
+  reopenStyle(suggestionId: string): Promise<void>
+
+  storage(): Promise<{ bytes: number; items: number; dir: string }>
 
   boards(): Promise<Board[]>
   board(id: string): Promise<BoardDetail | null>
@@ -139,8 +236,21 @@ export interface CrumbsApi {
   cancelAiSignIn(): Promise<void>
   signOutOfAi(provider: SignInProvider): Promise<Settings>
   checkAiConnection(): Promise<{ ok: boolean; error?: string }>
+  localSearchStatus(): Promise<LocalSearchStatus>
+  turnOnLocalSearch(): Promise<Settings>
+  turnOffLocalSearch(): Promise<Settings>
   screenPermission(): Promise<PermissionState>
   openScreenPermissionSettings(): Promise<void>
+
+  extensionStatus(): Promise<ExtensionStatus>
+  setExtensionOn(isOn: boolean): Promise<ExtensionStatus>
+  showExtensionFolder(): Promise<void>
+  onExtensionChange(cb: (status: ExtensionStatus) => void): () => void
+
+  agentConnection(): Promise<AgentConnection>
+  setAgentHttpOn(isOn: boolean): Promise<AgentConnection>
+  makeAgentToken(): Promise<string>
+  revokeAgentToken(): Promise<AgentConnection>
 
   openUrl(url: string): Promise<void>
   copyImage(id: string): Promise<void>
@@ -150,39 +260,6 @@ export interface CrumbsApi {
   onNavigateRequest(cb: (to: { view: 'search' | 'settings' } | { view: 'item'; id: string }) => void): () => void
 
   capture: CaptureApi
-}
-
-export interface Shot {
-  previewDataUrl: string
-  error: 'permission' | 'failed' | null
-}
-
-export interface PlayingSong {
-  title: string
-  artist: string
-  url: string
-  artworkUrl: string
-}
-
-export interface CaptureOpening {
-  shot: Shot
-  isNewSession: boolean
-  buttonCenter: { x: number; y: number }
-}
-
-export interface CaptureApi {
-  open(): void
-  close(): void
-  retakeAsArea(): void
-  playingSong(): Promise<PlayingSong | null>
-  submit(input: { note: string; use: 'shot' | 'song' | 'note' }): Promise<Item>
-  dropOnButton(input: SaveInput): Promise<Item>
-  moveButtonBy(dx: number, dy: number): void
-  finishMovingButton(): void
-  openLibrary(): void
-  openMenu(): void
-  onOpen(cb: (opening: CaptureOpening) => void): () => void
-  onSaved(cb: () => void): () => void
 }
 
 declare global {

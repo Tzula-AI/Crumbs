@@ -3,11 +3,16 @@ import '@fontsource-variable/inter'
 import '@/components/arc/foundation.css'
 import './capture.css'
 import { CaptureButton } from './button'
-import { CapturePanel } from './panel'
+import { Dock } from './dock'
+import { Overlay } from './overlay'
 
 const dark = matchMedia('(prefers-color-scheme: dark)')
-const applyTheme = () => (document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light')
+const root = document.documentElement
+const applyTheme = () => (root.dataset.theme = dark.matches ? 'dark' : 'light')
+root.dataset.accent = 'neutral'
 applyTheme()
 dark.addEventListener('change', applyTheme)
 
-createRoot(document.getElementById('root')!).render(location.hash === '#button' ? <CaptureButton /> : <CapturePanel />)
+const surfaces: Record<string, () => React.ReactNode> = { '#button': CaptureButton, '#overlay': Overlay, '#dock': Dock }
+const Surface = surfaces[location.hash]
+createRoot(document.getElementById('root')!).render(<Surface />)

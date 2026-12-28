@@ -1,0 +1,741 @@
+import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { screen, session, type Display, type NativeImage } from 'electron'
+import type {
+  DockView, NoteDraft, OverlayChoice, OverlayExtras, OverlayOpening, Part, PickMode, PlayingSong, Point, RawPicture, Recorded, RecordingPlan, Rect, SavedLook
+} from '@shared/capture'
+import type { Item, SaveInput } from '@shared/types'
+import type { Engine } from '../engine/contract'
+import { pageOfWindow, readFrontPage, readPlayingSong, type FrontPage } from '../desktop-context'
+import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround } from '../geometry'
+import { askForScreenPermission, mayCaptureScreen, screenSource, shootDisplay } from '../screenshot'
+import { DetectedParts } from './detected-source'
+import { lookOf } from './looks'
+import type { CaptureMemory } from './memory'
+import { Parts, type PartSource } from './parts'
+import { crop, encode, thumbOf, type ScreenPicture } from './picture'
+import { Surface, type SurfaceName } from './surfaces'
+import { WindowParts } from './window-source'
+import { closeDesktop } from './x11/desktop'
+
+const BUTTON = 72
+const DOCK = { width: 520, height: 460 }
+const PILL_ABOVE_BOTTOM = 48
+const RECORDER = { width: 280, height: 72 }
+const OUTLINE_GAP = 5
+const TWO_FRAMES_MS = 40
+const FLIGHT_MS = 520
+const RECORDING_LIMIT_MS = 60_000
+const FRONT_PAGE_DEADLINE_MS = 1500
+const FOCUS_SETTLE_MS = 150
+const READ_MEDIA_DEADLINE_MS = 30_000
+const NO_PAGE: FrontPage = { pageUrl: '', pageTitle: '', source: '' }
+const NOT_SAVED = 'This could not be saved.'
+
+type Stage = 'resting' | 'opening' | 'choosing' | 'taking' | 'noting' | 'recording'
+
+export interface PageMedia {
+  how: 'file' | 'record' | 'protected'
+  save(): Promise<{ item: Item; message: string }>
+}
+
+export interface BrowserLink {
+  parts: PartSource
+  useWindows(windowAt: WindowParts['windowInFrontAt']): void
+  pageAt(point: Point): Promise<FrontPage | null>
+  song(): Promise<PlayingSong | null>
+  mediaOf(part: Part): Promise<PageMedia | null>
+}
+
+export interface CaptureOptions {
+  engine: Pick<Engine, 'save' | 'addPages' | 'update' | 'addToBoard' | 'moveToBin'>
+  memory: CaptureMemory
+  browsers: BrowserLink
+  untilDone<T>(work: Promise<T>): Promise<T>
+  openItem(id: string): void
+}
+
+interface Note {
+  saving: Promise<Item>
+  draft: NoteDraft
+}
+
+interface PageSave {
+  saving: Promise<Item>
+  thumbs: string[]
+}
+
+interface ForPage {
+  started(): void
+  saved(item: Item): void
+  failed(error: Error): void
+}
+
+interface Recording {
+  page: Promise<FrontPage>
+  finish(): void
+  forPage?: ForPage
+}
+
+const roundPoint = ({ x, y }: Point): Point => ({ x: Math.round(x), y: Math.round(y) })
+
+function unavailable<T>(): Promise<T> {
+  const nothing = Promise.reject<T>(new Error('The screen was not captured.'))
+  nothing.catch(() => {})
+  return nothing
+}
+
+export class Capture {
+  private readonly button: Surface
+  private readonly overlay: Surface
+  private readonly dock: Surface
+  private readonly parts: Parts
+  private readonly windowParts: WindowParts
+  private readonly detectedParts: DetectedParts
+  private stage: Stage = 'resting'
+  private display: Display = screen.getPrimaryDisplay()
+  private openingPicture = unavailable<ScreenPicture>()
+  private frontPage: Promise<FrontPage> = Promise.resolve(NO_PAGE)
+  private song: Promise<PlayingSong | null> = Promise.resolve(null)
+  private isFrozen = false
+  private note: Note | null = null
+  private pages: PageSave | null = null
+  private recording: Recording | null = null
+  private saves: Promise<Item>[] = []
+  private shownItem: Promise<Item> | null = null
+  private showsButton = false
+  private hasRecorded = false
+  private isQuitting = false
+
+  constructor(private readonly options: CaptureOptions) {
+    const surface = (name: SurfaceName, width: number, height: number) => new Surface(name, {
+      width, height, focusable: name !== 'button',
+      mayClose: () => this.isQuitting,
+      onCloseRequest: () => this.closeFromOutside(name),
+      onCrash: () => this.recoverFrom(name)
+    })
+    this.button = surface('button', BUTTON, BUTTON)
+    this.overlay = surface('overlay', this.display.bounds.width, this.display.bounds.height)
+    this.dock = surface('dock', DOCK.width, DOCK.height)
+    this.overlay.window.on('blur', () => void this.leaveWhenFocusMoved())
+
+    this.windowParts = new WindowParts({
+      ownWindowIds: () => new Set([this.button, this.overlay, this.dock].map(({ window }) => window.getNativeWindowHandle().readUInt32LE(0))),
+      toScreenPoints: (pixels) => {
+        const corner = screen.screenToDipPoint({ x: pixels.x, y: pixels.y })
+        const { scaleFactor } = screen.getDisplayNearestPoint(corner)
+        return { ...corner, width: pixels.width / scaleFactor, height: pixels.height / scaleFactor }
+      }
+    })
+    this.detectedParts = new DetectedParts(() => this.openingPicture)
+    this.parts = new Parts([options.browsers.parts, this.detectedParts, this.windowParts])
+    options.browsers.useWindows((point) => this.windowParts.windowInFrontAt(point))
+
+    session.defaultSession.setDisplayMediaRequestHandler((request, answer) => {
+      if (!this.recording || request.frame !== this.dock.window.webContents.mainFrame) return answer({})
+      screenSource(this.display).then((video) => answer({ video, audio: 'loopback' }), () => answer({}))
+    })
+    this.placeButton(options.memory.current.buttonCenter ?? this.defaultButtonCenter())
+    screen.on('display-removed', () => this.placeButton(this.buttonCenter()))
+    screen.on('display-metrics-changed', () => this.placeButton(this.buttonCenter()))
+  }
+
+  isRecorder(contents: Electron.WebContents): boolean {
+    return this.recording !== null && contents === this.dock.window.webContents
+  }
+
+  setButtonVisible(isVisible: boolean): void {
+    this.showsButton = isVisible
+    if (this.stage === 'resting') this.revealButton()
+  }
+
+  async open(mode: PickMode = 'part'): Promise<void> {
+    if (this.stage === 'recording') return this.dock.send('dock:stop-recording')
+    if (this.stage === 'choosing') return this.leaveOverlay()
+    if (this.stage === 'opening' || this.stage === 'taking') return
+    this.commitNote()
+    this.stage = 'opening'
+    try {
+      if (!mayCaptureScreen()) await askForScreenPermission()
+      if (!mayCaptureScreen()) return this.showProblem({ view: 'problem', problem: 'permission' })
+      await this.openOverlay(mode)
+    } catch {
+      this.closeOverlay()
+      this.showProblem({ view: 'problem', problem: 'failed', message: 'Your screen could not be read.' })
+    }
+  }
+
+  private async openOverlay(mode: PickMode): Promise<void> {
+    const pointer = screen.getCursorScreenPoint()
+    this.display = screen.getDisplayNearestPoint(pointer)
+    const { bounds } = this.display
+    const isButtonHere = this.showsButton && contains(bounds, this.buttonCenter())
+    const mustClear = isButtonHere || this.dock.isVisible
+    this.frontPage = readFrontPage().catch(() => NO_PAGE)
+    this.dock.hideNow()
+    if (isButtonHere) this.button.makeInvisible()
+    if (mustClear) await sleep(TWO_FRAMES_MS)
+
+    this.isFrozen = false
+    this.openingPicture = shootDisplay(this.display)
+    await this.openingPicture
+    this.parts.begin(() => this.overlay.send('overlay:parts-ready'))
+
+    const { memory } = this.options
+    const { lastArea, openings } = memory.current
+    const fitsHere = lastArea?.displayId === this.display.id && encloses({ x: 0, y: 0, ...this.display.size }, lastArea.area)
+    const opening: OverlayOpening = {
+      mode,
+      size: { width: bounds.width, height: bounds.height },
+      pointer: this.onDisplay(pointer),
+      barCenter: this.pillCenterOnDisplay(),
+      buttonCenter: isButtonHere ? this.onDisplay(this.buttonCenter()) : null,
+      showsLetters: memory.showsLetters,
+      lastArea: fitsHere ? lastArea.area : null,
+      pageThumbs: this.pages?.thumbs ?? []
+    }
+    this.overlay.window.setIgnoreMouseEvents(false)
+    this.overlay.send('overlay:open', opening)
+    this.overlay.show(bounds, true)
+    this.stage = 'choosing'
+    memory.change({ openings: openings + 1 })
+    this.findExtras(pointer)
+  }
+
+  private findExtras(pointer: Point): void {
+    const { openingPicture } = this
+    const extras: OverlayExtras = { song: null, offersScrollingPage: false }
+    const tell = (found: Partial<OverlayExtras>) => {
+      Object.assign(extras, found)
+      if (this.openingPicture === openingPicture && this.stage === 'choosing') this.overlay.send('overlay:extras', extras)
+    }
+    const playing = readPlayingSong().catch(() => null)
+    this.song = this.options.browsers.song().catch(() => null).then((song) => song ?? playing)
+    void this.song.then((song) => song && tell({ song }))
+    void this.parts.scrollingPageAt(pointer).then((page) => page && tell({ offersScrollingPage: true }))
+  }
+
+  async partsAt(point: Point, mode: PickMode): Promise<Part[]> {
+    if (this.stage !== 'choosing') return []
+    const { x, y } = this.display.bounds
+    const found = await this.partsOnScreenAt({ x: point.x + x, y: point.y + y }, mode)
+    return found.map((part) => ({ ...part, bounds: moved(part.bounds, -x, -y) }))
+  }
+
+  private async partsOnScreenAt(point: Point, mode: PickMode): Promise<Part[]> {
+    if (mode === 'scrolling') {
+      const page = await this.parts.scrollingPageAt(point)
+      return page ? [page] : []
+    }
+    const chain = await this.parts.smallestToLargestAt(point)
+    if (mode === 'window') return chain.filter((part) => part.kind === 'window')
+    const words = mode === 'text' && chain.find((part) => part.kind === 'text')
+    if (words) return [words]
+    return chain
+  }
+
+  async picture(): Promise<RawPicture> {
+    const { width, height, bgra } = await this.openingPicture
+    return { width, height, bgra }
+  }
+
+  setFrozen(isFrozen: boolean): void {
+    this.isFrozen = isFrozen
+  }
+
+  setLettersShown(isShown: boolean): void {
+    this.options.memory.change({ lettersChoice: isShown ? 'shown' : 'hidden' })
+  }
+
+  async choose(choice: OverlayChoice, addsPage: boolean): Promise<void> {
+    if (this.stage !== 'choosing') return
+    const { x, y, width, height } = this.display.bounds
+    switch (choice.what) {
+      case 'part': {
+        const part = { ...choice.part, bounds: moved(choice.part.bounds, x, y) }
+        const isMedia = (part.kind === 'video' || part.kind === 'sound') && choice.mode === 'part' && !this.isFrozen && !addsPage
+        if (isMedia && await this.takeMedia(part)) return
+        return this.take(part.bounds, addsPage, part, choice.mode)
+      }
+      case 'area':
+        this.options.memory.change({ lastArea: { displayId: this.display.id, area: choice.area } })
+        return this.take(moved(choice.area, x, y), addsPage)
+      case 'screen':
+        return this.take({ x, y, width, height }, addsPage)
+      case 'song': {
+        const song = await this.song
+        return song ? this.saveWithoutPicture({ kind: 'music', ...song }) : undefined
+      }
+      case 'colours':
+        return this.saveWithoutPicture({ kind: 'colour', colors: choice.colors })
+    }
+  }
+
+  repeatLastArea(): void {
+    const { lastArea } = this.options.memory.current
+    if (this.stage !== 'choosing' || lastArea?.displayId !== this.display.id) return
+    void this.take(moved(lastArea.area, this.display.bounds.x, this.display.bounds.y), false)
+  }
+
+  saveDropped(inputs: SaveInput[]): void {
+    if (this.stage !== 'choosing' || !inputs.length) return
+    if (inputs.length === 1) return this.saveWithoutPicture(inputs[0])
+    this.stage = 'resting'
+    this.closeOverlay()
+    this.revealButton()
+    const saves = inputs.map((input) => this.remember(this.options.engine.save(input)))
+    this.showTick(saves[saves.length - 1])
+    Promise.all(saves).catch((error: unknown) => this.showFailure(error))
+  }
+
+  remember(saving: Promise<Item>): Promise<Item> {
+    this.saves.push(saving)
+    saving.catch(() => this.forget(saving))
+    void this.options.untilDone(saving).catch(() => {})
+    return saving
+  }
+
+  private forget(saving: Promise<Item>): void {
+    this.saves = this.saves.filter((other) => other !== saving)
+  }
+
+  async undoLastSave(): Promise<void> {
+    const saving = this.saves.pop()
+    if (!saving) return
+    if (this.pages?.saving === saving) this.pages = null
+    await this.takeBack(saving)
+    this.overlay.send('overlay:removed')
+  }
+
+  leaveOverlay(): void {
+    if (this.stage !== 'choosing') return
+    this.stage = 'resting'
+    this.closeOverlay()
+    this.showPages()
+    this.revealButton()
+  }
+
+  private closeOverlay(): void {
+    this.overlay.send('overlay:clear')
+    this.overlay.hide()
+    this.parts.end()
+    this.openingPicture = unavailable()
+  }
+
+  private async takeMedia(part: Part): Promise<boolean> {
+    this.stage = 'taking'
+    const [media, picture] = await Promise.all([this.options.browsers.mediaOf(part), this.openingPicture])
+    if (!media) return false
+    this.stage = 'resting'
+    this.closeOverlay()
+    this.revealButton()
+    const saving = media.save()
+    const item = this.remember(saving.then((saved) => saved.item))
+    const look: SavedLook = { look: 'picture', thumb: thumbOf(crop(picture, part.bounds)) }
+    if (media.how === 'file') this.openNote(item, look)
+    else saving.then(({ message }) => this.openNote(item, look, message), (error: unknown) => this.showFailure(error))
+    return true
+  }
+
+  private async take(area: Rect, addsPage: boolean, part?: Part, mode?: PickMode): Promise<void> {
+    this.stage = 'taking'
+    try {
+      const picture = crop(this.isFrozen ? await this.openingPicture : await this.shootBehindOverlay(), area)
+      const thumb = thumbOf(picture)
+      const isWholeScreen = area.width === this.display.bounds.width && area.height === this.display.bounds.height
+      const encoded = sleep(0).then(() => encode(picture, isWholeScreen))
+      this.fly(thumb, area)
+      if (addsPage) return this.addPage(thumb, encoded, () => this.savePicture(encoded, area, part, mode))
+      this.openNote(this.remember(this.savePicture(encoded, area, part, mode)), { look: 'picture', thumb })
+    } catch (error) {
+      this.closeOverlay()
+      this.showFailure(error)
+    }
+  }
+
+  private async shootBehindOverlay(): Promise<ScreenPicture> {
+    this.overlay.makeInvisible()
+    await sleep(TWO_FRAMES_MS)
+    return shootDisplay(this.display)
+  }
+
+  private fly(thumb: string, area: Rect): void {
+    const { openingPicture } = this
+    this.overlay.window.setIgnoreMouseEvents(true)
+    this.overlay.send('overlay:flight', { thumb, from: moved(area, -this.display.bounds.x, -this.display.bounds.y), to: this.pillCenterOnDisplay() })
+    this.overlay.makeVisible()
+    setTimeout(() => {
+      if (this.openingPicture === openingPicture && !this.isQuitting) this.closeOverlay()
+    }, FLIGHT_MS)
+  }
+
+  private async savePicture(encoded: Promise<Uint8Array>, area: Rect, part?: Part, mode?: PickMode): Promise<Item> {
+    const page = this.pageAround(area)
+    const bytes = await encoded
+    const found = part ? await this.parts.saveInputFor(part, bytes, mode) : null
+    return this.options.engine.save({ kind: 'image', bytes, ...(await page), ...found } as SaveInput)
+  }
+
+  private addPage(thumb: string, encoded: Promise<Uint8Array>, saveFirst: () => Promise<Item>): void {
+    const { pages } = this
+    if (pages) this.forget(pages.saving)
+    const saving = this.remember(pages
+      ? pages.saving.then(async (item) => this.options.engine.addPages(item.id, [await encoded]))
+      : saveFirst())
+    this.pages = { saving, thumbs: [...(pages?.thumbs ?? []), thumb] }
+    saving.catch((error: unknown) => {
+      if (this.pages?.saving === saving) this.pages = null
+      this.showFailure(error)
+    })
+    this.stage = 'resting'
+    this.showPages()
+    this.revealButton()
+  }
+
+  finishPages(): void {
+    const { pages } = this
+    if (!pages) return
+    this.pages = null
+    this.leaveOverlay()
+    this.showTick(pages.saving)
+  }
+
+  private saveWithoutPicture(input: SaveInput): void {
+    this.closeOverlay()
+    this.openNote(this.remember(this.options.engine.save(input)), lookOf(input))
+  }
+
+  private openNote(saving: Promise<Item>, saved: SavedLook, message = ''): void {
+    const note: Note = { saving, draft: { note: '', boardId: '' } }
+    this.note = note
+    this.stage = 'noting'
+    this.shownItem = saving
+    this.showDock({ view: 'note', saved, message }, true)
+    this.revealButton()
+    saving.catch((error: unknown) => {
+      if (this.note === note) this.note = null
+      this.showFailure(error)
+    })
+  }
+
+  changeDraft(draft: NoteDraft): void {
+    if (this.note) this.note.draft = draft
+  }
+
+  closeNote(): void {
+    const { note } = this
+    if (!note) return
+    this.commitNote()
+    if (this.pages) this.showPages()
+    else this.showTick(note.saving)
+  }
+
+  private commitNote(): void {
+    const { note } = this
+    if (!note) return
+    this.note = null
+    this.stage = 'resting'
+    const words = note.draft.note.trim()
+    const { boardId } = note.draft
+    if (!words && !boardId) return
+    const { engine, untilDone } = this.options
+    untilDone(note.saving.then(async (item) => {
+      if (words) await engine.update(item.id, { note: item.note ? `${item.note}\n\n${words}` : words })
+      if (boardId) await engine.addToBoard(boardId, [item.id])
+    })).catch((error: unknown) => this.showFailure(error))
+  }
+
+  undoSave(): void {
+    const { note } = this
+    if (!note) return
+    this.note = null
+    this.stage = 'resting'
+    this.forget(note.saving)
+    this.showDock({ view: 'removed' }, false)
+    void this.takeBack(note.saving)
+  }
+
+  private async takeBack(saving: Promise<Item>): Promise<void> {
+    await this.options.untilDone(saving.then((item) => this.options.engine.moveToBin([item.id]))).catch(() => {})
+  }
+
+  openSavedItem(): void {
+    void this.shownItem?.then(({ id }) => {
+      this.dock.hide()
+      this.options.openItem(id)
+    }, () => {})
+  }
+
+  dismissDock(): void {
+    if (this.stage !== 'resting') return
+    this.dock.hideNow()
+    if (!this.hasRecorded) return
+    this.hasRecorded = false
+    this.dock.freeMemory()
+  }
+
+  record(region: Rect | null): void {
+    if (this.stage !== 'choosing') return
+    const onScreen = region && moved(region, this.display.bounds.x, this.display.bounds.y)
+    this.beginRecording(onScreen, this.pageAround(onScreen ?? rectAround(screen.getCursorScreenPoint(), 1, 1)), RECORDING_LIMIT_MS)
+  }
+
+  async recordForPage({ region, limitMs, page }: { region: Rect | null; limitMs: number; page: FrontPage }): Promise<{ finish(): void; saving: Promise<Item> }> {
+    if (this.stage === 'noting') this.closeNote()
+    if (this.stage !== 'resting') throw new Error('Crumbs is busy with something else.')
+    if (!mayCaptureScreen()) {
+      this.showProblem({ view: 'problem', problem: 'permission' })
+      throw new Error('Crumbs can’t see your screen.')
+    }
+    let onScreen: Rect | null = null
+    if (region) {
+      this.display = screen.getDisplayNearestPoint(roundPoint(centerOf(region)))
+      onScreen = intersection(region, this.display.bounds)
+      if (!onScreen) throw new Error('This is not visible on the screen.')
+    }
+    const { promise: started, resolve, reject } = Promise.withResolvers<void>()
+    const saved = Promise.withResolvers<Item>()
+    saved.promise.catch(() => {})
+    this.beginRecording(onScreen, Promise.resolve(page), limitMs, {
+      started: resolve,
+      saved: saved.resolve,
+      failed: (error) => {
+        reject(error)
+        saved.reject(error)
+      }
+    })
+    const { recording } = this
+    await started
+    return {
+      finish: () => { if (this.recording === recording) this.dock.send('dock:stop-recording') },
+      saving: saved.promise
+    }
+  }
+
+  recordingStarted(): void {
+    this.recording?.forPage?.started()
+  }
+
+  private beginRecording(onScreen: Rect | null, page: Promise<FrontPage>, limitMs: number, forPage?: ForPage): void {
+    const { bounds } = this.display
+    const region = onScreen && moved(onScreen, -bounds.x, -bounds.y)
+    const { promise: finished, resolve: finish } = Promise.withResolvers<void>()
+    this.recording = { page, finish, forPage }
+    this.stage = 'recording'
+    this.hasRecorded = true
+    void this.options.untilDone(finished)
+
+    if (region) {
+      this.parts.end()
+      this.overlay.window.setIgnoreMouseEvents(true)
+      this.overlay.send('overlay:recording', region)
+      if (forPage) this.overlay.show(bounds, false)
+    } else this.closeOverlay()
+    if (!onScreen || !intersection(this.button.window.getBounds(), onScreen)) this.revealButton()
+    else this.button.makeInvisible()
+
+    const place = this.recorderPlace(onScreen)
+    this.showDock({ view: 'recording', isSoundOnly: !region, isInsideRegion: place.isInsideRegion }, !forPage, place.bounds)
+    const plan: RecordingPlan = {
+      isSoundOnly: !region, limitMs, hidesPointer: !!forPage,
+      screen: { width: bounds.width, height: bounds.height }, region: region ?? { x: 0, y: 0, width: 1, height: 1 }
+    }
+    this.dock.window.webContents.executeJavaScript('undefined', true)
+      .then(() => this.dock.send('dock:record', plan), () => this.recordingFailed('The recording could not start.'))
+  }
+
+  private recorderPlace(region: Rect | null): { bounds: Rect; isInsideRegion: boolean } {
+    const atBottomOf = ({ x, y, width, height }: Rect) =>
+      rectAround({ x: x + width / 2, y: y + height - PILL_ABOVE_BOTTOM }, RECORDER.width, RECORDER.height)
+    const { workArea } = this.display
+    if (!region) return { bounds: atBottomOf(workArea), isInsideRegion: false }
+    const beside = placeOutside(region, RECORDER, OUTLINE_GAP, workArea)
+    if (beside) return { bounds: beside, isInsideRegion: false }
+    const other = screen.getAllDisplays().find((display) => !intersection(display.bounds, region))
+    return { bounds: atBottomOf(other?.workArea ?? workArea), isInsideRegion: !other }
+  }
+
+  hideRecorder(): void {
+    if (this.stage === 'recording') this.dock.makeInvisible()
+  }
+
+  recorded(result: Recorded): void {
+    const { recording } = this
+    if (!recording) return
+    const saving = this.remember(recording.page.then((page) => this.options.engine.save({ ...result, ...page })))
+    this.endRecording()
+    if (recording.forPage) {
+      this.dock.hideNow()
+      saving.then(recording.forPage.saved, recording.forPage.failed)
+    } else if (!this.isQuitting) this.openNote(saving, { look: result.kind })
+    void saving.then(recording.finish, recording.finish)
+  }
+
+  recordingFailed(message: string): void {
+    const { recording } = this
+    if (!recording) return
+    recording.finish()
+    this.endRecording()
+    if (!recording.forPage) return this.showProblem({ view: 'problem', problem: 'failed', message })
+    this.dock.hideNow()
+    recording.forPage.failed(new Error(message))
+  }
+
+  cancelRecording(): void {
+    const { recording } = this
+    if (!recording) return
+    recording.finish()
+    this.endRecording()
+    this.dock.hideNow()
+    if (recording.forPage) recording.forPage.failed(new Error('Recording cancelled.'))
+    else void this.open()
+  }
+
+  private endRecording(): void {
+    this.recording = null
+    this.stage = 'resting'
+    this.closeOverlay()
+    this.revealButton()
+  }
+
+  finishForQuit(): void {
+    this.isQuitting = true
+    if (this.stage === 'recording') this.dock.send('dock:stop-recording')
+    this.commitNote()
+    void this.options.untilDone(this.options.memory.settled())
+  }
+
+  destroy(): void {
+    this.isQuitting = true
+    this.parts.end()
+    this.detectedParts.close()
+    closeDesktop()
+    for (const surface of [this.button, this.overlay, this.dock]) surface.destroy()
+  }
+
+  moveButtonBy(dx: number, dy: number): void {
+    const [x, y] = this.button.window.getPosition()
+    this.button.window.setPosition(Math.round(x + dx), Math.round(y + dy))
+  }
+
+  finishMovingButton(): void {
+    this.placeButton(this.buttonCenter())
+    this.options.memory.change({ buttonCenter: this.buttonCenter() })
+  }
+
+  setSolidAreas(areas: Rect[]): void {
+    if (process.platform !== 'darwin') this.dock.window.setShape(areas)
+  }
+
+  setPointerOverSolid(isOver: boolean): void {
+    if (process.platform === 'darwin') this.dock.window.setIgnoreMouseEvents(!isOver, { forward: true })
+  }
+
+  private showDock(view: DockView, takesFocus: boolean, bounds = this.dockBounds()): void {
+    if (this.isQuitting) return
+    if (!takesFocus && this.dock.isVisible) this.dock.hideNow()
+    this.dock.send('dock:view', view)
+    this.dock.show(bounds, takesFocus)
+  }
+
+  private showTick(saving: Promise<Item>): void {
+    this.shownItem = saving
+    this.showDock({ view: 'saved' }, false)
+  }
+
+  private showPages(): void {
+    if (this.pages) this.showDock({ view: 'pages', thumbs: this.pages.thumbs }, true)
+  }
+
+  private showFailure(error: unknown): void {
+    this.showProblem({ view: 'problem', problem: 'failed', message: error instanceof Error && error.message ? error.message : NOT_SAVED })
+  }
+
+  private showProblem(view: Extract<DockView, { view: 'problem' }>): void {
+    if (this.stage === 'choosing' || this.stage === 'recording') return
+    if (!this.note) this.stage = 'resting'
+    this.showDock(view, false)
+    this.revealButton()
+  }
+
+  private async pageAround(area: Rect): Promise<FrontPage> {
+    const { frontPage } = this
+    const page = await this.options.browsers.pageAt(centerOf(area))
+    if (page) return page
+    const window = process.platform === 'linux' ? this.windowParts.windowAt(centerOf(area)) : null
+    return window ? pageOfWindow(window) : Promise.race([frontPage, sleep(FRONT_PAGE_DEADLINE_MS, NO_PAGE)])
+  }
+
+  readMedia(bytes: Uint8Array, mime: string, name: string): Promise<SaveInput> {
+    const request = randomUUID()
+    const { promise, resolve } = Promise.withResolvers<SaveInput>()
+    const { webContents } = this.button.window
+    const asFile = setTimeout(() => finish({ kind: 'file', bytes, name, mime }), READ_MEDIA_DEADLINE_MS)
+    const onAnswer = (_event: unknown, answered: string, input: SaveInput) => { if (answered === request) finish(input) }
+    const finish = (input: SaveInput) => {
+      clearTimeout(asFile)
+      webContents.ipc.off('media:facts', onAnswer)
+      resolve(input)
+    }
+    webContents.ipc.on('media:facts', onAnswer)
+    this.button.send('media:read', { request, bytes, mime, name })
+    return promise
+  }
+
+  private dockBounds(): Rect {
+    const { x, y, width, height } = this.display.workArea
+    return { x: Math.round(x + width / 2 - DOCK.width / 2), y: y + height - DOCK.height, ...DOCK }
+  }
+
+  private pillCenterOnDisplay(): Point {
+    const { x, y, width, height } = this.dockBounds()
+    return this.onDisplay({ x: x + width / 2, y: y + height - PILL_ABOVE_BOTTOM })
+  }
+
+  private onDisplay(point: Point): Point {
+    return { x: point.x - this.display.bounds.x, y: point.y - this.display.bounds.y }
+  }
+
+  private revealButton(): void {
+    if (!this.showsButton) return this.button.hide()
+    if (this.button.isVisible) this.button.makeVisible()
+    else this.button.show(this.button.window.getBounds(), false)
+  }
+
+  private buttonCenter(): Point {
+    return centerOf(this.button.window.getBounds())
+  }
+
+  private placeButton(center: Point): void {
+    const area = screen.getDisplayNearestPoint({ x: Math.round(center.x), y: Math.round(center.y) }).workArea
+    this.button.window.setBounds(keepInside(rectAround(center, BUTTON, BUTTON), area))
+  }
+
+  private defaultButtonCenter(): Point {
+    const { workArea } = screen.getPrimaryDisplay()
+    return { x: workArea.x + workArea.width - 60, y: workArea.y + workArea.height / 2 }
+  }
+
+  private async leaveWhenFocusMoved(): Promise<void> {
+    const { openingPicture } = this
+    if (this.stage !== 'choosing') return
+    await sleep(FOCUS_SETTLE_MS)
+    if (this.stage === 'choosing' && this.openingPicture === openingPicture && !this.isQuitting && !this.overlay.window.isFocused()) this.leaveOverlay()
+  }
+
+  private closeFromOutside(name: SurfaceName): void {
+    if (name === 'overlay') this.leaveOverlay()
+    if (name !== 'dock') return
+    if (this.stage === 'recording') this.dock.send('dock:stop-recording')
+    else if (this.note) this.closeNote()
+    else if (this.pages) this.finishPages()
+    else this.dock.hide()
+  }
+
+  private recoverFrom(name: SurfaceName): void {
+    if (name === 'button') return this.revealButton()
+    if (name === 'overlay') return this.leaveOverlay()
+    if (this.stage === 'recording') this.recordingFailed('The recording stopped unexpectedly.')
+    else this.commitNote()
+  }
+}

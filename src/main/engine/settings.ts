@@ -10,7 +10,7 @@ type AiModels = Partial<Omit<AiAddress, 'aiBaseUrl'>>
 type AiAccess = Settings['aiAccess']
 type Preferences = Omit<
   Settings,
-  'hasKey' | 'hasPrivateAi' | 'aiProvider' | 'aiAccess' | 'aiAccountName' | keyof AiAddress
+  'hasKey' | 'hasPrivateAi' | 'localSearch' | 'aiProvider' | 'aiAccess' | 'aiAccountName' | keyof AiAddress
 >
 
 interface StoredSettings extends Preferences {
@@ -18,7 +18,10 @@ interface StoredSettings extends Preferences {
   chosenAccess: Partial<Record<AiChoice, AiAccess>>
   changedModels: AiModels
   other: AiAddress
+  wantsLocalSearch: boolean
 }
+
+export type EngineSettings = Omit<Settings, 'localSearch'>
 
 export interface Credential {
   key: string
@@ -58,11 +61,13 @@ const defaults: StoredSettings = {
   chosenAccess: {},
   changedModels: {},
   other: noAddress,
-  shortcutCapture: 'Alt+Shift+S',
-  shortcutArea: 'Alt+Shift+A',
+  wantsLocalSearch: false,
+  shortcutCapture: 'CommandOrControl+Shift+1',
   shortcutSearch: 'Alt+Shift+F',
   showButton: true,
   openAtLogin: false,
+  agentAccess: 'off',
+  hasFinishedSetup: false,
   theme: 'system'
 }
 
@@ -72,7 +77,7 @@ const keyPattern =
   /^([A-Z0-9]|F([1-9]|1\d|2[0-4])|[)!@#$%^&*(:;<,>.?/~`{}[\]|\\"'=_-]|Plus|Space|Tab|Backspace|Delete|Insert|Return|Enter|Up|Down|Left|Right|Home|End|PageUp|PageDown|Escape|Esc|num[0-9]|numdec|numadd|numsub|nummult|numdiv)$/i
 const keylessHosts = ['localhost', '127.0.0.1']
 const registrationName = 'registration:openai'
-const shortcutNames = ['shortcutCapture', 'shortcutArea', 'shortcutSearch'] as const
+const shortcutNames = ['shortcutCapture', 'shortcutSearch'] as const
 
 export class SettingsStore {
   private readonly openedSecrets = new Map<string, string | null>()
@@ -83,8 +88,8 @@ export class SettingsStore {
     private readonly privateAi: PrivateAi | undefined
   ) {}
 
-  read(): Settings {
-    const { changedModels, other, chosenAccess, ...preferences } = this.stored()
+  read(): EngineSettings {
+    const { changedModels, other, chosenAccess, wantsLocalSearch, ...preferences } = this.stored()
     const { aiProvider } = preferences
     const aiAccess = this.accessFor(aiProvider, chosenAccess)
     return {
@@ -137,9 +142,10 @@ export class SettingsStore {
     })
   }
 
-  replaceChatGptAccount(usedRefreshToken: string, account: ChatGptAccount): void {
-    if (this.chatGptAccount()?.refreshToken !== usedRefreshToken) return
-    this.saveSecret(accountName('openai'), JSON.stringify(account))
+  changeChatGptAccount(usedRefreshToken: string, changes: Partial<ChatGptAccount>): void {
+    const account = this.chatGptAccount()
+    if (account?.refreshToken !== usedRefreshToken) return
+    this.saveSecret(accountName('openai'), JSON.stringify({ ...account, ...changes }))
   }
 
   forgetAccount(provider: SignInProvider): void {
@@ -165,7 +171,15 @@ export class SettingsStore {
     return id
   }
 
-  update(patch: SettingsPatch): Settings {
+  wantsLocalSearch(): boolean {
+    return this.stored().wantsLocalSearch
+  }
+
+  setWantsLocalSearch(wantsLocalSearch: boolean): void {
+    this.savePreferences({ ...this.stored(), wantsLocalSearch })
+  }
+
+  update(patch: SettingsPatch): EngineSettings {
     const current = this.stored()
     const aiProvider = this.validProvider(patch.aiProvider ?? current.aiProvider)
     const next: StoredSettings = { ...current, ...validPreferences(patch), aiProvider }
@@ -350,7 +364,7 @@ function originOf(address: string): string {
 
 function validPreferences(patch: SettingsPatch): Partial<Preferences> {
   const result: Partial<Preferences> = {}
-  for (const name of ['aiEnabled', 'showButton', 'openAtLogin'] as const) {
+  for (const name of ['aiEnabled', 'showButton', 'openAtLogin', 'hasFinishedSetup'] as const) {
     const value = patch[name]
     if (value === undefined) continue
     if (typeof value !== 'boolean') throw new Error('This setting could not be saved.')
@@ -365,6 +379,10 @@ function validPreferences(patch: SettingsPatch): Partial<Preferences> {
   if (patch.theme !== undefined) {
     if (!['system', 'light', 'dark'].includes(patch.theme)) throw new Error('This setting could not be saved.')
     result.theme = patch.theme
+  }
+  if (patch.agentAccess !== undefined) {
+    if (!['off', 'read', 'read-and-save'].includes(patch.agentAccess)) throw new Error('This setting could not be saved.')
+    result.agentAccess = patch.agentAccess
   }
   return result
 }

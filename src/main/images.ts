@@ -1,10 +1,14 @@
 import { BrowserWindow, nativeImage } from 'electron'
 import type { DecodedImage } from './engine/contract'
+import { isSvg } from './engine/filetypes'
 import { declaredSize } from './image-header'
 
 const THUMB_WIDTH = 640
+const SMALL_EDGE = 1200
 const SAMPLE_EDGE = 96
 const MAX_PIXELS = 100_000_000
+const MAX_SVG_HEIGHT = 2000
+const DECODE_LIMIT_MS = 20_000
 
 interface ChromiumDecode {
   width: number
@@ -18,6 +22,8 @@ let decoder: Promise<BrowserWindow> | null = null
 function decoderWindow(): Promise<BrowserWindow> {
   decoder ??= (async () => {
     const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })
+    window.webContents.on('will-navigate', (event) => event.preventDefault())
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.on('closed', () => (decoder = null))
     await window.loadURL('data:text/html,<title>decoder</title>')
     return window
@@ -26,11 +32,25 @@ function decoderWindow(): Promise<BrowserWindow> {
 }
 
 async function runInDecoder<T>(bytes: Uint8Array, body: string): Promise<T> {
-  const { webContents } = await decoderWindow()
+  const window = await decoderWindow()
   const base64 = JSON.stringify(Buffer.from(bytes).toString('base64'))
-  return webContents.executeJavaScript(`(async () => {
+  const drawing: Promise<T> = window.webContents.executeJavaScript(`(async () => {
     const raw = Uint8Array.from(atob(${base64}), (c) => c.charCodeAt(0))
-    const picture = await createImageBitmap(new Blob([raw]))
+    const readSvg = async () => {
+      const image = new Image()
+      image.src = URL.createObjectURL(new Blob([raw], { type: 'image/svg+xml' }))
+      try {
+        await image.decode()
+        const ratio = image.naturalHeight / image.naturalWidth || 1
+        const width = Math.max(1, Math.round(Math.min(${THUMB_WIDTH}, ${MAX_SVG_HEIGHT} / ratio)))
+        const canvas = new OffscreenCanvas(width, Math.max(1, Math.round(width * ratio)))
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+        return canvas
+      } finally {
+        URL.revokeObjectURL(image.src)
+      }
+    }
+    const picture = ${isSvg(bytes)} ? await readSvg() : await createImageBitmap(new Blob([raw]))
     const draw = (width, height, background) => {
       const canvas = new OffscreenCanvas(width, height)
       const pen = canvas.getContext('2d')
@@ -50,6 +70,12 @@ async function runInDecoder<T>(bytes: Uint8Array, body: string): Promise<T> {
     }
     ${body}
   })()`)
+  const { promise: tooSlow, reject } = Promise.withResolvers<never>()
+  const limit = setTimeout(() => {
+    reject(new Error('This picture took too long to open.'))
+    window.destroy()
+  }, DECODE_LIMIT_MS)
+  return Promise.race([drawing, tooSlow]).finally(() => clearTimeout(limit))
 }
 
 export async function decodeImage(bytes: Uint8Array): Promise<DecodedImage> {
@@ -75,6 +101,15 @@ export async function decodeImage(bytes: Uint8Array): Promise<DecodedImage> {
     thumbJpeg: new Uint8Array(Buffer.from(decoded.thumb, 'base64')),
     sampleRgba: new Uint8Array(Buffer.from(decoded.sample, 'base64'))
   }
+}
+
+export function smallJpeg(bytes: Buffer): Uint8Array | null {
+  const picture = nativeImage.createFromBuffer(bytes)
+  if (picture.isEmpty()) return null
+  const { width, height } = picture.getSize()
+  const scale = Math.min(1, SMALL_EDGE / Math.max(width, height))
+  const small = scale < 1 ? picture.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }) : picture
+  return small.toJPEG(85)
 }
 
 export async function toPng(bytes: Uint8Array): Promise<Uint8Array> {

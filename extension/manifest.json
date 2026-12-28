@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Crumbs",
+  "description": "Save pictures, videos, sounds and exact parts of pages to Crumbs.",
+  "version": "0.0.0",
+  "minimum_chrome_version": "126",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0jOi/inNuzbkxN8fXvK5LZBYUKYzaWeUgm/4Xtbz5V0KpZiWMLArClJDTsCX5/QE2c4irOWKR9CXF/imX4Sy82GhogWPrLOTj3x2/Kfvn0GwNuyi9RXiHhJSgOu4i4UsSHn/HfEct/Q5ZBnSZwkbK1tsnH/fLgK8s6UBIpQM63eEo+EolVUb1QVvUvCGdY44BXPQWnE1C5ZFhsm/JGy/1DgYGSykVt4hdYXIKZRQND65iogHBMlkZoiVzAouiL4HT/Ua7ncgC9i0ZpACGETb4qaBXiqqUUL4xuzpsryDFNHlC36A2EQdcP/vL1q9KJvT38Zs352RFtNMFWWMmPM/2wIDAQAB",
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
+  "action": { "default_title": "Crumbs", "default_popup": "popup.html", "default_icon": { "16": "icon-16.png", "32": "icon-32.png" } },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["nativeMessaging", "scripting", "activeTab"],
+  "optional_host_permissions": ["<all_urls>"]
+}

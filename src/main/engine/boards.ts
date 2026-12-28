@@ -39,7 +39,7 @@ export class Boards {
   create(name: string, itemIds: readonly string[]): Board {
     const id = randomUUID()
     transaction(this.db, () => {
-      this.db.prepare('INSERT INTO boards (id, name, created_at) VALUES (?, ?, ?)').run(id, cleanName(name), Date.now())
+      this.db.prepare('INSERT INTO boards (id, name, created_at) VALUES (?, ?, ?)').run(id, cleanName(name), this.library.now())
       this.place(id, itemIds)
     })
     return this.board(id)!

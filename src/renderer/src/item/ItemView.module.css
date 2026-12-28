@@ -63,3 +63,20 @@
 .note { width: 100%; box-sizing: border-box; resize: none; field-sizing: content; min-height: 76px; max-height: 240px; }
 .similar span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 textarea.words { height: 60%; border: 0; outline: 0; padding: 0; resize: none; background: none; color: var(--foreground); scrollbar-width: none; }
+.file { display: grid; gap: var(--space-1); justify-items: start; width: min(100%, 420px); box-sizing: border-box; padding: var(--space-10); border-radius: var(--radius-control); background: var(--surface-muted); color: var(--text-secondary); }
+.file p { margin-bottom: var(--space-2); font: 500 var(--text-2xl) / 1.25 var(--font-display); letter-spacing: var(--tracking-display); color: var(--foreground); overflow-wrap: anywhere; user-select: text; }
+.pages { display: flex; justify-content: center; gap: var(--space-2); flex: none; margin: calc(var(--space-4) * -1) var(--space-8) var(--space-6); overflow-x: auto; scrollbar-width: none; padding: 4px; }
+.pages button { width: 88px; height: 56px; flex: none; padding: 0; border-radius: calc(var(--radius-control) - 4px); background: var(--surface-muted); }
+.pages button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--foreground); }
+.pages img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.fixes { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.chip { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: var(--radius-pill); background: var(--surface-muted); }
+.chip:hover { text-decoration: underline; text-underline-offset: 2px; }
+button.private { justify-content: space-between; flex-direction: row-reverse; width: 100%; font-weight: 500; }
+.miniWave { display: block; width: 100%; height: 100%; box-sizing: border-box; padding: 26% 14%; color: var(--text-secondary); }
+.facts { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; color: var(--text-secondary); user-select: text; }
+.measures { display: grid; gap: var(--space-1); margin: 0; }
+.measures div { display: grid; grid-template-columns: 96px 1fr; }
+.measures dt { color: var(--text-secondary); }
+.measures dd { margin: 0; user-select: text; }
+.code { margin: 0; padding: var(--space-3); border-radius: calc(var(--radius-control) - 4px); background: var(--surface-muted); font: 400 var(--text-xs) / 1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; max-height: 240px; overflow: auto; }

@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
 import { problemText } from '@/app/actions'
-import { navigate } from '@/app/route'
+import { navigate, placeRoute } from '@/app/route'
 
 export function useDeleteBoard() {
   const { toast } = useToastStack()
@@ -9,7 +9,7 @@ export function useDeleteBoard() {
     try {
       const detail = await window.crumbs.board(boardId)
       await window.crumbs.deleteBoardKeepingItems(boardId)
-      if (leaveView) navigate({ view: 'boards', boardId: '', item: '' })
+      if (leaveView) navigate(placeRoute('boards'))
       toast({
         title: 'Board deleted', description: 'Its items are still in your library.',
         action: detail ? {

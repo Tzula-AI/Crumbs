@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from 'react'
-import type { HexColor, ItemType } from '@shared/types'
+import type { HexColor } from '@shared/types'
+import { FILTERS } from '@/library/filters'
 
 export interface Route {
-  view: 'library' | 'boards' | 'board'
+  view: 'library' | 'styles' | 'style' | 'review' | 'boards' | 'board' | 'bin'
   boardId: string
+  styleId: string
   q: string
-  type: ItemType | ''
+  kind: string
   color: HexColor | ''
   tag: string
   ask: boolean
@@ -13,19 +15,20 @@ export interface Route {
   settings: boolean
 }
 
-const TYPES: readonly string[] = ['image', 'music', 'link', 'note']
+const PLAIN_VIEWS: readonly string[] = ['styles', 'review', 'boards', 'bin']
 
 export function parseRoute(hash: string): Route {
   const [path = '', search = ''] = hash.replace(/^#\/?/, '').split('?')
   const params = new URLSearchParams(search)
-  const [head, boardId = ''] = path.split('/')
-  const type = params.get('type') ?? ''
+  const [head, id = ''] = path.split('/')
+  const kind = params.get('kind') ?? ''
   const color = params.get('color') ?? ''
   return {
-    view: head === 'board' && boardId ? 'board' : head === 'boards' ? 'boards' : 'library',
-    boardId: head === 'board' ? decodeURIComponent(boardId) : '',
+    view: (head === 'board' || head === 'style') && id ? head : PLAIN_VIEWS.includes(head) ? head as Route['view'] : 'library',
+    boardId: head === 'board' ? decodeURIComponent(id) : '',
+    styleId: head === 'style' ? decodeURIComponent(id) : '',
     q: params.get('q') ?? '',
-    type: TYPES.includes(type) ? (type as ItemType) : '',
+    kind: FILTERS.some(filter => filter.value === kind) ? kind : '',
     color: /^[0-9a-f]{6}$/i.test(color) ? `#${color.toLowerCase()}` : '',
     tag: params.get('tag') ?? '',
     ask: params.has('ask'),
@@ -38,14 +41,14 @@ export function formatRoute(route: Route): string {
   const params = new URLSearchParams()
   if (route.view === 'library') {
     if (route.q) params.set('q', route.q)
-    if (route.type) params.set('type', route.type)
+    if (route.kind) params.set('kind', route.kind)
     if (route.color) params.set('color', route.color.slice(1))
     if (route.tag) params.set('tag', route.tag)
     if (route.ask && route.q) params.set('ask', '1')
   }
   if (route.item) params.set('item', route.item)
   if (route.settings) params.set('settings', '1')
-  const path = route.view === 'board' ? `board/${encodeURIComponent(route.boardId)}` : route.view === 'boards' ? 'boards' : ''
+  const path = route.view === 'board' ? `board/${encodeURIComponent(route.boardId)}` : route.view === 'style' ? `style/${encodeURIComponent(route.styleId)}` : route.view === 'library' ? '' : route.view
   const search = params.toString()
   return `#/${path}${search ? `?${search}` : ''}`
 }
@@ -77,4 +80,16 @@ export function navigate(patch: Partial<Route>, mode: 'push' | 'replace' = 'push
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
-export const LIBRARY_HOME: Partial<Route> = { view: 'library', boardId: '', q: '', type: '', color: '', tag: '', ask: false, item: '' }
+export const LIBRARY_HOME: Partial<Route> = { view: 'library', boardId: '', styleId: '', q: '', kind: '', color: '', tag: '', ask: false, item: '' }
+
+export function placeRoute(view: 'styles' | 'review' | 'boards' | 'bin'): Partial<Route> {
+  return { view, boardId: '', styleId: '', item: '' }
+}
+
+export function boardRoute(boardId: string): Partial<Route> {
+  return { view: 'board', boardId, styleId: '', item: '' }
+}
+
+export function styleRoute(styleId: string): Partial<Route> {
+  return { view: 'style', styleId, boardId: '', item: '' }
+}

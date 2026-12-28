@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { dataMethods, shellMethods, type Reply } from '@shared/ipc'
-import type { CaptureApi, Item, CrumbsApi } from '@shared/types'
+import type { CaptureApi } from '@shared/capture'
+import { connectMethods, dataMethods, shellMethods, type Reply } from '@shared/ipc'
+import type { CrumbsApi, Item } from '@shared/types'
+import { readFile } from './read-file'
 
 async function call(channel: string, ...args: unknown[]): Promise<unknown> {
   const reply: Reply = await ipcRenderer.invoke(channel, ...args)
@@ -16,23 +18,60 @@ function listen<T>(channel: string) {
   }
 }
 
-const remote = Object.fromEntries(
-  [...dataMethods, ...shellMethods].map((name) => [name, (...args: unknown[]) => call(name, ...args)])
-)
+const tell = (channel: string) => (...args: unknown[]): void => {
+  ipcRenderer.send(channel, ...args)
+}
+const ask = (channel: string) => (...args: unknown[]) => call(channel, ...args) as Promise<never>
+
+const remote = Object.fromEntries([...dataMethods, ...shellMethods, ...connectMethods].map((name) => [name, ask(name)]))
 
 const capture: CaptureApi = {
-  open: () => ipcRenderer.send('capture:open'),
-  close: () => ipcRenderer.send('capture:close'),
-  retakeAsArea: () => ipcRenderer.send('capture:area'),
-  playingSong: () => call('capture:song') as ReturnType<CaptureApi['playingSong']>,
-  submit: (input) => call('capture:submit', input) as Promise<Item>,
-  dropOnButton: (input) => call('capture:drop', input) as Promise<Item>,
-  moveButtonBy: (dx, dy) => ipcRenderer.send('capture:move', dx, dy),
-  finishMovingButton: () => ipcRenderer.send('capture:moved'),
-  openLibrary: () => ipcRenderer.send('capture:library'),
-  openMenu: () => ipcRenderer.send('capture:menu'),
-  onOpen: listen('capture:opened'),
-  onSaved: listen('capture:saved')
+  open: tell('capture:open'),
+  overlay: {
+    onOpen: listen('overlay:open'),
+    onExtras: listen('overlay:extras'),
+    onPartsReady: listen('overlay:parts-ready'),
+    onRemoved: listen('overlay:removed'),
+    onFlight: listen('overlay:flight'),
+    onRecording: listen('overlay:recording'),
+    onClear: listen('overlay:clear'),
+    partsAt: ask('overlay:parts'),
+    picture: ask('overlay:picture'),
+    setFrozen: tell('overlay:frozen'),
+    save: tell('overlay:save'),
+    saveDropped: tell('overlay:dropped'),
+    saveFiles: async (files) => ipcRenderer.send('overlay:dropped', await Promise.all(files.map(readFile))),
+    record: tell('overlay:record'),
+    repeatLastArea: tell('overlay:repeat'),
+    undoLastSave: tell('overlay:undo'),
+    setLettersShown: tell('overlay:letters'),
+    finishPages: tell('capture:finish-pages'),
+    close: tell('overlay:close')
+  },
+  dock: {
+    onView: listen('dock:view'),
+    onRecord: listen('dock:record'),
+    onStopRecording: listen('dock:stop-recording'),
+    setSolidAreas: tell('dock:solid'),
+    setPointerOverSolid: tell('dock:over-solid'),
+    recordingStarted: tell('dock:recording-started'),
+    recorded: tell('dock:recorded'),
+    recordingFailed: tell('dock:recording-failed'),
+    cancelRecording: tell('dock:cancel-recording'),
+    hideRecorder: tell('dock:hide-recorder'),
+    changeDraft: tell('dock:draft'),
+    closeNote: tell('dock:close-note'),
+    undoSave: tell('dock:undo'),
+    openSavedItem: tell('dock:open-item'),
+    finishPages: tell('capture:finish-pages'),
+    dismiss: tell('dock:dismiss')
+  },
+  button: {
+    save: ask('button:save'),
+    moveBy: tell('button:move'),
+    finishMoving: tell('button:moved'),
+    openMenu: tell('button:menu')
+  }
 }
 
 const api = {
@@ -40,17 +79,18 @@ const api = {
   platform: process.platform as CrumbsApi['platform'],
   async saveFiles(files: File[], opts?: { boardId?: string; note?: string }) {
     const saved: Item[] = []
-    for (const file of files) {
-      if (!file.type.startsWith('image/')) throw new Error(`${file.name} is not a picture.`)
-      const bytes = new Uint8Array(await file.arrayBuffer())
-      saved.push((await call('save', { kind: 'image', bytes, ...opts })) as Item)
-    }
+    for (const file of files) saved.push((await call('save', { ...(await readFile(file)), ...opts })) as Item)
     return saved
   },
-  startDrag: (id: string) => ipcRenderer.send('drag', id),
+  startDrag: tell('drag'),
   onLibraryChange: listen('library:changed'),
   onNavigateRequest: listen('library:navigate'),
+  onExtensionChange: listen('extension:changed'),
   capture
 } as unknown as CrumbsApi
+
+ipcRenderer.on('media:read', (_event, { request, bytes, mime, name }: { request: string; bytes: Uint8Array<ArrayBuffer>; mime: string; name: string }) => {
+  void readFile(new File([bytes], name, { type: mime })).then((input) => ipcRenderer.send('media:facts', request, input))
+})
 
 contextBridge.exposeInMainWorld('crumbs', api)

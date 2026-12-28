@@ -1,13 +1,25 @@
 import type { SaveInput } from '@shared/types'
 
-export async function readDropped(data: DataTransfer): Promise<SaveInput | null> {
-  const picture = [...data.files].find((file) => file.type.startsWith('image/'))
-  const html = data.getData('text/html')
-  const link = data.getData('text/uri-list').split('\n').find((line) => /^https?:/i.test(line))
+const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+export interface Dropped {
+  files: File[]
+  inputs: SaveInput[]
+}
+
+export async function readDropped(data: DataTransfer): Promise<Dropped> {
+  const files = [...data.files]
+  const link = data.getData('text/uri-list').split(/\r?\n/).find((line) => /^https?:/i.test(line))?.trim()
   const text = data.getData('text/plain').trim()
-  if (picture) return { kind: 'image', bytes: new Uint8Array(await picture.arrayBuffer()), pageUrl: link }
-  const source = html && new DOMParser().parseFromString(html, 'text/html').querySelector('img')?.src
-  if (source && /^https?:/i.test(source)) return { kind: 'url', url: source }
-  if (link) return { kind: 'url', url: link.trim() }
-  return text ? { kind: 'text', text } : null
+  const html = data.getData('text/html')
+  const page = html ? new DOMParser().parseFromString(html, 'text/html').body : null
+  const webPicture = page && !page.textContent?.trim() ? page.querySelector('img')?.src : undefined
+  if (webPicture && files.length === 1 && PICTURES.has(files[0].type)) {
+    const bytes = new Uint8Array(await files[0].arrayBuffer())
+    return { files: [], inputs: [{ kind: 'image', bytes, pageUrl: link }] }
+  }
+  if (files.length) return { files, inputs: [] }
+  if (webPicture && /^https?:/i.test(webPicture)) return { files, inputs: [{ kind: 'url', url: webPicture }] }
+  if (link) return { files, inputs: [{ kind: 'url', url: link }] }
+  return { files, inputs: text ? [{ kind: 'text', text }] : [] }
 }

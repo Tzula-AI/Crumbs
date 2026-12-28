@@ -1,8 +1,14 @@
 export const dataMethods = [
   'query', 'get', 'similar', 'ask', 'mostUsedTags', 'save', 'update', 'moveToBin', 'restoreFromBin', 'retryAi',
+  'deleteForever', 'emptyBin', 'addPages', 'styles', 'style', 'createStyle', 'updateStyle', 'deleteStyleKeepingItems', 'addToStyle',
+  'removeFromStyle', 'styleSuggestion', 'acceptStyle', 'declineStyle', 'reopenStyle', 'storage',
   'boards', 'board', 'createBoard', 'renameBoard', 'deleteBoardKeepingItems', 'addToBoard', 'removeFromBoard',
   'setPlacements', 'settings', 'updateSettings', 'checkAiConnection',
-  'signInToAi', 'cancelAiSignIn', 'signOutOfAi'
+  'signInToAi', 'cancelAiSignIn', 'signOutOfAi', 'localSearchStatus', 'turnOnLocalSearch', 'turnOffLocalSearch'
+] as const
+
+export const connectMethods = [
+  'extensionStatus', 'setExtensionOn', 'showExtensionFolder', 'agentConnection', 'setAgentHttpOn', 'makeAgentToken', 'revokeAgentToken'
 ] as const
 
 export const shellMethods = ['exportBoard', 'screenPermission', 'openScreenPermissionSettings', 'openUrl', 'copyImage'] as const

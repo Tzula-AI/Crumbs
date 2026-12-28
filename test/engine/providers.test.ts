@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { providerPresets } from '@shared/providers'
 import type { SettingsPatch } from '@shared/types'
 import {
+  copyV3Library,
   eventually,
   exampleAi,
   fakeAi,
@@ -356,12 +357,10 @@ test('a picture is read without embeddings', async () => {
 })
 
 test('settings from before services could be chosen keep their server and key', async () => {
-  const first = await space.open()
-  await first.updateSettings({ ...otherAi, aiKey: 'old-key' } satisfies SettingsPatch)
-  await first.close()
+  copyV3Library(space.dir)
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  db.prepare(`INSERT INTO settings (name, value) VALUES ('aiKey', ?)`).run(new TextEncoder().encode('yek-dlo'))
   db.exec(`
-    UPDATE settings SET name = 'aiKey' WHERE name = 'aiKey:other';
     UPDATE settings SET value = '{"aiEnabled":true,"aiBaseUrl":"https://old.example/v1","aiModel":"old-model","embedModel":"embed","theme":"dark"}'
       WHERE name = 'preferences';
     PRAGMA user_version = 2;

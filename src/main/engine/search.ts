@@ -3,10 +3,12 @@ import type { Item, Query, QueryResult } from '@shared/types'
 import type { Enricher } from './ai/enricher'
 import { colorCloseness, hexToLab, paletteCloseness, type Lab } from './colors'
 import type { ItemRow, Library } from './library'
+import type { LocalSearch } from './local'
 import { normalizeTag } from './text'
 import type { Scored, Vectors } from './vectors'
 
 interface Filter {
+  scope: string
   where: string
   values: string[]
 }
@@ -15,16 +17,24 @@ const defaultLimit = 100
 const maxLimit = 5000
 const queryVectorWaitMs = 1200
 const relatedWordsWaitMs = 1500
+const localVectorWaitMs = 1500
 const questionVectorWaitMs = 5000
 const rankFusionOffset = 60
 const minMeaningScore = 0.24
 const minAlikeScore = 0.4
+const minLocalScore = 0.045
+const localReach = 0.6
+const minLookAlikeScore = 0.6
 const minRelatedShare = 0.3
 const minAlikeWithoutVectors = 0.2
 const paletteWeight = 0.25
-const columnWeights = '10, 6, 3, 5, 6, 2, 1.5, 1'
+const columnWeights = '10, 6, 3, 5, 6, 2, 1.5, 1, 5'
 const wordPattern = /[\p{L}\p{N}\p{M}]+/gu
-const everythingVisible: Filter = { where: 'binned_at IS NULL', values: [] }
+const visible = 'binned_at IS NULL'
+const binned = 'binned_at IS NOT NULL'
+const everythingIn = (scope: string): Filter => ({ scope, where: scope, values: [] })
+const everythingVisible = everythingIn(visible)
+const everythingForAi = everythingIn(`${visible} AND is_private = 0`)
 
 const fillerWords = new Set(
   `a about all an and any are as at be been but by can did do does find for from get give had has have how i in is it its
@@ -37,7 +47,8 @@ export class Search {
     private readonly db: DatabaseSync,
     private readonly library: Library,
     private readonly vectors: Vectors,
-    private readonly enricher: Enricher
+    private readonly enricher: Enricher,
+    private readonly local: LocalSearch
   ) {}
 
   async query(query: Query): Promise<QueryResult> {
@@ -72,49 +83,62 @@ export class Search {
     const others = this.newest(everythingVisible).filter((seq) => seq !== row.seq)
     const space = this.enricher.vectorSpace()
     const vector = this.vectors.get(space, row.seq)
-    const alike = vector
+    const lookAlikes = this.local.similarTo(row.seq, new Set(others)).filter(({ score }) => score >= minLookAlikeScore)
+    const known = vector
       ? aboveNoise(this.vectors.closest(space, vector, others), minAlikeScore)
       : this.alikeByTagsAndColors(row)
+    const alike = lookAlikes.length ? fuse([known, lookAlikes.map(({ seq }) => seq)]) : known
     return this.library.itemsInOrder(alike.slice(0, clamp(limit, 0, maxLimit)))
   }
 
   async forQuestion(question: string, limit: number): Promise<Item[]> {
-    const [wanted, relatedWords] = await Promise.all([
+    const [wanted, relatedWords, looks] = await Promise.all([
       this.enricher.queryVector(question, questionVectorWaitMs),
-      this.enricher.wordsRelatedTo(question, questionVectorWaitMs)
+      this.enricher.wordsRelatedTo(question, questionVectorWaitMs),
+      this.matchingLooks(question, questionVectorWaitMs, everythingForAi)
     ])
     const meaning = wanted
-      ? this.vectors.closest(wanted.space, wanted.vector, this.newest(everythingVisible)).slice(0, limit)
+      ? this.vectors.closest(wanted.space, wanted.vector, this.newest(everythingForAi)).slice(0, limit)
       : []
-    const words = this.matchingWords(question, 'any', everythingVisible)
-    const related = this.relatedMatches(relatedWords ?? [], everythingVisible)
-    return this.library.itemsInOrder(fuse([meaning.map(({ seq }) => seq), words, related]).slice(0, limit))
+    const words = this.matchingWords(question, 'any', everythingForAi)
+    const related = this.relatedMatches(relatedWords ?? [], everythingForAi)
+    return this.library.itemsInOrder(fuse([meaning.map(({ seq }) => seq), words, related, looks ?? []]).slice(0, limit))
   }
 
   newestItems(limit: number): Item[] {
-    return this.library.itemsInOrder(this.newest(everythingVisible, limit))
+    return this.library.itemsInOrder(this.newest(everythingForAi, limit))
   }
 
   private newest(filter: Filter, limit = -1, offset = 0): number[] {
     const rows = this.db
-      .prepare(`SELECT seq FROM items WHERE ${filter.where} ORDER BY created_at DESC, seq DESC LIMIT ? OFFSET ?`)
+      .prepare(`SELECT seq FROM items WHERE ${filter.where} ORDER BY ${filter.scope === binned ? 'binned_at' : 'created_at'} DESC, seq DESC LIMIT ? OFFSET ?`)
       .all(...filter.values, limit, offset) as { seq: number }[]
     return rows.map(({ seq }) => seq)
   }
 
   private async matchingText(text: string, filter: Filter): Promise<number[]> {
-    const [wanted, relatedWords] = await Promise.all([
+    const [wanted, relatedWords, looks] = await Promise.all([
       this.enricher.queryVector(text, queryVectorWaitMs),
-      this.enricher.wordsRelatedTo(text, relatedWordsWaitMs)
+      this.enricher.wordsRelatedTo(text, relatedWordsWaitMs),
+      this.matchingLooks(text, localVectorWaitMs, filter)
     ])
     const direct = this.matchingWords(text, 'all', filter)
     if (wanted) {
       const allowed = new Set(this.newest(filter))
-      const closest = this.vectors.closest(wanted.space, wanted.vector, this.newest(everythingVisible))
-      return fuse([direct, aboveNoise(closest, minMeaningScore).filter((seq) => allowed.has(seq))])
+      const closest = this.vectors.closest(wanted.space, wanted.vector, this.newest(everythingIn(filter.scope)))
+      return fuse([direct, aboveNoise(closest, minMeaningScore).filter((seq) => allowed.has(seq)), looks ?? []])
     }
+    if (looks?.length) return [...new Set([...fuse([direct, looks]), ...this.relatedMatches(relatedWords ?? [], filter)])]
     if (relatedWords) return [...new Set([...direct, ...this.relatedMatches(relatedWords, filter)])]
     return direct.length ? direct : this.matchingWords(text, 'any', filter)
+  }
+
+  private async matchingLooks(text: string, waitMs: number, filter: Filter): Promise<number[] | null> {
+    const closest = await this.local.closestTo(text, waitMs, new Set(this.newest(everythingIn(filter.scope))))
+    if (!closest?.length) return closest && []
+    const allowed = new Set(this.newest(filter))
+    const cutOff = Math.max(minLocalScore, closest[0].score * localReach)
+    return closest.filter(({ seq, score }) => score >= cutOff && allowed.has(seq)).map(({ seq }) => seq)
   }
 
   private matchingWords(text: string, need: 'all' | 'any', filter: Filter): number[] {
@@ -125,7 +149,7 @@ export class Search {
     const phrases = words.map((word) => (word.match(wordPattern) ?? []).join(' ')).filter(Boolean)
     if (!phrases.length) return []
     const anyPhrase = phrases.map((phrase) => `"${phrase}"`).join(' OR ')
-    const matches = this.bestMatches(`{title note summary tags artist} : (${anyPhrase})`, everythingVisible)
+    const matches = this.bestMatches(`{title note summary tags artist details} : (${anyPhrase})`, everythingIn(filter.scope))
     const allowed = new Set(this.newest(filter))
     return matches
       .filter(({ seq, score }) => allowed.has(seq) && score >= matches[0].score * minRelatedShare)
@@ -201,11 +225,16 @@ export function wordQuery(text: string, need: 'all' | 'any'): string {
 }
 
 function filterFor(query: Query): Filter {
-  const conditions = [everythingVisible.where]
+  const scope = query.isInBin ? binned : visible
+  const conditions = [scope]
   const values: string[] = []
   if (query.type) {
     conditions.push('type = ?')
     values.push(query.type)
+  }
+  if (query.types?.length) {
+    conditions.push('type IN (SELECT value FROM json_each(?))')
+    values.push(JSON.stringify(query.types))
   }
   if (query.tag) {
     conditions.push('EXISTS (SELECT 1 FROM json_each(items.tags) WHERE value = ?)')
@@ -215,7 +244,11 @@ function filterFor(query: Query): Filter {
     conditions.push('seq IN (SELECT item_seq FROM placements WHERE board_id = ?)')
     values.push(query.boardId)
   }
-  return { where: conditions.join(' AND '), values }
+  if (query.styleId) {
+    conditions.push('seq IN (SELECT item_seq FROM style_items WHERE style_id = ?)')
+    values.push(query.styleId)
+  }
+  return { scope, where: conditions.join(' AND '), values }
 }
 
 function aboveNoise(scored: Scored[], floor: number): number[] {
@@ -230,7 +263,7 @@ function fuse(rankings: number[][]): number[] {
   for (const ranking of rankings) {
     ranking.forEach((seq, rank) => scores.set(seq, (scores.get(seq) ?? 0) + 1 / (rankFusionOffset + rank)))
   }
-  return [...scores].sort((one, other) => other[1] - one[1] || other[0] - one[0]).map(([seq]) => seq)
+  return [...scores].sort((one, other) => other[1] - one[1]).map(([seq]) => seq)
 }
 
 function clamp(value: number, min: number, max: number): number {

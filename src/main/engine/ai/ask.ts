@@ -1,4 +1,5 @@
 import type { Answer, Item } from '@shared/types'
+import type { Privacy } from '../privacy'
 import type { Search } from '../search'
 import type { AiClient } from './client'
 import { parseJsonObject } from './json'
@@ -19,7 +20,7 @@ Use the saved dates and the current date for questions about time.
 Reply with one JSON object and nothing else:
 {"answer": "the answer", "ids": ["ids of the items the answer is about, best first"]}`
 
-export async function ask(client: AiClient, search: Search, question: string): Promise<Answer> {
+export async function ask(client: AiClient, search: Search, privacy: Privacy, question: string): Promise<Answer> {
   const relevant = await search.forQuestion(question, maxRelevantItems)
   const needsRecent = timeWords.test(question) || relevant.length < maxRecentItems
   const recent = needsRecent ? search.newestItems(maxRecentItems) : []
@@ -33,7 +34,9 @@ export async function ask(client: AiClient, search: Search, question: string): P
     question
   })
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reply = await client.chat({ system: instructions, content, maxAnswerTokens: 1000 })
+    const reply = await privacy.whileShared(items.map(({ id }) => id), (stopped) =>
+      client.chat({ system: instructions, content, maxAnswerTokens: 1000, stopped })
+    )
     const fields = parseJsonObject(reply)
     if (typeof fields?.answer !== 'string' || !fields.answer.trim()) continue
     const ids = Array.isArray(fields.ids) ? new Set(fields.ids.map(String)) : new Set<string>()

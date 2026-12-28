@@ -1,6 +1,7 @@
 import type { ChatGptSession } from '../signin/session'
 import { TemporaryError } from '../worker'
 import {
+  lifetimeOf,
   readBody,
   requireAlive,
   sendToAi,
@@ -46,15 +47,16 @@ export class ChatGptClient implements AiClient {
   }
 
   private async respond(request: ChatRequest): Promise<string> {
+    const lifetime = lifetimeOf(this, request.stopped)
     const token = await this.session.accessToken()
-    let response = await this.send(request, token)
+    let response = await this.send(request, token, lifetime)
     if (response.status === 401) {
       void response.body?.cancel().catch(() => undefined)
-      response = await this.send(request, await this.session.accessToken(token))
+      response = await this.send(request, await this.session.accessToken(token), lifetime)
     }
-    if (response.ok) return this.readAnswer(response)
+    if (response.ok) return this.readAnswer(response, lifetime)
 
-    const refusal = refusalOf(response, await readBody(response, this.lifetime))
+    const refusal = refusalOf(response, await readBody(response, lifetime))
     if (this.sendsEffort && fieldRefused(refusal) === 'reasoning_effort') {
       this.sendsEffort = false
       return this.respond(request)
@@ -62,7 +64,7 @@ export class ChatGptClient implements AiClient {
     throw failureFor(refusal, { ...this.settings, model: this.model })
   }
 
-  private send({ system, content }: ChatRequest, token: string): Promise<Response> {
+  private send({ system, content }: ChatRequest, token: string, lifetime: AbortSignal): Promise<Response> {
     const parts: ChatPart[] = typeof content === 'string' ? [{ type: 'text', text: content }] : content
     const body = {
       model: this.model,
@@ -72,14 +74,14 @@ export class ChatGptClient implements AiClient {
       store: false,
       stream: true
     }
-    return sendToAi(this.fetcher, `${this.settings.baseUrl}/responses`, token, body, this.lifetime, timeoutMs)
+    return sendToAi(this.fetcher, `${this.settings.baseUrl}/responses`, token, body, lifetime, timeoutMs)
   }
 
-  private async readAnswer(response: Response): Promise<string> {
+  private async readAnswer(response: Response, lifetime: AbortSignal): Promise<string> {
     let text = ''
     try {
       for await (const event of eventsOf(response)) {
-        requireAlive(this.lifetime)
+        requireAlive(lifetime)
         if (event.type === 'response.output_text.delta') text += String(event.delta ?? '')
         if (event.type === 'response.completed') return text
         if (event.type === 'response.incomplete') throw new Error('The AI answer was cut short. Try again.')
@@ -92,7 +94,7 @@ export class ChatGptClient implements AiClient {
         }
       }
     } catch (error) {
-      requireAlive(this.lifetime)
+      requireAlive(lifetime)
       throw error instanceof TypeError || (error as Error).name === 'TimeoutError' ? unreachable() : error
     }
     throw new TemporaryError('The AI answer was cut short. Try again.')

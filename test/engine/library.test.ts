@@ -160,15 +160,17 @@ test('one change notice covers a burst of changes', async () => {
 
 test('settings survive a restart, never reveal the key and refuse bad values', async () => {
   const engine = await space.open()
-  expect(await engine.settings()).toMatchObject({ shortcutCapture: 'Alt+Shift+S', theme: 'system', hasKey: false })
-  const updated = await engine.updateSettings({ theme: 'dark', aiProvider: 'openai', aiKey: 'secret-key-value', shortcutArea: 'Control+Shift+4' })
-  expect(updated).toMatchObject({ theme: 'dark', hasKey: true, shortcutArea: 'Control+Shift+4' })
+  expect(await engine.settings()).toMatchObject({ shortcutCapture: 'CommandOrControl+Shift+1', theme: 'system', hasKey: false })
+  const changes = { theme: 'dark', shortcutCapture: 'Control+Shift+4', agentAccess: 'read', hasFinishedSetup: true } as const
+  const updated = await engine.updateSettings({ ...changes, aiProvider: 'openai', aiKey: 'secret-key-value' })
+  expect(updated).toMatchObject({ ...changes, hasKey: true })
   expect(JSON.stringify(updated)).not.toContain('secret-key-value')
 
-  await expect(engine.updateSettings({ shortcutArea: 'S' })).rejects.toThrow('shortcut')
-  await expect(engine.updateSettings({ shortcutArea: 'Alt+Shift+S' })).rejects.toThrow('already in use')
+  await expect(engine.updateSettings({ shortcutCapture: 'S' })).rejects.toThrow('shortcut')
+  await expect(engine.updateSettings({ shortcutCapture: 'Alt+Shift+F' })).rejects.toThrow('already in use')
   await expect(engine.updateSettings({ ...otherAi, aiBaseUrl: 'file:///etc' })).rejects.toThrow('web address')
   await expect(engine.updateSettings({ theme: 'pink' as 'dark' })).rejects.toThrow()
+  await expect(engine.updateSettings({ agentAccess: 'all' as 'read' })).rejects.toThrow()
   await engine.close()
 
   const reopened = await space.open()

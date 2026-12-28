@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A long read</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; background: #fff; }
+  header { position: sticky; top: 0; height: 60px; background: #ff0000; z-index: 2; }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; height: 40px; background: #00ff00; }
+  section { height: 500px; }
+</style>
+<header></header>
+<nav></nav>
+<script>
+  for (let index = 0; index < 8; index++) {
+    const section = document.createElement('section')
+    section.style.background = `rgb(${index * 30}, 40, ${255 - index * 30})`
+    document.body.append(section)
+  }
+</script>

@@ -1,104 +1,378 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron } from 'playwright'
+import { openPrivateDesktop } from './private-desktop.mjs'
 
 const shots = join(import.meta.dirname, 'shots')
 await mkdir(shots, { recursive: true })
 const userData = await mkdtemp(join(tmpdir(), 'crumbs-e2e-'))
 const packaged = process.env.CRUMBS_APP
-
-const launch = async () => {
-  const app = await _electron.launch({
-    ...(packaged ? { executablePath: packaged, args: [] } : { args: [...(process.platform === 'linux' ? ['--disable-gpu'] : []), join(import.meta.dirname, '..')] }),
-    env: { ...process.env, CRUMBS_USER_DATA: userData }
-  })
-  const page = async (part) => {
-    for (let i = 0; i < 100; i++) {
-      const match = app.windows().find((window) => window.url().includes(part))
-      if (match) return match
-      await new Promise((done) => setTimeout(done, 100))
-    }
-    throw new Error(`No ${part} window`)
-  }
-  return { app, library: await page('library.html'), button: await page('#button'), panel: await page('#panel') }
-}
+const appDir = process.env.CRUMBS_APP_DIR ?? join(import.meta.dirname, '..')
+const desktop = process.platform === 'linux' ? await openPrivateDesktop() : null
+const PAGE = { x: 120, y: 60 }
+const errors = []
 
 const until = async (what, check) => {
-  for (let i = 0; i < 100; i++) {
+  for (let tries = 0; tries < 100; tries++) {
     const value = await check()
     if (value) return value
-    await new Promise((done) => setTimeout(done, 100))
+    await sleep(100)
   }
   throw new Error(`Timed out: ${what}`)
 }
+
 const step = async (name, run) => {
   const started = performance.now()
   await run()
   console.log(`ok  ${name} (${Math.round(performance.now() - started)} ms)`)
 }
 
-let session = await launch()
-const errors = []
-for (const window of [session.library, session.button, session.panel]) {
-  window.on('pageerror', (error) => errors.push(error.message))
-  window.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+const launch = async () => {
+  const args = process.platform === 'linux' ? ['--disable-gpu', '--password-store=basic', ...(process.env.CRUMBS_NO_SANDBOX ? ['--no-sandbox'] : [])] : []
+  const app = await _electron.launch({
+    ...(packaged ? { executablePath: packaged, args } : { args: [...args, appDir] }),
+    env: { ...(desktop?.env ?? process.env), CRUMBS_USER_DATA: userData }
+  })
+  const page = async (part) => {
+    const window = await until(`${part} window`, () => app.windows().find((candidate) => candidate.url().includes(part)))
+    window.on('pageerror', (error) => errors.push(`${part}: ${error.message}`))
+    window.on('console', (message) => message.type() === 'error' && errors.push(`${part}: ${message.text()}`))
+    return window
+  }
+  return { app, library: await page('library.html'), button: await page('#button'), overlay: await page('#overlay'), dock: await page('#dock') }
 }
+
+let session = await launch()
 const items = (query = {}) => session.library.evaluate((q) => window.crumbs.query(q), query)
-const panelVisible = () => session.app.evaluate(({ BrowserWindow }) =>
-  BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#panel')).isVisible())
+const newest = async () => (await items({ limit: 1 })).items[0]
+const isShown = (part) => session.app.evaluate(({ BrowserWindow }, wanted) => {
+  const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().includes(wanted))
+  return window.isVisible() && window.getOpacity() > 0
+}, part)
+const screenShot = (name) => {
+  if (!desktop) return
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'x11grab', '-video_size', '1440x900', '-i', desktop.env.DISPLAY, '-frames:v', '1', join(shots, `${name}.png`)], { env: desktop.env })
+  } catch (error) {
+    console.log(`    no screenshot of ${name}: ${error.message}`)
+  }
+}
+
+const press = (key) => (desktop ? desktop.input('key', key) : session.overlay.keyboard.press(key.replace('Return', 'Enter')))
+const pointAt = async (x, y) => {
+  if (desktop) desktop.input('mousemove', PAGE.x + x, PAGE.y + y)
+  else await session.overlay.mouse.move(PAGE.x + x, PAGE.y + y)
+  await sleep(150)
+}
+const mouse = async (action) => {
+  if (desktop) desktop.input(action === 'down' ? 'mousedown' : 'mouseup', 1)
+  else await session.overlay.mouse[action]()
+}
+const click = async (x, y) => {
+  await pointAt(x, y)
+  await mouse('down')
+  await mouse('up')
+}
+const drag = async (from, to) => {
+  await pointAt(...from)
+  await mouse('down')
+  await pointAt((from[0] + to[0]) / 2, (from[1] + to[1]) / 2)
+  await pointAt(...to)
+  await mouse('up')
+}
+const openOverlay = async () => {
+  if (desktop) press('ctrl+shift+1')
+  else await session.button.evaluate(() => window.crumbs.capture.open())
+  await session.overlay.locator('.bar').waitFor()
+  await until('overlay shown', () => isShown('#overlay'))
+  await sleep(250)
+}
+const closeNote = async (note = '') => {
+  await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
+  await until('note focused', () => session.dock.evaluate(() => document.hasFocus() && document.activeElement?.tagName === 'INPUT'))
+  if (note) await session.dock.keyboard.type(note)
+  if (desktop) press('Return')
+  else await session.dock.keyboard.press('Enter')
+  await until('overlay gone', async () => !(await isShown('#overlay')))
+}
+const pixelsOf = (address) => session.library.evaluate(async (url) => {
+  const bitmap = await createImageBitmap(await (await fetch(url)).blob())
+  const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')
+  pen.drawImage(bitmap, 0, 0)
+  return { width: bitmap.width, height: bitmap.height, rgba: [...pen.getImageData(0, 0, bitmap.width, bitmap.height).data] }
+}, address)
+const openTestPage = () => session.app.evaluate(async ({ BrowserWindow }, { file, at }) => {
+  const window = new BrowserWindow({ ...at, width: 1000, height: 700, frame: false, title: 'Crumbs test page', webPreferences: { backgroundThrottling: false } })
+  await window.loadFile(file)
+  window.show()
+}, { file: join(import.meta.dirname, 'page.html'), at: PAGE })
+const inTestPage = (code) => session.app.evaluate(({ BrowserWindow }, script) =>
+  BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('page.html')).webContents.executeJavaScript(script, true), code)
+const countOf = async () => (await items()).total
 
 try {
-  const mac = process.platform === 'darwin'
   const permission = await session.library.evaluate(() => window.crumbs.screenPermission())
   console.log(`screen permission: ${permission}`)
+  const canCapture = ['granted', 'not-needed'].includes(permission)
+  const captureStep = canCapture ? step : async (name) => console.log(`--  ${name} (no screen permission)`)
+  await openTestPage()
+  await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).hide())
+  await sleep(800)
 
-  await step('the button opens the field, ready to type', async () => {
-    await session.button.getByRole('button').click()
-    await session.panel.getByRole('textbox', { name: 'Note' }).waitFor()
-    await until('panel shown', panelVisible)
-    await until('field focused', () => session.panel.evaluate(() => document.activeElement?.tagName === 'INPUT'))
-    await session.panel.waitForTimeout(500)
-    await session.panel.screenshot({ path: join(shots, 'panel.png'), omitBackground: true })
+  if (!canCapture) await step('without permission the shortcut says so', async () => {
+    await session.button.evaluate(() => window.crumbs.capture.open())
+    await session.dock.getByRole('button', { name: 'Allow access' }).waitFor()
   })
 
-  const hasShot = await session.panel.getByRole('button', { name: 'Remove picture' }).isVisible()
-  if (!mac) assert.ok(hasShot)
-  await step(`Enter saves ${hasShot ? 'the screen with the note' : 'the note'}`, async () => {
-    await session.panel.keyboard.type('warm office light')
-    await session.panel.keyboard.press('Enter')
-    await until('saved', async () => (await items()).total === 1)
-    const [item] = (await items({ text: 'office' })).items
-    assert.equal(item.type, hasShot ? 'image' : 'note')
-    if (hasShot) {
-      assert.equal(item.note, 'warm office light')
-      assert.ok(item.width > 600 && item.colorsByDominance.length > 0)
-      const loaded = await session.library.evaluate(async (url) => (await createImageBitmap(await (await fetch(url)).blob())).width, item.image)
-      assert.equal(loaded, item.width)
+  await captureStep('the shortcut opens the overlay and outlines the part under the pointer', async () => {
+    if (desktop) desktop.input('mousemove', PAGE.x + 100, PAGE.y + 100)
+    await openOverlay()
+    await pointAt(160, 120)
+    await session.overlay.locator('.part').waitFor()
+    screenShot('overlay')
+    await session.overlay.locator('.bar kbd').first().waitFor()
+  })
+
+  await captureStep('a click saves the detected part with its note', async () => {
+    await click(160, 120)
+    await closeNote('warm office light')
+    const item = await until('note kept', async () => (await items({ text: 'warm office' })).items[0])
+    assert.equal(item.type, 'image')
+    assert.ok(Math.abs(item.width - 260) <= 2 && Math.abs(item.height - 140) <= 2, `${item.width}x${item.height}`)
+    const { rgba } = await pixelsOf(item.image)
+    const middle = (Math.floor(item.height / 2) * item.width + Math.floor(item.width / 2)) * 4
+    assert.deepEqual(rgba.slice(middle, middle + 3), [0x27, 0x43, 0xd8])
+  })
+
+  await captureStep('scrolling up takes the bigger part around it', async () => {
+    await openOverlay()
+    await pointAt(160, 125)
+    await session.overlay.locator('.part').waitFor()
+    if (desktop) desktop.input('click', 4)
+    else await session.overlay.mouse.wheel(0, -100)
+    await session.overlay.locator('.part-label span[data-on]').nth(0).waitFor()
+    await sleep(250)
+    screenShot('bigger-part')
+    await click(160, 126)
+    await closeNote()
+    const item = await newest()
+    assert.ok(Math.abs(item.width - 300) <= 2 && Math.abs(item.height - 260) <= 2, `${item.width}x${item.height}`)
+  })
+
+  await captureStep('a drag saves exactly that area', async () => {
+    await openOverlay()
+    await drag([420, 70], [600, 220])
+    await closeNote()
+    const item = await newest()
+    assert.deepEqual([item.width, item.height], [180, 150])
+    const { rgba } = await pixelsOf(item.image)
+    let wrong = 0
+    for (let y = 0; y < 150; y++) {
+      for (let x = 0; x < 180; x++) {
+        const at = (y * 180 + x) * 4
+        const wanted = [x + 20, y + 30, ((x + 20) * 7 + (y + 30) * 13) & 255]
+        if (wanted.some((value, channel) => Math.abs(rgba[at + channel] - value) > (desktop ? 0 : 3))) wrong++
+      }
     }
-    await until('panel hidden again', async () => !(await panelVisible()))
+    assert.equal(wrong, 0)
   })
 
-  await step('Escape closes without saving', async () => {
-    await session.button.getByRole('button').click()
-    await until('panel shown', panelVisible)
-    await session.panel.getByRole('textbox', { name: 'Note' }).waitFor()
-    await session.panel.keyboard.press('Escape')
-    await until('panel hidden', async () => !(await panelVisible()))
-    assert.equal((await items()).total, 1)
+  await captureStep('R repeats the last area', async () => {
+    const before = await countOf()
+    await openOverlay()
+    await session.overlay.getByText('Repeat last').waitFor()
+    press('r')
+    await closeNote()
+    const item = await newest()
+    assert.deepEqual([await countOf(), item.width, item.height], [before + 1, 180, 150])
   })
 
-  await step('closing the field with the menu does not break capture or keep the old note', async () => {
-    await session.button.getByRole('button').click()
-    await session.panel.getByRole('textbox', { name: 'Note' }).fill('left behind')
-    await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#panel')).close())
-    await until('panel hidden', async () => !(await panelVisible()))
-    await session.button.getByRole('button').click()
-    await until('panel shown again', panelVisible)
-    await until('empty note', async () => (await session.panel.getByRole('textbox', { name: 'Note' }).inputValue()) === '')
-    await session.panel.keyboard.press('Escape')
-    await until('panel hidden', async () => !(await panelVisible()))
+  await captureStep('E freezes what was on the screen', async () => {
+    await openOverlay()
+    press('e')
+    await session.overlay.locator('.still').waitFor()
+    await inTestPage(`document.getElementById('swatch').style.background = '#ff0000'`)
+    await sleep(200)
+    await click(160, 120)
+    await closeNote()
+    const { width, height, rgba } = await pixelsOf((await newest()).image)
+    const middle = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4
+    assert.deepEqual(rgba.slice(middle, middle + 3), [0x27, 0x43, 0xd8])
+    await inTestPage(`document.getElementById('swatch').style.background = '#2743d8'`)
+  })
+
+  await captureStep('the magnifier saves the colour under the pointer', async () => {
+    await openOverlay()
+    press('c')
+    await pointAt(200, 100)
+    await session.overlay.getByText('#2743D8').waitFor()
+    screenShot('colour')
+    await click(200, 100)
+    await closeNote()
+    const item = await newest()
+    assert.deepEqual([item.type, item.colorsByDominance[0]], ['colour', '#2743d8'])
+  })
+
+  await captureStep('undo takes back the save, in the field and later in the overlay', async () => {
+    const before = await countOf()
+    await openOverlay()
+    await click(160, 120)
+    await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
+    await until('note focused', () => session.dock.evaluate(() => document.hasFocus()))
+    if (desktop) press('ctrl+z')
+    else await session.dock.keyboard.press('ControlOrMeta+z')
+    await session.dock.getByText('Removed').waitFor()
+    await until('taken back', async () => (await countOf()) === before)
+    await openOverlay()
+    press('z')
+    await session.overlay.getByText('Removed').waitFor()
+    await until('last save taken back', async () => (await countOf()) === before - 1)
+    press('Escape')
+    await until('overlay gone', async () => !(await isShown('#overlay')))
+  })
+
+  await captureStep('Shift-click keeps adding pages to one save', async () => {
+    const before = await countOf()
+    for (const pages of [1, 2, 3]) {
+      await openOverlay()
+      await pointAt(160, 120 + pages)
+      if (desktop) desktop.input('keydown', 'shift', 'click', '1', 'keyup', 'shift')
+      else await session.overlay.keyboard.down('Shift').then(() => click(160, 120)).then(() => session.overlay.keyboard.up('Shift'))
+      await until(`${pages} pages waiting`, async () => (await session.dock.locator('.pages .thumb').count()) === pages)
+    }
+    screenShot('pages')
+    await session.dock.getByRole('button', { name: 'Done' }).click()
+    const item = await until('pages kept', async () => {
+      const saved = await newest()
+      return saved.pages.length === 2 && saved
+    })
+    assert.equal(await countOf(), before + 1)
+    const { width } = await pixelsOf(item.pages[1].image)
+    assert.equal(width, item.pages[1].width)
+  })
+
+  await captureStep('Tab puts the save on a new board', async () => {
+    await openOverlay()
+    await click(160, 120)
+    await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
+    await until('note focused', () => session.dock.evaluate(() => document.hasFocus()))
+    await session.dock.keyboard.type('for the fair')
+    await session.dock.keyboard.press('Tab')
+    await session.dock.keyboard.type('Posters')
+    await sleep(200)
+    screenShot('boards')
+    await session.dock.keyboard.press('Enter')
+    await session.dock.getByRole('button', { name: 'On Posters' }).waitFor()
+    await closeNote()
+    await until('on the board', async () => (await session.library.evaluate(() => window.crumbs.boards())).some(({ name, count }) => name === 'Posters' && count === 1))
+    assert.equal((await newest()).note, 'for the fair')
+  })
+
+  await captureStep('four idle seconds keep the save and its note', async () => {
+    await openOverlay()
+    await click(160, 120)
+    await until('note focused', () => session.dock.evaluate(() => document.hasFocus() && document.activeElement?.tagName === 'INPUT'))
+    await session.dock.keyboard.type('left alone')
+    const started = performance.now()
+    await session.dock.getByRole('button', { name: 'Saved. Open in Crumbs' }).waitFor()
+    assert.ok(performance.now() - started > 3500)
+    await until('note kept', async () => (await newest()).note === 'left alone')
+  })
+
+  await captureStep('a region is recorded with sound', async () => {
+    await inTestPage('window.playTone()')
+    await openOverlay()
+    press('v')
+    await drag([40, 360], [360, 600])
+    await session.dock.getByRole('button', { name: 'Stop' }).waitFor()
+    await until('recording', async () => (await session.dock.locator('time').textContent()) !== '0:00')
+    screenShot('recording')
+    await sleep(2000)
+    if (desktop) press('Return')
+    else await session.dock.keyboard.press('Enter')
+    await closeNote('the clip')
+    await inTestPage('window.stopTone()')
+    const item = await until('clip saved', async () => {
+      const saved = await newest()
+      return saved.type === 'video' && saved.note === 'the clip' && saved
+    })
+    assert.deepEqual([item.width, item.height], [320, 240])
+    assert.ok(item.thumb && item.durationMs > 2500 && item.durationMs < 5000, String(item.durationMs))
+    const found = await session.library.evaluate(async ({ media, durationMs }) => {
+      const video = Object.assign(document.createElement('video'), { muted: true, crossOrigin: 'anonymous', src: media })
+      await new Promise((done, fail) => { video.onloadeddata = done; video.onerror = () => fail(new Error('The clip does not play')) })
+      const duration = video.duration
+      const sought = new Promise((done) => (video.onseeked = done))
+      video.currentTime = duration / 2
+      await sought
+      const pen = new OffscreenCanvas(video.videoWidth, video.videoHeight).getContext('2d')
+      pen.drawImage(video, 0, 0)
+      const bytes = await (await fetch(media)).arrayBuffer()
+      const sound = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes)
+      const partial = await fetch(media, { headers: { Range: 'bytes=100-199' } })
+      return {
+        duration, sought: video.currentTime, corner: [...pen.getImageData(4, 4, 1, 1).data], edge: [...pen.getImageData(315, 235, 1, 1).data], wanted: durationMs / 1000,
+        loudest: sound.getChannelData(0).reduce((peak, value) => Math.max(peak, Math.abs(value)), 0), partial: [partial.status, (await partial.arrayBuffer()).byteLength]
+      }
+    }, item)
+    assert.ok(Math.abs(found.duration - found.wanted) < 0.1, JSON.stringify(found))
+    assert.ok(Math.abs(found.sought - found.duration / 2) < 0.1, JSON.stringify(found))
+    for (const [red, green, blue] of [found.corner, found.edge]) assert.ok(red > 190 && green < 80 && blue < 70, JSON.stringify(found))
+    assert.ok(found.loudest > 0.2, `The tone is too quiet: ${found.loudest}`)
+    assert.deepEqual(found.partial, [206, 100])
+  })
+
+  await captureStep('sound alone is recorded with its waveform', async () => {
+    await inTestPage('window.playTone()')
+    await openOverlay()
+    press('a')
+    await until('recording', async () => (await session.dock.locator('time').textContent().catch(() => '')) === '0:01')
+    screenShot('sound')
+    press(desktop ? 'ctrl+shift+1' : 'Enter')
+    if (!desktop) await session.dock.getByRole('button', { name: 'Stop' }).click()
+    await closeNote()
+    await inTestPage('window.stopTone()')
+    const item = await until('sound saved', async () => {
+      const saved = await newest()
+      return saved.type === 'sound' && saved
+    })
+    assert.equal(item.waveform.length, 72)
+    assert.ok(Math.max(...item.waveform) === 1 && item.waveform.filter((bar) => bar > 0.8).length > 50)
+  })
+
+  await step('files, text and links dropped on the button become the right kinds', async () => {
+    const before = await countOf()
+    const drop = (what) => session.button.evaluate(async (wanted) => {
+      const data = new DataTransfer()
+      if (wanted === 'files') {
+        const canvas = new OffscreenCanvas(60, 40)
+        canvas.getContext('2d').fillRect(0, 0, 60, 40)
+        data.items.add(new File([await canvas.convertToBlob()], 'square.png', { type: 'image/png' }))
+        data.items.add(new File(['anything at all'], 'plans.xyz'))
+        const wav = new DataView(new ArrayBuffer(44 + 16000))
+        ;[...'RIFF'].forEach((letter, index) => wav.setUint8(index, letter.charCodeAt(0)))
+        ;[...'WAVEfmt '].forEach((letter, index) => wav.setUint8(8 + index, letter.charCodeAt(0)))
+        ;[...'data'].forEach((letter, index) => wav.setUint8(36 + index, letter.charCodeAt(0)))
+        wav.setUint32(4, 36 + 16000, true); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, 8000, true)
+        wav.setUint32(28, 16000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); wav.setUint32(40, 16000, true)
+        for (let at = 0; at < 8000; at++) wav.setInt16(44 + at * 2, Math.sin(at / 3) * 12000, true)
+        data.items.add(new File([wav.buffer], 'beep.wav', { type: 'audio/wav' }))
+      } else if (wanted === 'link') data.setData('text/uri-list', 'https://example.invalid/chair')
+      else data.setData('text/plain', 'Pick two typefaces')
+      document.querySelector('.orb').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }))
+    }, what)
+    await drop('files')
+    await until('three files', async () => (await countOf()) === before + 3)
+    await drop('link')
+    await until('a link', async () => (await countOf()) === before + 4)
+    await drop('text')
+    await until('a note', async () => (await countOf()) === before + 5)
+    const kinds = (await items({ limit: 5 })).items.map(({ type }) => type).sort()
+    assert.deepEqual(kinds, ['file', 'image', 'link', 'note', 'sound'])
   })
 
   await step('a transparent picture gets a light thumbnail and copies', async () => {
@@ -108,51 +382,47 @@ try {
       const blob = await canvas.convertToBlob({ type: 'image/webp' })
       return (await window.crumbs.save({ kind: 'image', bytes: new Uint8Array(await blob.arrayBuffer()) })).id
     })
-    const corner = await session.library.evaluate(async (item) => {
-      const bitmap = await createImageBitmap(await (await fetch(`media://thumb/${item}`)).blob())
-      const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')
-      pen.drawImage(bitmap, 0, 0)
-      return pen.getImageData(2, 2, 1, 1).data[0]
-    }, id)
-    assert.ok(corner > 245)
+    const { rgba, width } = await pixelsOf(`media://thumb/${id}`)
+    assert.ok(rgba[(width * 2 + 2) * 4] > 245)
     await session.library.evaluate((item) => window.crumbs.copyImage(item), id)
     await session.library.evaluate((item) => window.crumbs.moveToBin([item]), id)
   })
 
-  await step('a save still running when the app quits is kept', async () => {
-    const before = (await items()).total
-    await session.library.evaluate(() => {
-      const canvas = new OffscreenCanvas(3000, 2000)
-      canvas.getContext('2d').fillRect(0, 0, 900, 900)
-      void canvas.convertToBlob({ type: 'image/webp' }).then(async (blob) => {
-        void window.crumbs.save({ kind: 'image', bytes: new Uint8Array(await blob.arrayBuffer()), note: 'last second' })
-        window.saveSent = true
-      })
-    })
-    await session.library.waitForFunction(() => window.saveSent)
+  await captureStep('quitting while recording keeps the clip', async () => {
+    const before = await countOf()
+    await openOverlay()
+    press('v')
+    await drag([40, 360], [360, 600])
+    await until('recording', async () => (await session.dock.locator('time').textContent().catch(() => '')) === '0:01')
     await session.app.close()
     session = await launch()
-    assert.equal((await items()).total, before + 1)
+    assert.equal(await countOf(), before + 1)
+    assert.equal((await newest()).type, 'video')
   })
 
-  await step('shortcuts are registered', async () => {
-    const registered = await session.app.evaluate(({ globalShortcut }) => ['Alt+Shift+S', 'Alt+Shift+A', 'Alt+Shift+F'].map((key) => globalShortcut.isRegistered(key)))
-    assert.deepEqual(registered, [true, true, true])
-  })
-
-  await step('a board keeps its items after a restart', async () => {
-    const [item] = (await items()).items
-    await session.library.evaluate((id) => window.crumbs.createBoard('Studio', [id]), item.id)
-    await session.library.screenshot({ path: join(shots, 'library.png') })
-    await session.app.close()
-    session = await launch()
+  await step('shortcuts are registered and boards survive a restart', async () => {
+    const { shortcutCapture, shortcutSearch } = await session.library.evaluate(() => window.crumbs.settings())
+    const registered = await session.app.evaluate(({ globalShortcut }, keys) => keys.map((key) => globalShortcut.isRegistered(key)), [shortcutCapture, shortcutSearch])
+    assert.deepEqual(registered, [true, true])
+    if (!canCapture) return
     const [board] = await session.library.evaluate(() => window.crumbs.boards())
-    assert.deepEqual([board.name, board.count], ['Studio', 1])
+    assert.deepEqual([board.name, board.count], ['Posters', 1])
   })
 
   assert.deepEqual(errors, [])
   console.log('All app checks passed')
+} catch (error) {
+  screenShot('failure')
+  if (errors.length) console.log(errors)
+  throw error
 } finally {
+  if (process.env.CRUMBS_KEEP_CLIPS) {
+    const media = join(userData, 'library/media')
+    for (const name of (await readdir(media).catch(() => [])).filter((file) => file.endsWith('.webm') || file.endsWith('.weba'))) {
+      execFileSync('cp', [join(media, name), process.env.CRUMBS_KEEP_CLIPS])
+    }
+  }
   await session.app.close().catch(() => {})
+  await desktop?.close()
   await rm(userData, { recursive: true, force: true })
 }

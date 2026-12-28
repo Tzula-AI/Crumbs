@@ -1,10 +1,7 @@
-import { execFile, type ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { readdir, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { desktopCapturer, nativeImage, screen, systemPreferences, type NativeImage } from 'electron'
+import { desktopCapturer, systemPreferences, type Display } from 'electron'
 import type { PermissionState } from '@shared/types'
+import type { ScreenPicture } from './capture/picture'
+import { isX11Session, readPixels } from './capture/x11/desktop'
 
 export function screenPermission(): PermissionState {
   if (process.platform !== 'darwin') return 'not-needed'
@@ -15,47 +12,35 @@ export function screenPermission(): PermissionState {
 
 export const mayCaptureScreen = () => ['granted', 'not-needed'].includes(screenPermission())
 
-const askForPermission = () => desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })
+export async function askForScreenPermission(): Promise<void> {
+  await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }).catch(() => [])
+}
 
-export async function shootScreenUnderPointer(): Promise<NativeImage> {
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-  const thumbnailSize = {
-    width: Math.round(display.size.width * display.scaleFactor),
-    height: Math.round(display.size.height * display.scaleFactor)
-  }
+export async function screenSource(display: Display, thumbnailSize = { width: 1, height: 1 }): Promise<Electron.DesktopCapturerSource> {
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize })
-  if (!mayCaptureScreen()) throw new Error('No permission')
   const source = sources.find((candidate) => candidate.display_id === String(display.id)) ?? sources[0]
-  if (!source || source.thumbnail.isEmpty()) throw new Error('No screenshot')
-  return source.thumbnail
+  if (!source) throw new Error('The screen could not be captured.')
+  return source
 }
 
-const AREA_FILE = /^crumbs-area-[\w-]+\.png$/
-let choosing: ChildProcess | null = null
-
-export async function discardAreaShots(): Promise<void> {
-  choosing?.kill()
-  const left = (await readdir(tmpdir())).filter((name) => AREA_FILE.test(name))
-  await Promise.all(left.map((name) => rm(join(tmpdir(), name), { force: true })))
+export async function shootDisplay(display: Display): Promise<ScreenPicture> {
+  const { bounds, scaleFactor: scale, nativeOrigin } = display
+  const width = Math.round(bounds.width * scale)
+  const height = Math.round(bounds.height * scale)
+  if (isX11Session()) {
+    const origin = nativeOrigin ?? { x: bounds.x * scale, y: bounds.y * scale }
+    try {
+      return { bounds, scale, ...(await readPixels({ x: Math.round(origin.x), y: Math.round(origin.y), width, height })) }
+    } catch {
+      return shootWithChromium(display, width, height)
+    }
+  }
+  return shootWithChromium(display, width, height)
 }
 
-export async function shootChosenArea(): Promise<NativeImage | 'cancelled'> {
-  if (!mayCaptureScreen()) {
-    await askForPermission()
-    throw new Error('No permission')
-  }
-  const file = join(tmpdir(), `crumbs-area-${randomUUID()}.png`)
-  const [tool, args] = process.platform === 'darwin'
-    ? ['/usr/sbin/screencapture', ['-i', '-x', '-o', file]] as const
-    : ['spectacle', ['-r', '-b', '-n', '-o', file]] as const
-  await new Promise<void>((done) => (choosing = execFile(tool, [...args], () => done())))
-  choosing = null
-  try {
-    const picture = nativeImage.createFromBuffer(await readFile(file))
-    return picture.isEmpty() ? 'cancelled' : picture
-  } catch {
-    return 'cancelled'
-  } finally {
-    await rm(file, { force: true })
-  }
+async function shootWithChromium(display: Display, width: number, height: number): Promise<ScreenPicture> {
+  const { thumbnail } = await screenSource(display, { width, height })
+  if (thumbnail.isEmpty()) throw new Error('The screen could not be captured.')
+  const size = thumbnail.getSize()
+  return { bounds: display.bounds, scale: size.width / display.bounds.width, ...size, bgra: thumbnail.toBitmap() }
 }

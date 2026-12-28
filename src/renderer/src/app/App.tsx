@@ -6,10 +6,16 @@ import { ItemView } from '@/item/ItemView'
 import { BoardsPage } from '@/boards/BoardsPage'
 import { BoardCanvas } from '@/boards/BoardCanvas'
 import { SettingsDialog } from '@/settings/SettingsDialog'
+import { Setup } from '@/setup/Setup'
+import { StylePage } from '@/styles/StylePage'
+import { StyleReview } from '@/styles/StyleReview'
+import { StylesPage } from '@/styles/StylesPage'
+import { BinPage } from '@/bin/BinPage'
 import { AppDataProvider, useAppData } from './data'
 import { useIncoming } from './incoming'
 import { LIBRARY_HOME, navigate, useRoute } from './route'
 import { Sidebar } from './Sidebar'
+import { sound } from './sound'
 import styles from './App.module.css'
 
 function useTheme() {
@@ -25,15 +31,16 @@ function useTheme() {
 
 function Shell() {
   const route = useRoute()
-  const { boards } = useAppData()
+  const { boards, settings } = useAppData()
   const search = useRef<HTMLInputElement>(null)
   const board = route.view === 'board' ? boards.find(entry => entry.id === route.boardId) : undefined
   const dragging = useIncoming(route.view === 'board' ? route.boardId : '')
   useTheme()
+  useEffect(() => sound.stop(), [route.view, route.boardId, route.styleId])
 
   useEffect(() => {
     const focusSearch = () => {
-      navigate({ view: 'library', boardId: '', item: '', settings: false })
+      navigate({ view: 'library', boardId: '', styleId: '', item: '', settings: false })
       requestAnimationFrame(() => { search.current?.focus(); search.current?.select() })
     }
     const onKey = (event: KeyboardEvent) => {
@@ -50,16 +57,24 @@ function Shell() {
     return () => { window.removeEventListener('keydown', onKey); stop() }
   }, [])
 
+  const drop = dragging && <div className={styles.drop} aria-hidden="true"><p>{board ? `Drop to add to ${board.name}` : 'Drop to save'}</p></div>
+  if (!settings) return null
+  if (!settings.hasFinishedSetup) return <div className={styles.shell}><Setup />{drop}</div>
+
   return <div className={styles.shell}>
     <Sidebar route={route} />
     <main className={styles.main} inert={!!route.item}>
       {route.view === 'library' && <Library route={route} searchRef={search} />}
+      {route.view === 'styles' && <StylesPage />}
+      {route.view === 'style' && <StylePage key={route.styleId} styleId={route.styleId} />}
+      {route.view === 'review' && <StyleReview />}
+      {route.view === 'bin' && <BinPage />}
       {route.view === 'boards' && <BoardsPage />}
       {route.view === 'board' && <BoardCanvas key={route.boardId} boardId={route.boardId} />}
     </main>
     {route.item && <ItemView key="item" id={route.item} />}
     <SettingsDialog open={route.settings} />
-    {dragging && <div className={styles.drop} aria-hidden="true"><p>{board ? `Drop to add to ${board.name}` : 'Drop to save'}</p></div>}
+    {drop}
   </div>
 }
 

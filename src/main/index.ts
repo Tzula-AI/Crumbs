@@ -1,35 +1,45 @@
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { Readable } from 'node:stream'
 import {
   app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, session, shell, Tray
 } from 'electron'
-import { readFileSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
-import { dataMethods, type Reply } from '@shared/ipc'
+import { createReadStream, readFileSync } from 'node:fs'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { connectMethods, dataMethods, type Reply } from '@shared/ipc'
 import type { SignInProvider } from '@shared/providers'
+import type { NoteDraft, OverlayChoice, PickMode, Point, Recorded, Rect } from '@shared/capture'
 import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { Capture } from './capture'
+import { sniffPicture } from './engine/media'
+import { Connect } from './connect'
+import { CaptureMemory } from './capture/memory'
 import { createEngine } from './engine'
 import type { Engine } from './engine/contract'
-import type { Point } from './geometry'
-import { closeDecoder, decodeImage, toPng, warmUpDecoder } from './images'
+import { OnDeviceReader, readerScheme } from './local'
+import { closeDecoder, decodeImage, smallJpeg, toPng, warmUpDecoder } from './images'
 import { readPrivateAi } from './private-ai'
-import { discardAreaShots, screenPermission } from './screenshot'
+import { byteRange } from './media-range'
+import { screenPermission } from './screenshot'
 import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
 
 const QUIT_DEADLINE_MS = 8000
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 
 if (process.env['CRUMBS_USER_DATA']) app.setPath('userData', process.env['CRUMBS_USER_DATA'])
-protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: readerScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } }
+])
 
 let engine: Engine
 let capture: Capture
+let connect: Connect
 let library: BrowserWindow | null = null
 let tray: Tray | null = null
 let trayMenu: Menu | null = null
 let quitting = false
-const savesInProgress = new Set<Promise<unknown>>()
+let isSettled = false
+const workInProgress = new Set<Promise<unknown>>()
 
 function showLibrary(): BrowserWindow {
   if (!library || library.isDestroyed()) {
@@ -54,7 +64,7 @@ function hideLibrary(): void {
   library.setFullScreen(false)
 }
 
-function navigate(to: { view: 'search' | 'settings' }): void {
+function navigate(to: { view: 'search' | 'settings' } | { view: 'item'; id: string }): void {
   const { webContents } = showLibrary()
   if (webContents.isLoading()) webContents.once('did-finish-load', () => webContents.send('library:navigate', to))
   else webContents.send('library:navigate', to)
@@ -87,8 +97,7 @@ function applySettings(settings: Settings): void {
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.openAtLogin })
   globalShortcut.unregisterAll()
   const actions: [string, () => void][] = [
-    [settings.shortcutCapture, () => void capture.openWithScreen()],
-    [settings.shortcutArea, () => void capture.openWithArea()],
+    [settings.shortcutCapture, () => void capture.open()],
     [settings.shortcutSearch, () => navigate({ view: 'search' })]
   ]
   for (const [accelerator, action] of actions) if (accelerator) registerShortcut(accelerator, action)
@@ -107,7 +116,8 @@ async function updateSettings(patch: SettingsPatch): Promise<Settings> {
   const before = await engine.settings()
   const after = await engine.updateSettings(patch)
   applySettings(after)
-  const changed = (['shortcutCapture', 'shortcutArea', 'shortcutSearch'] as const).filter((key) => after[key] && after[key] !== before[key])
+  await connect.accessChanged(after.agentAccess)
+  const changed = (['shortcutCapture', 'shortcutSearch'] as const).filter((key) => after[key] && after[key] !== before[key])
   const taken = changed.filter((key) => !globalShortcut.isRegistered(after[key]))
   if (taken.length) {
     applySettings(await engine.updateSettings(Object.fromEntries(taken.map((key) => [key, before[key]]))))
@@ -116,11 +126,8 @@ async function updateSettings(patch: SettingsPatch): Promise<Settings> {
   return after
 }
 
-function captureItems(settings: Settings): Electron.MenuItemConstructorOptions[] {
-  return [
-    { label: 'Save what’s on screen', accelerator: settings.shortcutCapture, registerAccelerator: false, click: () => void capture.openWithScreen() },
-    { label: 'Save an area', accelerator: settings.shortcutArea, registerAccelerator: false, click: () => void capture.openWithArea() }
-  ]
+function captureItem(settings: Settings): Electron.MenuItemConstructorOptions {
+  return { label: 'Save something', accelerator: settings.shortcutCapture, registerAccelerator: false, click: () => void capture.open() }
 }
 
 function buildMenus(settings: Settings): void {
@@ -130,7 +137,7 @@ function buildMenus(settings: Settings): void {
     click: () => void updateSettings({ showButton: !settings.showButton })
   }
   trayMenu = Menu.buildFromTemplate([
-    ...captureItems(settings),
+    captureItem(settings),
     { type: 'separator' },
     { label: 'Search', accelerator: settings.shortcutSearch, registerAccelerator: false, click: () => navigate({ view: 'search' }) },
     { label: 'Open Crumbs', click: () => void showLibrary() },
@@ -144,7 +151,7 @@ function buildMenus(settings: Settings): void {
     ...(process.platform === 'darwin'
       ? [{ label: 'Crumbs', submenu: [{ role: 'about' }, { type: 'separator' }, openSettings, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] } as Electron.MenuItemConstructorOptions]
       : []),
-    { label: 'File', submenu: [...captureItems(settings), { type: 'separator' }, { role: 'close' }] },
+    { label: 'File', submenu: [captureItem(settings), { type: 'separator' }, { role: 'close' }] },
     { role: 'editMenu' },
     { label: 'View', submenu: [{ role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const, { role: 'reload' } as const])] },
     { role: 'windowMenu' }
@@ -163,18 +170,29 @@ function serveMedia(): void {
   protocol.handle('media', async (request) => {
     const url = new URL(request.url)
     const kind = url.hostname
-    const file = kind === 'item' || kind === 'thumb' ? engine.mediaFile(kind, url.pathname.slice(1)) : null
-    if (!file) return new Response(null, { status: 404 })
-    const response = await net.fetch(pathToFileURL(file.path).href)
-    return new Response(response.body, {
-      headers: { 'Content-Type': file.mime, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' }
+    const page = Number(url.searchParams.get('page') ?? 0)
+    const isKnown = kind === 'item' || kind === 'thumb' || kind === 'media'
+    const file = isKnown && Number.isSafeInteger(page) && page >= 0 ? engine.mediaFile(kind, url.pathname.slice(1), page || undefined) : null
+    const size = file && (await stat(file.path).then((found) => found.size, () => null))
+    if (!file || size === null) return new Response(null, { status: 404 })
+    const range = byteRange(request.headers.get('range'), size)
+    if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
+    const { start, end } = range ?? { start: 0, end: size - 1 }
+    const body = size ? (Readable.toWeb(createReadStream(file.path, { start, end })) as ReadableStream) : null
+    return new Response(body, {
+      status: range ? 206 : 200,
+      headers: {
+        'Content-Type': file.mime, 'Content-Length': String(end - start + 1), 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff',
+        ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {})
+      }
     })
   })
 }
 
 function lockDownPages(): void {
   session.defaultSession.setPermissionRequestHandler((contents, permission, respond) =>
-    respond(permission === 'clipboard-sanitized-write' && isOwnPage(contents.getURL())))
+    respond(isOwnPage(contents.getURL()) && (permission === 'clipboard-sanitized-write' || (capture.isRecorder(contents) && (permission === 'media' || permission === 'display-capture')))))
 }
 
 function connectPages(): void {
@@ -187,7 +205,7 @@ function connectPages(): void {
     showLibrary()
     return settings
   })
-  handle('save', (input: SaveInput) => trackSave(engine.save(input)))
+  handle('save', (input: SaveInput) => capture.remember(engine.save(input)))
   handle('exportBoard', async (name: string, png: Uint8Array) => {
     const fileName = `${name.replace(/[/\\:*?"<>|]/g, ' ').trim() || 'Board'}.png`
     const options = { defaultPath: join(app.getPath('pictures'), fileName), filters: [{ name: 'PNG picture', extensions: ['png'] }] }
@@ -196,6 +214,8 @@ function connectPages(): void {
     await writeFile(filePath, png)
     return 'saved'
   })
+  for (const name of connectMethods) if (name !== 'showExtensionFolder') handle(name, (...args) => (connect[name] as (...rest: unknown[]) => unknown)(...args))
+  handle('showExtensionFolder', () => shell.showItemInFolder(join(connect.extensionStatus().folder, 'manifest.json')))
   handle('screenPermission', screenPermission)
   handle('openScreenPermissionSettings', () => shell.openExternal(PRIVACY_PANE))
   handle('openUrl', openInBrowser)
@@ -212,30 +232,34 @@ function connectPages(): void {
     if (file && thumb) event.sender.startDrag({ file: file.path, icon: nativeImage.createFromPath(thumb.path).resize({ width: 96 }) })
   })
 
-  on('capture:open', () => void capture.openWithScreen())
-  on('capture:close', () => capture.close())
-  on('capture:area', () => void capture.openWithArea())
-  on('capture:move', (dx: number, dy: number) => capture.moveButtonBy(dx, dy))
-  on('capture:moved', () => capture.finishMovingButton())
-  on('capture:library', () => {
-    capture.close()
-    showLibrary()
-  })
-  on('capture:menu', () => trayMenu?.popup())
-  handle('capture:song', () => capture.playingSong())
-  handle('capture:submit', (input: Parameters<Capture['submit']>[0]) => trackSave(capture.submit(input)))
-  handle('capture:drop', (input: SaveInput) => trackSave(engine.save(input)))
-}
-
-const positionFile = () => join(app.getPath('userData'), 'button.json')
-
-function loadPosition(): Point | null {
-  try {
-    const { x, y } = JSON.parse(readFileSync(positionFile(), 'utf8'))
-    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
-  } catch {
-    return null
-  }
+  on('capture:open', () => void capture.open())
+  on('capture:finish-pages', () => capture.finishPages())
+  handle('overlay:parts', (point: Point, mode: PickMode) => capture.partsAt(point, mode))
+  handle('overlay:picture', () => capture.picture())
+  on('overlay:frozen', (isFrozen: boolean) => capture.setFrozen(isFrozen))
+  on('overlay:save', (choice: OverlayChoice, addsPage: boolean) => void capture.choose(choice, addsPage))
+  on('overlay:dropped', (inputs: SaveInput[]) => capture.saveDropped(inputs))
+  on('overlay:record', (region: Rect | null) => capture.record(region))
+  on('overlay:repeat', () => capture.repeatLastArea())
+  on('overlay:undo', () => void capture.undoLastSave())
+  on('overlay:letters', (isShown: boolean) => capture.setLettersShown(isShown))
+  on('overlay:close', () => capture.leaveOverlay())
+  on('dock:solid', (areas: Rect[]) => capture.setSolidAreas(areas))
+  on('dock:over-solid', (isOver: boolean) => capture.setPointerOverSolid(isOver))
+  on('dock:recording-started', () => capture.recordingStarted())
+  on('dock:recorded', (result: Recorded) => capture.recorded(result))
+  on('dock:recording-failed', (message: string) => capture.recordingFailed(message))
+  on('dock:cancel-recording', () => capture.cancelRecording())
+  on('dock:hide-recorder', () => capture.hideRecorder())
+  on('dock:draft', (draft: NoteDraft) => capture.changeDraft(draft))
+  on('dock:close-note', () => capture.closeNote())
+  on('dock:undo', () => capture.undoSave())
+  on('dock:open-item', () => capture.openSavedItem())
+  on('dock:dismiss', () => capture.dismissDock())
+  handle('button:save', async (inputs: SaveInput[]) => void (await Promise.all(inputs.map((input) => capture.remember(engine.save(input))))))
+  on('button:move', (dx: number, dy: number) => capture.moveButtonBy(dx, dy))
+  on('button:moved', () => capture.finishMovingButton())
+  on('button:menu', () => trayMenu?.popup())
 }
 
 function sealKey(plain: string): Uint8Array {
@@ -248,6 +272,14 @@ async function start(): Promise<void> {
     dir: join(app.getPath('userData'), 'library'),
     privateAi: readPrivateAi(app.getPath('userData')),
     decodeImage,
+    localReader: new OnDeviceReader(
+      {
+        models: join(app.getPath('userData'), 'models'),
+        runtime: join(import.meta.dirname, '../../resources/onnxruntime'),
+        page: join(import.meta.dirname, 'reader-page.js')
+      },
+      (address, init) => net.fetch(String(address), init)
+    ),
     openInBrowser,
     secrets: { encrypt: sealKey, decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed)) },
     onLibraryChange: () => {
@@ -255,25 +287,88 @@ async function start(): Promise<void> {
     }
   })
   warmUpDecoder()
-  void discardAreaShots()
   serveMedia()
   lockDownPages()
-  connectPages()
   buildTray()
+  connect = createConnect()
   capture = new Capture({
-    save: (input) => engine.save(input),
-    loadPosition,
-    storePosition: (center) => void writeFile(positionFile(), JSON.stringify(center))
+    engine,
+    browsers: connect.browsers,
+    memory: new CaptureMemory(join(app.getPath('userData'), 'capture.json')),
+    untilDone,
+    openItem: (id) => navigate({ view: 'item', id })
   })
+  connectPages()
   applySettings(await engine.settings())
+  await connect.start().catch((error) => console.error('Browsers and agents can not connect:', plainMessage(error)))
   showLibrary()
 }
 
-function trackSave<T>(saving: Promise<T>): Promise<T> {
-  savesInProgress.add(saving)
-  const forget = () => void savesInProgress.delete(saving)
-  saving.then(forget, forget)
-  return saving
+function createConnect(): Connect {
+  const userData = app.getPath('userData')
+  const runtime = process.env['APPIMAGE'] ?? process.execPath
+  const macBundle = process.platform === 'darwin' && app.isPackaged ? process.execPath.replace(/\/Contents\/MacOS\/[^/]+$/, '') : ''
+  const save = (input: SaveInput) => capture.remember(engine.save(input))
+  return new Connect({
+    userData,
+    engine,
+    builtBridge: join(import.meta.dirname, '../bridge'),
+    builtExtension: join(import.meta.dirname, '../extension'),
+    version: app.getVersion(),
+    runtime,
+    open: {
+      command: macBundle ? '/usr/bin/open' : runtime,
+      args: macBundle ? ['-a', macBundle] : [...(app.isPackaged ? [] : [app.getAppPath()]), ...(app.commandLine.hasSwitch('no-sandbox') ? ['--no-sandbox'] : [])],
+      env: process.env['CRUMBS_USER_DATA'] ? { CRUMBS_USER_DATA: process.env['CRUMBS_USER_DATA'] } : {}
+    },
+    saveForAgent: (input) => untilDone(engine.save(input)),
+    smallPicture: async (id) => {
+      const file = engine.mediaFile('item', id)
+      const small = file && (await readFile(file.path).then(smallJpeg, () => null))
+      if (small) return { bytes: small, mime: 'image/jpeg' }
+      const thumb = engine.mediaFile('thumb', id)
+      return thumb && { bytes: await readFile(thumb.path), mime: thumb.mime }
+    },
+    extensionChanged: (status) => {
+      if (library && !library.isDestroyed()) library.webContents.send('extension:changed', status)
+    },
+    actions: {
+      save,
+      addNote: async (id, note) => {
+        const item = await engine.get(id)
+        if (item) await engine.update(id, { note: item.note ? `${item.note}\n\n${note}` : note })
+      },
+      addToBoard: (id, boardId) => engine.addToBoard(boardId, [id]),
+      createBoard: (name) => engine.createBoard(name),
+      moveToBin: (id) => engine.moveToBin([id]),
+      boards: () => engine.boards(),
+      coverOf: (address) => {
+        const thumb = engine.mediaFile('thumb', address.split('/').at(-1) ?? '')
+        const picture = thumb && nativeImage.createFromPath(thumb.path)
+        return picture && !picture.isEmpty() ? `data:image/jpeg;base64,${picture.resize({ width: 44 }).toJPEG(80).toString('base64')}` : ''
+      },
+      record: (wanted) => capture.recordForPage(wanted),
+      openItem: (id) => navigate({ view: 'item', id }),
+      chooseArea: () => void capture.open('video'),
+      item: (id) => engine.get(id),
+      asSaveInput: async (bytes, mime, name) => {
+        if (sniffPicture(bytes)) return { kind: 'image', bytes }
+        if (/^image\/(avif|bmp|x-icon|vnd\.microsoft\.icon)$/.test(mime)) return { kind: 'image', bytes: await toPng(bytes) }
+        return capture.readMedia(bytes, mime, name)
+      }
+    }
+  })
+}
+
+function untilDone<T>(work: Promise<T>): Promise<T> {
+  workInProgress.add(work)
+  const forget = () => void workInProgress.delete(work)
+  work.then(forget, forget)
+  return work
+}
+
+async function settle(): Promise<void> {
+  while (workInProgress.size) await Promise.allSettled([...workInProgress])
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -283,22 +378,21 @@ else {
   app.on('window-all-closed', () => {})
   app.on('before-quit', (event) => {
     quitting = true
-    if (!savesInProgress.size) {
-      capture?.allowClosing()
-      return void engine?.close()
-    }
+    if (!isSettled) capture?.finishForQuit()
+    if (!workInProgress.size) return void engine?.close()
     event.preventDefault()
     const deadline = new Promise((done) => setTimeout(done, QUIT_DEADLINE_MS))
-    void Promise.race([Promise.allSettled([...savesInProgress]), deadline]).then(() => {
-      savesInProgress.clear()
+    void Promise.race([settle(), deadline]).then(() => {
+      workInProgress.clear()
+      isSettled = true
       app.quit()
     })
   })
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
+    connect?.stop()
     capture?.destroy()
     closeDecoder()
-    void discardAreaShots()
   })
   app.whenReady().then(start).catch((error) => {
     dialog.showErrorBox('Crumbs could not start', plainMessage(error))
