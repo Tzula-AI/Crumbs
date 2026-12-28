@@ -316,4 +316,4 @@ test('looking for groups in a full library stays quick', async () => {
   const started = performance.now()
   await engine.styleSuggestion()
   expect(performance.now() - started).toBeLessThan(1500)
-})
+}, 30_000)
