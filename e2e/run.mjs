@@ -72,6 +72,9 @@ const screenShot = (name) => {
   }
 }
 
+const colourOnScreen = (x, y) => execFileSync('ffmpeg', [
+  '-v', 'error', '-f', 'x11grab', '-video_size', '2x2', '-i', `${desktop.env.DISPLAY}+${Math.round(x)},${Math.round(y)}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'
+], { env: desktop.env }).subarray(0, 3).toString('hex')
 const press = (key) => (desktop ? desktop.input('key', key) : session.overlay.keyboard.press(key.replace('Return', 'Enter')))
 const pointAt = async (x, y) => {
   if (desktop) desktop.input('mousemove', PAGE.x + x, PAGE.y + y)
@@ -144,6 +147,8 @@ try {
     const box = await picture.boundingBox()
     const content = await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).getContentBounds())
     const middle = [content.x + box.x + box.width / 2 - PAGE.x, content.y + box.y + box.height / 2 - PAGE.y]
+    if (desktop) await until('the picture on the screen', () => /^b[0-9a-f]4[0-9a-f]2/.test(colourOnScreen(content.x + box.x + box.width / 2, content.y + box.y + box.height * 0.96)))
+    await sleep(400)
     await openOverlay()
     await pointAt(...middle)
     await session.overlay.locator('.part').waitFor()
@@ -173,9 +178,7 @@ try {
   })
   await openTestPage()
   await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).hide())
-  if (desktop) await until('test page on the screen', () => execFileSync('ffmpeg', [
-    '-v', 'error', '-f', 'x11grab', '-video_size', '2x2', '-i', `${desktop.env.DISPLAY}+${PAGE.x + 160},${PAGE.y + 120}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'
-  ], { env: desktop.env }).subarray(0, 3).toString('hex') === '2743d8')
+  if (desktop) await until('test page on the screen', () => colourOnScreen(PAGE.x + 160, PAGE.y + 120) === '2743d8')
   await sleep(800)
 
   if (!isAllowed) await step('without permission the shortcut says so', async () => {
@@ -599,7 +602,7 @@ try {
     await session.library.getByRole('dialog').getByRole('button', { name: /^Title:/ }).click()
     await session.library.getByRole('textbox', { name: 'Title' }).fill('A title still open')
     await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).close())
-    await until('the window to close', () => session.library.isClosed())
+    await until('the window to close', async () => session.library.isClosed() || (process.platform === 'darwin' && !(await isShown('library.html'))))
     await session.app.close()
     session = await launch()
     assert.equal((await read(first.id)).title, 'A title still open')
