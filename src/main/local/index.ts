@@ -6,7 +6,7 @@ import { Readable } from 'node:stream'
 import { BrowserWindow, session, type Session } from 'electron'
 import type { LocalReader } from '../engine/contract'
 import { downloadAll } from './download'
-import { modelFiles, modelSpace } from './manifest'
+import { modelFiles, modelVersions } from './manifest'
 
 export const readerScheme = 'crumbs-reader'
 
@@ -32,7 +32,7 @@ const pageHeaders = {
 const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', json: 'application/json' }
 
 export class OnDeviceReader implements LocalReader {
-  readonly space = modelSpace
+  readonly versions = modelVersions
   readonly downloadBytes = modelFiles.reduce((sum, { bytes }) => sum + bytes, 0)
   private window: Promise<BrowserWindow> | null = null
   private closing: NodeJS.Timeout | null = null
@@ -62,15 +62,12 @@ export class OnDeviceReader implements LocalReader {
     await rm(this.places.models, { recursive: true, force: true })
   }
 
-  async readPicture(bytes: Uint8Array): Promise<{ vector: Float32Array; text: string }> {
-    const id = randomUUID()
-    this.pictures.set(id, bytes)
-    try {
-      const { vector, text } = await this.ask<{ vector: number[]; text: string }>(`readPicture('/picture/${id}')`, pictureLimitMs)
-      return { vector: Float32Array.from(vector), text }
-    } finally {
-      this.pictures.delete(id)
-    }
+  async lookAt(bytes: Uint8Array): Promise<Float32Array> {
+    return Float32Array.from(await this.askAbout<number[]>('lookAt', bytes))
+  }
+
+  readWords(bytes: Uint8Array): Promise<string> {
+    return this.askAbout<string>('readWords', bytes)
   }
 
   async embedText(words: string): Promise<Float32Array> {
@@ -82,6 +79,16 @@ export class OnDeviceReader implements LocalReader {
     const { window } = this
     this.window = null
     void window?.then((open) => open.destroy()).catch(() => undefined)
+  }
+
+  private async askAbout<T>(question: 'lookAt' | 'readWords', bytes: Uint8Array): Promise<T> {
+    const id = randomUUID()
+    this.pictures.set(id, bytes)
+    try {
+      return await this.ask<T>(`${question}('/picture/${id}')`, pictureLimitMs)
+    } finally {
+      this.pictures.delete(id)
+    }
   }
 
   private async ask<T>(question: string, limitMs: number): Promise<T> {

@@ -161,11 +161,12 @@ function Ai({ settings, save }: { settings: Settings; save(patch: SettingsPatch)
 }
 
 const STATUS_EVERY_MS = 500
+const pictureCount = (count: number) => `${count} ${count === 1 ? 'picture' : 'pictures'}`
 
 function LocalSearch() {
   const [status, setStatus] = useState<LocalSearchStatus | null>(null)
   const [problem, setProblem] = useState('')
-  const isBusy = status?.state === 'downloading' || !!status?.picturesLeft
+  const isBusy = status?.state === 'downloading' || !!status?.picturesLeft && !status.waitsForPower
 
   useEffect(() => {
     const load = () => void window.crumbs.localSearchStatus().then(setStatus)
@@ -190,7 +191,8 @@ function LocalSearch() {
       ? <div className={styles.problem} role="alert"><p>{failure}</p><Button variant="secondary" size="sm" onClick={() => turn(true)}>Try again</Button></div>
       : <p className={styles.plain}>{status.state === 'downloading' ? `${sizeText(status.receivedBytes)} of ${size} downloaded`
         : status.state === 'off' ? `Downloads ${size}`
-          : status.picturesLeft ? `${status.picturesLeft} ${status.picturesLeft === 1 ? 'picture' : 'pictures'} left to read` : `${size} on this computer`}</p>}
+          : status.picturesLeft ? `${pictureCount(status.picturesLeft)} left to read${status.waitsForPower ? ', once this computer is plugged in' : ''}`
+            : status.picturesFailed ? `${pictureCount(status.picturesFailed)} could not be read` : `${size} on this computer`}</p>}
   </>
 }
 

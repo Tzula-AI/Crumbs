@@ -67,7 +67,7 @@ export async function openReaders(models, count) {
         const id = String(nextPicture++)
         pictures.set(id, bytes)
         try {
-          return await page.evaluate((address) => globalThis.reader.readPicture(address), `/picture/${id}`)
+          return await page.evaluate(async (address) => ({ vector: await globalThis.reader.lookAt(address), text: await globalThis.reader.readWords(address) }), `/picture/${id}`)
         } finally {
           pictures.delete(id)
         }

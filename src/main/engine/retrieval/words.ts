@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Scored } from '../vectors'
 import type { Audience, Filter } from './filter'
 
 const columnWeights = '10, 6, 3, 5, 6, 2, 1.5, 1, 5'
@@ -28,7 +27,7 @@ export class Words {
     return matches.filter(({ score }) => score >= matches[0].score * minRelatedShare).map(({ seq }) => seq)
   }
 
-  private best(match: string, { audience, where, values }: Filter): Scored[] {
+  private best(match: string, { audience, where, values }: Filter): { seq: number; score: number }[] {
     if (!match) return []
     const index = indexFor[audience]
     return this.db
@@ -36,7 +35,7 @@ export class Words {
         `SELECT seq, -bm25(${index}, ${columnWeights}) AS score FROM ${index} JOIN items ON seq = ${index}.rowid
          WHERE ${index} MATCH ? AND ${where} ORDER BY score DESC, seq DESC`
       )
-      .all(match, ...values) as unknown as Scored[]
+      .all(match, ...values) as unknown as { seq: number; score: number }[]
   }
 }
 

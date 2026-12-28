@@ -49,15 +49,13 @@ function decodeWith(outputs: Outputs) {
 
 function replayReader(outputs: Outputs): LocalReader {
   return {
-    space: outputs.space,
+    versions: { look: outputs.space, words: outputs.space },
     downloadBytes: 0,
     isInstalled: async () => true,
     install: async () => undefined,
     uninstall: async () => undefined,
-    async readPicture(bytes) {
-      const { vector, text } = pictureOf(bytes, outputs)
-      return { vector: Float32Array.from(vector), text }
-    },
+    lookAt: async (bytes) => Float32Array.from(pictureOf(bytes, outputs).vector),
+    readWords: async (bytes) => pictureOf(bytes, outputs).text,
     async embedText(words) {
       const vector = outputs.words[words]
       if (!vector) throw new Error(`There is no output for "${words}". Run npm run eval:embed.`)

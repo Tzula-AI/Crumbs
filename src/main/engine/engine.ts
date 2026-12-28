@@ -10,9 +10,10 @@ import { Enricher } from './ai/enricher'
 import { Boards } from './boards'
 import { Chats } from './chat/chats'
 import type { Engine, EngineOptions } from './contract'
-import { openDatabase } from './database'
+import { databasePath, openDatabase } from './database'
 import { mimeSafeToServe } from './filetypes'
 import { FileTexts } from './files/reader'
+import { Scanner } from './indexing/scanner'
 import { Library } from './library'
 import { LocalSearch } from './local'
 import { MediaStore, isItemId, mimeByExt, readPicture, type Picture, type StoredFiles } from './media'
@@ -36,6 +37,7 @@ export interface EngineInternals {
   keepSignInMs?: number
   now?: () => number
   localRestShare?: number
+  indexRetryMs?: readonly number[]
   holdLimitMs?: number
 }
 
@@ -44,6 +46,7 @@ const purgeEveryMs = 6 * 60 * 60 * 1000
 const lookForStylesEveryMs = 60 * 60 * 1000
 const maxPagesAtOnce = 50
 const localRestShare = 1.5
+const indexRetryMs = [60_000, 60 * 60_000, 24 * 60 * 60_000]
 const holdLimitMs = 2 * 60 * 1000
 const signInLimitMs = 10 * 60 * 1000
 const chatRetryMs = 1500
@@ -61,7 +64,8 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   })
   const boards = new Boards(db, library)
   const settings = new SettingsStore(db, options.secrets, options.privateAi)
-  const vectors = new Vectors(db)
+  const scanner = new Scanner(databasePath(options.dir))
+  const vectors = new Vectors(db, scanner)
   const network = { ...(options.fetch ? fetchNetwork(options.fetch) : directNetwork), ...internals.network }
 
   const changes = coalesced(options.onLibraryChange)
@@ -104,8 +108,11 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     library,
     media,
     settings,
+    scanner,
     reader: options.localReader,
+    power: options.power,
     restShare: internals.localRestShare ?? localRestShare,
+    retryAfterMs: internals.indexRetryMs ?? indexRetryMs,
     changed: changes.report
   })
   const readSettings = (): Settings => ({ ...settings.read(), localSearch: local.state })
@@ -191,6 +198,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     await Promise.all([chats.close(), pages.stop(), enricher.stop(), local.stop(), files.stop(), Promise.allSettled(workInProgress)])
     await chatGptSession.idle()
     changes.stop()
+    await scanner.close()
     db.close()
   }
 
@@ -216,7 +224,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     query: (query) => retrieval.retrieve(query, callers.person),
     findShared: (query) => retrieval.retrieve(query, callers.agent),
     get: async (id) => library.item(id),
-    similar: async (id, limit = 12) => retrieval.similar(id, limit, callers.person),
+    similar: (id, limit = 12) => retrieval.similar(id, limit, callers.person),
     mostUsedTags: async (limit = 30) => library.mostUsedTags(limit),
 
     async ask(question) {

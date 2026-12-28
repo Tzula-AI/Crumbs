@@ -2,9 +2,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Item, MatchReason, QueryResult } from '@shared/types'
 import type { Enricher } from '../ai/enricher'
 import { colorCloseness, hexToLab, paletteCloseness, type Lab } from '../colors'
+import type { Closest } from '../indexing/scanner'
 import type { ItemRow, Library } from '../library'
 import type { LocalSearch } from '../local'
-import type { Scored, Vectors } from '../vectors'
+import type { Vectors } from '../vectors'
 import { filterFor, type Audience, type Filter, type Wanted } from './filter'
 import { Meanings, type Meaning } from './meaning'
 import { placeFinder } from './places'
@@ -27,6 +28,11 @@ export const callers = {
 interface Ranking {
   by: MatchReason['by']
   seqs: number[]
+}
+
+interface Scores {
+  byMeaning: Closest[]
+  byLook: Closest[]
 }
 
 interface RetrievalParts {
@@ -69,10 +75,11 @@ export class Retrieval {
     if (!text && !color) return this.newest(filter, limit, offset)
 
     const meaning = text ? await (caller.waitMs ? this.meanings.within(caller.waitMs, text, caller.usesRelatedWords) : this.meanings.soFar(text)) : null
-    const byColor = color && this.closestInColor(color, filter)
-    const allowed = new Set(byColor ?? this.allowed(filter))
-    const byText = meaning && this.matching(text, meaning, filter, allowed, caller, limit)
-    const rankings: Ranking[] = [...(byColor ? [{ by: 'colour' as const, seqs: byColor }] : []), ...(byText ?? [])]
+    const scores = meaning && (await this.scoresOf(meaning, this.eligible(filter, color)))
+    const eligible = this.eligible(filter, color)
+    const allowed = new Set(eligible)
+    const byText = meaning && scores && this.matching(text, meaning, scores, filter, allowed, caller, limit)
+    const rankings: Ranking[] = [...(color ? [{ by: 'colour' as const, seqs: eligible }] : []), ...(byText ?? [])]
     const matches = byText && new Set(byText.flatMap(({ seqs }) => seqs))
     const direct = fuse(rankings.filter(({ by }) => caller.isQuestion || by !== 'related'))
     const ranked = matches ? [...new Set([...direct, ...matches])].filter((seq) => matches.has(seq)) : direct
@@ -86,7 +93,7 @@ export class Retrieval {
     }
   }
 
-  similar(id: string, limit: number, { audience }: Pick<Caller, 'audience'>): Item[] {
+  async similar(id: string, limit: number, { audience }: Pick<Caller, 'audience'>): Promise<Item[]> {
     const { library, vectors, enricher, local } = this.parts
     const row = library.visibleRow(id)
     const filter = filterFor({}, audience)
@@ -94,10 +101,13 @@ export class Retrieval {
     if (!others.delete(row.seq)) return []
     const space = enricher.vectorSpace()
     const vector = vectors.get(space, row.seq)
-    const lookAlikes = local.similarTo(row.seq, others).filter(({ score }) => score >= minLookAlikeScore)
-    const known = vector ? aboveNoise(vectors.closest(space, vector, others), minAlikeScore) : this.alikeByTagsAndColors(row, filter)
+    const [byLook, byMeaning] = await Promise.all([local.similarTo(row.seq, others), vector ? vectors.closest(space, vector, others) : null])
+    const lookAlikes = byLook.filter(({ score }) => score >= minLookAlikeScore)
+    const known = byMeaning ? aboveNoise(byMeaning, minAlikeScore) : this.alikeByTagsAndColors(row, filter)
     const alike = lookAlikes.length ? fuse([{ by: 'meaning', seqs: known }, { by: 'look', seqs: lookAlikes.map(({ seq }) => seq) }]) : known
-    return library.itemsInOrder(alike.slice(0, clamp(limit, 0, maxLimit)))
+    const stillAllowed = new Set(this.allowed(filter))
+    if (!stillAllowed.has(row.seq)) return []
+    return library.itemsInOrder(alike.filter((seq) => stillAllowed.has(seq)).slice(0, clamp(limit, 0, maxLimit)))
   }
 
   newestToShare(limit: number): Item[] {
@@ -108,10 +118,20 @@ export class Retrieval {
     this.meanings.stop()
   }
 
-  private matching(text: string, { described, look, related, isPending }: Meaning, filter: Filter, allowed: ReadonlySet<number>, { isQuestion }: Caller, limit: number): Ranking[] {
+  private eligible(filter: Filter, color: Lab | null): number[] {
+    return color ? this.closestInColor(color, filter) : this.allowed(filter)
+  }
+
+  private async scoresOf({ described, look }: Meaning, among: readonly number[]): Promise<Scores> {
     const { vectors, local } = this.parts
-    const byMeaning = described ? vectors.closest(described.space, described.vector, allowed) : []
-    const byLook = look ? local.closest(look, allowed) : []
+    const [byMeaning, byLook] = await Promise.all([
+      described ? vectors.closest(described.space, described.vector, among) : [],
+      look ? local.closest(look, among) : []
+    ])
+    return { byMeaning, byLook }
+  }
+
+  private matching(text: string, { described, related, isPending }: Meaning, { byMeaning, byLook }: Scores, filter: Filter, allowed: ReadonlySet<number>, { isQuestion }: Caller, limit: number): Ranking[] {
     const looks = byLook.filter(({ score }) => score >= Math.max(minLocalScore, byLook[0].score * localReach))
     const strict = isQuestion ? [] : this.words.matching(text, 'all', filter)
     const isStrict = !isQuestion && (isPending || strict.length > 0 || described !== null || looks.length > 0 || related !== null)
@@ -189,7 +209,7 @@ function reasonsFor(items: readonly Item[], shown: readonly number[], rankings: 
   )
 }
 
-function aboveNoise(scored: Scored[], floor: number): number[] {
+function aboveNoise(scored: Closest[], floor: number): number[] {
   if (!scored.length) return []
   const typical = scored.reduce((sum, { score }) => sum + score, 0) / scored.length
   const cutOff = Math.max(floor, (scored[0].score + typical) / 2)

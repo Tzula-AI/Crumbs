@@ -147,7 +147,7 @@ export class Enricher {
 
   private clientForVectors(text: string): AiClient | null {
     const space = this.vectorSpace()
-    return space && text.length >= 2 && this.parts.vectors.count(space) ? this.client() : null
+    return space && text.length >= 2 && this.parts.vectors.hasAny(space) ? this.client() : null
   }
 
   private clientForRelatedWords(text: string): AiClient | null {

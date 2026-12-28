@@ -1,20 +1,18 @@
 import { meaningOfPicture, meaningOfWords } from './meaning'
 import { readText } from './text'
 
-export interface PageReader {
-  readPicture(address: string): Promise<{ vector: number[]; text: string }>
-  embedText(words: string): Promise<number[]>
+async function withPicture<T>(address: string, use: (picture: ImageBitmap) => Promise<T>): Promise<T> {
+  const picture = await createImageBitmap(await (await fetch(address)).blob())
+  try {
+    return await use(picture)
+  } finally {
+    picture.close()
+  }
 }
 
-const reader: PageReader = {
-  async readPicture(address) {
-    const picture = await createImageBitmap(await (await fetch(address)).blob())
-    try {
-      return { vector: await meaningOfPicture(picture), text: await readText(picture) }
-    } finally {
-      picture.close()
-    }
-  },
+const reader = {
+  lookAt: (address: string) => withPicture(address, meaningOfPicture),
+  readWords: (address: string) => withPicture(address, readText),
   embedText: meaningOfWords
 }
 

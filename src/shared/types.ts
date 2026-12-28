@@ -206,6 +206,8 @@ export interface LocalSearchStatus {
   downloadBytes: number
   receivedBytes: number
   picturesLeft: number
+  picturesFailed: number
+  waitsForPower: boolean
   error: string
 }
 

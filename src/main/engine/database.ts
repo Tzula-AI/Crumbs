@@ -190,12 +190,55 @@ export const migrations = [
     title, note, summary, tags, artist, source, url, readable_text, details,
     content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2', prefix='2 3'
   );
+  `,
+  `
+  CREATE TABLE views (
+    item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE,
+    space TEXT NOT NULL,
+    picture TEXT NOT NULL,
+    part INTEGER NOT NULL,
+    area TEXT NOT NULL DEFAULT '',
+    format TEXT NOT NULL,
+    vector BLOB NOT NULL,
+    PRIMARY KEY (item_seq, space, picture, part)
+  );
+  CREATE INDEX views_by_space ON views (space);
+  CREATE TABLE index_work (
+    item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE,
+    stage TEXT NOT NULL,
+    picture TEXT NOT NULL,
+    version TEXT NOT NULL,
+    state TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    retry_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (item_seq, stage, picture)
+  );
+  CREATE TABLE picture_texts (
+    item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE,
+    picture TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (item_seq, picture)
+  );
+  INSERT INTO views (item_seq, space, picture, part, format, vector)
+    SELECT local_vectors.item_seq, 'siglip-base-224-q4/ppocr5-latin/1', coalesce(key, ''), 0, 'f32', vector
+      FROM local_vectors LEFT JOIN pages ON pages.item_seq = local_vectors.item_seq AND pages.page = local_vectors.page
+      WHERE local_vectors.page = 0 OR key IS NOT NULL;
+  INSERT INTO index_work (item_seq, stage, picture, version, state) SELECT item_seq, 'look', picture, space, 'done' FROM views;
+  INSERT INTO index_work (item_seq, stage, picture, version, state)
+    SELECT item_seq, 'words', picture, 'ppocr5-latin/1', 'done' FROM views JOIN items ON seq = item_seq WHERE local_space <> '';
+  INSERT INTO picture_texts (item_seq, picture, text) SELECT seq, '', local_text FROM items WHERE local_text <> '';
+  DROP TABLE local_vectors;
   `
 ]
 
+export function databasePath(dir: string): string {
+  return join(dir, 'crumbs.db')
+}
+
 export function openDatabase(dir: string): DatabaseSync {
   mkdirSync(dir, { recursive: true })
-  const db = new DatabaseSync(join(dir, 'crumbs.db'))
+  const db = new DatabaseSync(databasePath(dir))
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;')
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
   if (version > migrations.length) {

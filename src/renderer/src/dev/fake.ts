@@ -577,7 +577,7 @@ const api: CrumbsApi = {
       }
       if (localReceived >= downloadBytes) settings = { ...settings, localSearch: 'on' }
     }
-    return { state: settings.localSearch, downloadBytes, receivedBytes: Math.min(localReceived, downloadBytes), picturesLeft: 0, error: localError }
+    return { state: settings.localSearch, downloadBytes, receivedBytes: Math.min(localReceived, downloadBytes), picturesLeft: 0, picturesFailed: 0, waitsForPower: false, error: localError }
   },
   async turnOnLocalSearch() {
     localReceived = 0

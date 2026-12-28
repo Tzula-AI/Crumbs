@@ -13,14 +13,20 @@ export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
 }
 
 export interface LocalReader {
-  readonly space: string
+  readonly versions: { look: string; words: string }
   readonly downloadBytes: number
   isInstalled(): Promise<boolean>
   install(received: (bytes: number) => void, stopped: AbortSignal): Promise<void>
   uninstall(): Promise<void>
-  readPicture(bytes: Uint8Array): Promise<{ vector: Float32Array; text: string }>
+  lookAt(bytes: Uint8Array): Promise<Float32Array>
+  readWords(bytes: Uint8Array): Promise<string>
   embedText(words: string): Promise<Float32Array>
   close(): void
+}
+
+export interface PowerSource {
+  isOnBattery(): boolean
+  whenChanged(notify: () => void): void
 }
 
 export interface DecodedImage {
@@ -46,6 +52,7 @@ export interface EngineOptions {
   openInBrowser(url: string): void
   privateAi?: PrivateAi
   localReader?: LocalReader
+  power?: PowerSource
   fetch?: typeof fetch
 }
 

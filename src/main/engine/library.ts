@@ -284,7 +284,6 @@ export class Library {
         `INSERT INTO pages (item_seq, page, key, ext, thumb_ext, width, height)
          VALUES (?, (SELECT coalesce(max(page), 0) + 1 FROM pages WHERE item_seq = ?), ?, ?, ?, ?, ?)`
       )
-      this.db.prepare(`UPDATE items SET local_space = '' WHERE seq = ?`).run(seq)
       for (const { key, picture } of added) insert.run(seq, seq, key, picture.ext, picture.thumbExt, picture.width, picture.height)
     })
   }

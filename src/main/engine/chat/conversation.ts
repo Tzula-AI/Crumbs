@@ -90,10 +90,10 @@ export class LibraryConversation {
     const previous = earlier.findLast(({ sender }) => sender === 'person')
     const foundBefore = previous ? await retrieval.retrieve({ text: previous.text, limit: maxCandidates / 2 }, callers.chat) : { items: [] }
     const startingPoints = attached.length ? attached : followed
-    const alike = startingPoints
-      .slice(0, maxFollowedItems)
-      .flatMap((item) => retrieval.similar(item.id, startingPoints.length === 1 ? maxCandidates : 3, callers.chat))
-    const fitting = this.sharedOnly([...found.items, ...alike, ...foundBefore.items])
+    const alike = await Promise.all(
+      startingPoints.slice(0, maxFollowedItems).map((item) => retrieval.similar(item.id, startingPoints.length === 1 ? maxCandidates : 3, callers.chat))
+    )
+    const fitting = this.sharedOnly([...found.items, ...alike.flat(), ...foundBefore.items])
     const candidates = fitting.length < fewCandidates ? uniqueItems([...fitting, ...retrieval.newestToShare(fewCandidates)]) : fitting
 
     const items = uniqueItems([...attached, ...ofSubject.items, ...followed, ...candidates])
@@ -160,7 +160,7 @@ export class LibraryConversation {
     if (name === 'find_similar') {
       const [id] = this.knownIds([fields.item])
       return id
-        ? { facts: {}, items: this.sharedOnly(retrieval.similar(id, maxFoundItems, callers.chat)) }
+        ? { facts: {}, items: this.sharedOnly(await retrieval.similar(id, maxFoundItems, callers.chat)) }
         : { facts: { problem: 'You do not know an item with this name.' }, items: [] }
     }
     if (name === 'look_at') {

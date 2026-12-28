@@ -1,0 +1,215 @@
+import { readFile } from 'node:fs/promises'
+import type { DatabaseSync } from 'node:sqlite'
+import type { LocalReader, PowerSource } from '../contract'
+import { transaction } from '../database'
+import type { Library } from '../library'
+import type { MediaStore } from '../media'
+import { Ledger, type Job, type Stage } from './ledger'
+import type { Scanner } from './scanner'
+
+interface IndexerParts {
+  db: DatabaseSync
+  library: Library
+  media: MediaStore
+  reader: LocalReader
+  scanner: Scanner
+  power: PowerSource | undefined
+  restShare: number
+  retryAfterMs: readonly number[]
+  changed(): void
+}
+
+const freshForMs = 60_000
+const reportEveryMs = 5_000
+const jobsAtOnce = 200
+const unreadable = 'This picture could not be read.'
+
+export class Indexer {
+  private readonly ledger: Ledger
+  private readonly look: Stage
+  private readonly words: Stage
+  private readonly stages: readonly Stage[]
+  private isOn = false
+  private working: Promise<void> | null = null
+  private backlog: Job[] = []
+  private readonly wanted = new Set<number>()
+  private readonly waitingForWords = new Map<number, PromiseWithResolvers<void>>()
+  private rest: { timer: NodeJS.Timeout; end: () => void } | null = null
+  private retry: NodeJS.Timeout | undefined
+
+  constructor(private readonly parts: IndexerParts) {
+    const { db, library, reader, retryAfterMs, power } = parts
+    this.ledger = new Ledger(db, library.now, retryAfterMs)
+    this.look = { name: 'look', version: reader.versions.look }
+    this.words = { name: 'words', version: reader.versions.words }
+    this.stages = [this.look, this.words]
+    power?.whenChanged(() => this.wake())
+  }
+
+  status(): { picturesLeft: number; picturesFailed: number; waitsForPower: boolean } {
+    const picturesLeft = this.ledger.itemsLeft(this.stages)
+    return { picturesLeft, picturesFailed: this.ledger.itemsFailed(), waitsForPower: picturesLeft > 0 && this.isOnBattery }
+  }
+
+  start(): void {
+    this.isOn = true
+    this.wake()
+  }
+
+  tryFailedAgain(): void {
+    this.ledger.tryFailedAgain()
+  }
+
+  async stop(): Promise<void> {
+    this.isOn = false
+    clearTimeout(this.retry)
+    this.rest?.end()
+    for (const { resolve } of this.waitingForWords.values()) resolve()
+    this.waitingForWords.clear()
+    await this.working
+  }
+
+  wake(): void {
+    if (!this.isOn) return
+    this.backlog = []
+    this.working ??= this.work().finally(() => {
+      this.working = null
+      if (this.isOn && this.next()) this.wake()
+      else if (this.isOn) this.retryLater()
+    })
+    if (this.rest && this.urgent()) this.rest.end()
+  }
+
+  async untilWordsAreRead(seq: number): Promise<void> {
+    if (!this.isOn || !this.ledger.isUntried(this.words, seq)) return
+    const waiting = this.waitingForWords.get(seq) ?? Promise.withResolvers<void>()
+    this.waitingForWords.set(seq, waiting)
+    this.wanted.add(seq)
+    this.wake()
+    await waiting.promise
+  }
+
+  private get isOnBattery(): boolean {
+    return this.parts.power?.isOnBattery() ?? false
+  }
+
+  private urgent(): Job | null {
+    const wanted = { savedAfter: this.parts.library.now() - freshForMs, seqs: [...this.wanted] }
+    const stages = this.wanted.size ? [this.words, this.look] : this.stages
+    for (const stage of stages) {
+      const [job] = this.ledger.next(stage, 1, wanted)
+      if (job) return job
+    }
+    return null
+  }
+
+  private next(): Job | null {
+    const urgent = this.urgent()
+    if (urgent || this.isOnBattery) return urgent
+    for (const stage of this.backlog.length ? [] : this.stages) {
+      this.backlog = this.ledger.next(stage, jobsAtOnce)
+      if (this.backlog.length) break
+    }
+    return this.backlog.shift() ?? null
+  }
+
+  private async work(): Promise<void> {
+    const { library, restShare, changed } = this.parts
+    let lastReport = performance.now()
+    let hasNews = false
+    await null
+    while (this.isOn) {
+      const job = this.next()
+      if (!job) break
+      const started = performance.now()
+      await this.attempt(job)
+      const isFresh = this.wanted.has(job.seq) || library.now() - job.createdAt < freshForMs
+      this.settleWords(job.seq)
+      hasNews = true
+      if (isFresh || performance.now() - lastReport > reportEveryMs) {
+        changed()
+        lastReport = performance.now()
+        hasNews = false
+      }
+      if (!isFresh) await this.restFor((performance.now() - started) * restShare)
+    }
+    if (hasNews && this.isOn) changed()
+  }
+
+  private async attempt(job: Job): Promise<void> {
+    if (!this.isStillThere(job)) return
+    this.ledger.begin(job)
+    try {
+      const { media, reader } = this.parts
+      const bytes = await readFile(media.picturePath(job.id, { key: job.picture, ext: job.ext }))
+      const save = job.stage === this.look ? this.savingLook(job, await reader.lookAt(bytes)) : this.savingWords(job, await reader.readWords(bytes))
+      if (!this.isOn) return this.ledger.giveBack(job)
+      if (!this.isStillThere(job)) return
+      transaction(this.parts.db, () => {
+        save()
+        this.ledger.finish(job)
+      })
+      if (job.stage === this.look) this.parts.scanner.changed(job.seq)
+    } catch (error) {
+      if (this.isOn) this.ledger.fail(job, error instanceof Error ? error.message : unreadable)
+      else this.ledger.giveBack(job)
+    }
+  }
+
+  private isStillThere({ seq, picture }: Job): boolean {
+    const { library } = this.parts
+    const row = library.rowBySeq(seq)
+    return row !== null && row.binned_at === null && (picture === '' || library.pagesOf(seq).some(({ key }) => key === picture))
+  }
+
+  private savingLook({ seq, picture, stage }: Job, vector: Float32Array): () => void {
+    const { db } = this.parts
+    return () => {
+      db.prepare('DELETE FROM views WHERE item_seq = ? AND picture = ?').run(seq, picture)
+      db.prepare(`INSERT INTO views (item_seq, space, picture, part, format, vector) VALUES (?, ?, ?, 0, 'i8', ?)`).run(seq, stage.version, picture, smallNumbers(vector))
+    }
+  }
+
+  private savingWords({ seq, picture }: Job, text: string): () => void {
+    const { db, library } = this.parts
+    return () => {
+      db.prepare('INSERT OR REPLACE INTO picture_texts (item_seq, picture, text) VALUES (?, ?, ?)').run(seq, picture, text)
+      const texts = db
+        .prepare(
+          `SELECT text FROM picture_texts LEFT JOIN pages ON pages.item_seq = picture_texts.item_seq AND key = picture
+           WHERE picture_texts.item_seq = ? AND text <> '' ORDER BY coalesce(page, 0)`
+        )
+        .all(seq) as { text: string }[]
+      library.applyChanges(seq, { local_text: [...new Set(texts.map((row) => row.text))].join('\n\n') })
+    }
+  }
+
+  private settleWords(seq: number): void {
+    if (!this.wanted.has(seq) || this.ledger.isUntried(this.words, seq)) return
+    this.wanted.delete(seq)
+    this.waitingForWords.get(seq)?.resolve()
+    this.waitingForWords.delete(seq)
+  }
+
+  private retryLater(): void {
+    clearTimeout(this.retry)
+    const at = this.ledger.nextRetryAt()
+    if (at === null || this.isOnBattery) return
+    this.retry = setTimeout(() => this.wake(), Math.max(0, at - this.parts.library.now()))
+    this.retry.unref()
+  }
+
+  private async restFor(ms: number): Promise<void> {
+    if (!this.isOn) return
+    const { promise, resolve } = Promise.withResolvers<void>()
+    this.rest = { timer: setTimeout(resolve, ms), end: resolve }
+    await promise
+    clearTimeout(this.rest.timer)
+    this.rest = null
+  }
+}
+
+function smallNumbers(vector: Float32Array): Uint8Array {
+  const largest = vector.reduce((top, value) => Math.max(top, Math.abs(value)), 0) || 1
+  return new Uint8Array(Int8Array.from(vector, (value) => Math.round((value / largest) * 127)).buffer)
+}

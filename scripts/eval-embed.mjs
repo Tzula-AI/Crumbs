@@ -65,10 +65,10 @@ function look(page, bytes) {
 
 for (const folder of [outputs, join(cache, 'screens')]) await mkdir(folder, { recursive: true })
 execFileSync(join(root, 'scripts/eval-museum.py'), { stdio: 'inherit' })
-const { modelFiles, modelSpace, buildCorpus, dominantColors, pack } = await loadTools()
+const { modelFiles, modelVersions, buildCorpus, dominantColors, pack } = await loadTools()
 await checkModels(models, modelFiles)
 const corpus = buildCorpus(JSON.parse(await readFile(join(data, 'museum.json'), 'utf8')))
-const space = hashOf(modelSpace, JSON.stringify(modelFiles.map(({ sha256 }) => sha256)), await readFile(join(root, 'out/main/reader-page.js'))).slice(0, 12)
+const space = hashOf(JSON.stringify(modelVersions), JSON.stringify(modelFiles.map(({ sha256 }) => sha256)), await readFile(join(root, 'out/main/reader-page.js'))).slice(0, 12)
 
 const browser = await chromium.launch({ executablePath: testBrowser })
 const { readers, close } = await openReaders(models, readerCount)
