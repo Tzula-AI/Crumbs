@@ -34,6 +34,16 @@ test('the toolbar over a picture and a page that comes to rest do not make a vid
   expect(findMovement([screen((x, y) => photo(x, y + 40)), rested, rested]).isIn(player)).toBe(false)
 })
 
+test('an outline that glides over a picture does not make a video', () => {
+  const outlined = screen((x, y) => (inPlayer(x, y) && ((x >= 430 && x < 435) || (y >= 210 && y < 215)) ? 255 : photo(x, y)))
+  expect(findMovement([screen(photo), outlined, screen(photo)]).isIn(player)).toBe(false)
+})
+
+test('a loop that is back at its start is still a video', () => {
+  const elsewhere = screen((x, y) => (inPlayer(x, y) ? 120 + 80 * Math.sin(y / 5) * Math.cos(x / 23) : photo(x, y)))
+  expect(findMovement([screen(photo), elsewhere, screen(photo)]).isIn(player)).toBe(true)
+})
+
 test('a screen that changed its size is left alone', () => {
   const small = { width: 100, height: 100, bgra: Buffer.alloc(40_000) }
   expect(findMovement([screen(photo), small, small]).isIn(player)).toBe(false)

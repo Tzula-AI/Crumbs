@@ -13,6 +13,7 @@ const DIMMED = 0.88
 const LEAST_CELLS = 6
 const LEAST_SHARE = 0.02
 const LEAST_PATCH = 6
+const MORE_THAN_AN_OUTLINE = 0.4
 const DENSE = 0.6
 
 interface Moved {
@@ -28,9 +29,13 @@ export interface Movement {
 }
 
 export function findMovement([first, second, third]: readonly [Pixels, Pixels, Pixels]): Movement {
-  const [early, late] = [movedBetween(first, second), movedBetween(second, third)]
+  const [early, late, overall] = [movedBetween(first, second), movedBetween(second, third), movedBetween(first, third)]
   const isEnough = ({ cells, share }: Moved) => cells >= LEAST_CELLS && share >= LEAST_SHARE
-  return { isIn: (area) => isEnough(early.in(area)) && isEnough(late.in(area)), in: late.in, patches: late.patches() }
+  return { isIn: (area) => {
+      const [soon, later] = [early.in(area), late.in(area)]
+      const isBroad = Math.min(soon.share, later.share) >= MORE_THAN_AN_OUTLINE
+      return isEnough(soon) && isEnough(later) && (isBroad || isEnough(overall.in(area)))
+    }, in: late.in, patches: late.patches() }
 }
 
 function movedBetween(before: Pixels, later: Pixels): { in(area: Rect): Moved; patches(): Rect[] } {
