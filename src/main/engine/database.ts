@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-const migrations = [
+export const migrations = [
   `
   CREATE TABLE items (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,

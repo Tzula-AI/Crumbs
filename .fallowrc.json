@@ -1,0 +1,57 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "entry": [
+    "src/main/index.ts",
+    "src/preload/index.ts",
+    "src/bridge/*.ts",
+    "extension/src/*.ts",
+    "src/renderer/src/main.tsx",
+    "src/renderer/src/capture/main.tsx"
+  ],
+  "supportEntry": [
+    "scripts/*.mjs",
+    "e2e/*.mjs",
+    "src/renderer/vite.dev.config.ts"
+  ],
+  "ignorePatterns": [
+    "resources/**",
+    "dist/**",
+    "out/**"
+  ],
+  "ignoreExportsUsedInFile": true,
+  "rules": {
+    "unused-files": "error",
+    "unused-exports": "error",
+    "unused-types": "error",
+    "unused-dependencies": "error",
+    "unused-dev-dependencies": "error",
+    "unlisted-dependencies": "error",
+    "circular-dependencies": "error",
+    "re-export-cycle": "error",
+    "unused-class-members": "off",
+    "unused-enum-members": "off",
+    "duplicate-exports": "off",
+    "unresolved-imports": "off",
+    "dev-dependencies-in-production": "off",
+    "type-only-dependencies": "off",
+    "test-only-dependencies": "off",
+    "weakened-tests": "warn",
+    "introduced-clone-group": "error",
+    "unlisted-binaries": "off"
+  },
+  "duplicates": {
+    "minLines": 6,
+    "ignore": [
+      "src/renderer/src/components/arc/**",
+      "e2e/**"
+    ]
+  },
+  "audit": {
+    "gate": "new-only",
+    "health": false
+  },
+  "ignoreFindings": [
+    "src/renderer/src/components/arc/**",
+    "src/renderer/src/dev/**"
+  ]
+}

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { screen, type Display, type NativeImage, type Session } from 'electron'
+import { screen, type Display, type Session } from 'electron'
 import type {
   DockView, NoteDraft, OverlayChoice, OverlayExtras, OverlayOpening, Part, PickMode, PlayingSong, Point, RawPicture, Recorded, ReadWords, RecordingPlan, Rect, SavedLook
 } from '@shared/capture'

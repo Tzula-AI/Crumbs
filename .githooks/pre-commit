@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+npm run --silent check:source
+npm run --silent typecheck
+npm run --silent check:unused

@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { providerPresets } from '@shared/providers'
-import type { SettingsPatch } from '@shared/types'
 import {
   copyV3Library,
   eventually,

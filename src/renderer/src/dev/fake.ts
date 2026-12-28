@@ -1,7 +1,7 @@
 import type { AgentConnection, Answer, Board, BoardDetail, ComponentDetails, CrumbsApi, ExtensionStatus, HexColor, Item, ItemType, Page, PermissionState, Placement, Query, SaveInput, Settings, Style, StyleSuggestion } from '@shared/types'
 import type { CaptureApi } from '@shared/capture'
 import { providerPresets, type SignInProvider } from '@shared/providers'
-import { readSound, readVideo } from '@/capture/media-details'
+import { readSound, readVideo } from '@shared/media-details'
 import { finishWebm } from '@/capture/webm'
 import * as art from './art'
 

@@ -1,4 +1,3 @@
-// Copies free (MIT) Arc UI source from the public registry. Usage: node scripts/vendor-arc.mjs button dialog
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 const root = join(import.meta.dirname, '../src/renderer/src/components')
