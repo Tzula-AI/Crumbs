@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -73,6 +73,27 @@ export async function checkOriginals({ step, origin, site, library, open, pressM
   await saves('a stream for members is saved with the session of the person', 'member')
   site.failOnce('ts/list2.ts')
   await saves('a piece that fails twice is asked for again', 'hls-ts')
+
+  await step('a picture is saved in its largest version, and never as another one', async () => {
+    await open(`${origin}/originals/pictures.html`)
+    await sleep(500)
+    const full = 'photo.png'
+    const small = 'photo-400x250.png'
+    const wanted = { srcset: full, source: full, resized: full, swapped: small, linked: full, mislinked: small, lazy: full, moving: 'moving.gif' }
+    for (const [name, file] of Object.entries(wanted)) {
+      const before = await countOf()
+      await pressMark(`#${name}`)
+      const item = await savedAfter(before)
+      const bytes = await library.evaluate(async (address) => [...new Uint8Array(await (await fetch(address)).arrayBuffer())], item.image)
+      assert.ok(Buffer.from(bytes).equals(await readFile(join(site.dir, file))), `${name} is not ${file}: ${item.width} × ${item.height}`)
+      await sleep(4500)
+    }
+    const before = await countOf()
+    await pressMark('#drawing')
+    const drawing = await savedAfter(before)
+    assert.deepEqual([drawing.type, drawing.mime, drawing.fileName], ['file', 'image/svg+xml', 'drawing.svg'])
+    await sleep(4500)
+  })
 
   await step('two players that can not be told apart are recorded, not guessed', async () => {
     const item = await save('twins')

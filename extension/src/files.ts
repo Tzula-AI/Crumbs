@@ -1,4 +1,3 @@
-import { largestFirst } from './larger'
 import { CHUNK_BYTES, LARGEST_FILE_BYTES, TOO_LARGE, type Line, type SentFile } from '@shared/bridge'
 
 export type AskPage = <T>(name: string, value?: unknown) => Promise<T>
@@ -45,23 +44,31 @@ export const sendBlob = (line: Line, blob: Blob, name: string): Promise<SentFile
     for (let at = 0; at < blob.size; at += CHUNK_BYTES) await add(base64(new Uint8Array(await blob.slice(at, at + CHUNK_BYTES).arrayBuffer())))
   })
 
-export async function sendAddress(line: Line, address: string, kind: FileKind, askPage: AskPage): Promise<SentFile | null> {
-  if (address.startsWith('blob:')) return sendPageBlob(line, address, kind, askPage)
+export async function openFile(address: string, kind: FileKind, signal?: AbortSignal): Promise<{ response: Response; mime: string; name: string } | null> {
   if (!/^(https?|data):/.test(address)) return null
-  const response = await fetch(address, { credentials: 'include' }).catch(() => null)
+  const response = await fetch(address, { credentials: 'include', signal }).catch(() => null)
   if (!response?.ok || !response.body) return null
   const name = nameOf(address)
   const said = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
   const mime = WANTED[kind].test(said) ? said : /^(|application\/octet-stream|binary\/octet-stream)$/.test(said) ? MIME_BY_ENDING[name.split('.').at(-1)?.toLowerCase() ?? ''] ?? '' : ''
-  const isWanted = WANTED[kind].test(mime) && !STREAM_LISTS.test(said)
-  const isTooLarge = isWanted && Number(response.headers.get('content-length') ?? 0) > LARGEST_FILE_BYTES
-  if (!isWanted || isTooLarge) {
+  if (!WANTED[kind].test(mime) || STREAM_LISTS.test(said)) {
     await response.body.cancel()
-    if (isTooLarge) throw new Error(TOO_LARGE)
     return null
   }
-  const { body } = response
-  return upload(line, mime, name || `${kind}.${Object.entries(MIME_BY_ENDING).find(([, value]) => value === mime)?.[0] ?? 'bin'}`, async (add) => {
+  return { response, mime, name: name || `${kind}.${Object.entries(MIME_BY_ENDING).find(([, value]) => value === mime)?.[0] ?? 'bin'}` }
+}
+
+export async function sendAddress(line: Line, address: string, kind: FileKind, askPage: AskPage): Promise<SentFile | null> {
+  if (address.startsWith('blob:')) return sendPageBlob(line, address, kind, askPage)
+  const opened = await openFile(address, kind)
+  if (!opened) return null
+  const { response, mime, name } = opened
+  if (Number(response.headers.get('content-length') ?? 0) > LARGEST_FILE_BYTES) {
+    await response.body?.cancel()
+    throw new Error(TOO_LARGE)
+  }
+  const body = response.body!
+  return upload(line, mime, name, async (add) => {
     let held: Uint8Array[] = []
     let size = 0
     const flush = async () => {
@@ -82,14 +89,6 @@ export async function sendAddress(line: Line, address: string, kind: FileKind, a
     }
     if (size) await flush()
   })
-}
-
-export async function sendPicture(line: Line, address: string, askPage: AskPage): Promise<SentFile | null> {
-  for (const candidate of largestFirst(address)) {
-    const sent = await sendAddress(line, candidate, 'picture', askPage).catch(() => null)
-    if (sent) return sent
-  }
-  return null
 }
 
 async function sendPageBlob(line: Line, address: string, kind: FileKind, askPage: AskPage): Promise<SentFile | null> {

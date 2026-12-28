@@ -5,12 +5,13 @@ import { describeComponent } from './describe'
 import { aroundMedia, watchLoading } from './loaded'
 import { Mark } from './mark'
 import { isMedia, LoopPlayer, planFor, watchForProtection, type MediaFacts } from './media'
+import { offeredPicture, type OfferedPicture } from './offered'
 import { frameDocument, isElement, partsAt, pictureAddress } from './parts'
 import type { PanelNews } from '../panel-messages'
 import { ScreenMap } from './screen'
 import { ScrollingPicture, scrollerAt, type StitchPlan } from './scroll'
 
-export type DescribedHere = Exclude<Described, { as: 'picture' }> | { as: 'picture'; address: string; page: PageFacts }
+export type DescribedHere = Exclude<Described, { as: 'picture' }> | { as: 'picture'; offered: OfferedPicture; page: PageFacts }
 
 const PIECE_BYTES = 384 * 1024
 const NOT_HERE = 'This part of the page is gone.'
@@ -69,7 +70,7 @@ function describe(id: string, wantsText: boolean): DescribedHere {
   if (element === document.documentElement) return { as: 'page', page }
   if (wantsText) return { as: 'text', text: (element as HTMLElement).innerText?.trim() || element.textContent?.trim() || '', page }
   const isPicture = ['img', 'picture'].includes(element.localName) || (!element.childElementCount && !element.textContent?.trim() && pictureAddress(element) !== '' && element.localName !== 'svg')
-  if (isPicture) return { as: 'picture', address: pictureAddress(element), page }
+  if (isPicture) return { as: 'picture', offered: offeredPicture(element), page }
   if (isMedia(element) || element.localName === 'canvas' || frameDocument(element)) return { as: 'page', page }
   const part = names.get(element) ?? 'Part'
   return { as: 'component', component: describeComponent(element, part, page.siteName || location.hostname.replace(/^www\./, '')), page }
@@ -111,7 +112,7 @@ const handlers = {
     scrolling?.end()
     scrolling = null
   },
-  picture: ({ id }: { id: string }) => pictureAddress(elementOf(id)),
+  picture: ({ id }: { id: string }) => offeredPicture(elementOf(id)),
   media: ({ id }: { id: string }): Promise<MediaFacts> | null => {
     const element = elementOf(id)
     return isMedia(element) ? planFor(element) : null

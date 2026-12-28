@@ -14,6 +14,14 @@ const film = (picture, tone, seconds) => ['-f', 'lavfi', '-i', `${picture}=size=
 const coded = ['-c:v', 'libx264', '-preset', 'ultrafast', '-g', '50', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest']
 const hls = (dir, ...more) => [...more, '-hls_time', '2', '-hls_playlist_type', 'vod', join(dir, 'list.m3u8')]
 
+async function makePictures(dir) {
+  const at = (name) => join(dir, name)
+  const still = (picture, width, name) => ffmpeg('-f', 'lavfi', '-i', `${picture}=size=1600x1000`, '-frames:v', '1', '-vf', `scale=${width}:-1`, at(name))
+  const moving = (picture, width, name) => ffmpeg('-f', 'lavfi', '-i', `${picture}=size=640x400:rate=5:duration=1`, '-vf', `scale=${width}:-1`, at(name))
+  await Promise.all([still('testsrc2', 1600, 'photo.png'), still('testsrc2', 400, 'photo-400x250.png'), still('mandelbrot', 1600, 'other.png'), moving('testsrc2', 200, 'moving-200x125.gif'), moving('testsrc2', 640, 'moving.gif'), still('testsrc2', 1600, 'moving-still.png')])
+  await writeFile(at('drawing.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200"><rect width="320" height="200" fill="teal"/><circle cx="160" cy="100" r="60" fill="gold"/></svg>')
+}
+
 async function makeStreams(dir) {
   const at = (name) => join(dir, name)
   for (const name of ['ts', 'fmp4', 'aes', 'bytes', 'dash', 'other', 'live', 'locked']) await mkdir(at(name))
@@ -60,7 +68,19 @@ const PLAYER = `
   }`
 const page = (body, script = '') => `<!doctype html><meta charset="utf-8"><title>Films</title><style>body{margin:0;background:#14161a}video{position:absolute;left:40px;top:30px;width:480px;height:270px}#second{top:340px}</style>${body}<script>${PLAYER}\nwindow.ready = (async () => { ${script} })()</script>`
 const one = '<video id="film" muted playsinline></video>'
+const pictures = {
+  srcset: '<img id="srcset" src="photo-400x250.png?a" srcset="photo-400x250.png?a 1x, photo.png?a 4x">',
+  source: '<picture><source srcset="photo.png?b 1600w, photo-400x250.png?b 400w" sizes="320px"><img id="source" src="photo-400x250.png?b"></picture>',
+  resized: '<img id="resized" src="resized/photo.png?w=400&amp;q=50">',
+  swapped: '<img id="swapped" src="swapped/photo.png?w=400">',
+  linked: '<a href="photo.png?c"><img id="linked" src="photo-400x250.png?c&amp;s=0123456789abcdef0123"></a>',
+  mislinked: '<a href="other.png"><img id="mislinked" src="photo-400x250.png?d&amp;s=0123456789abcdef0123"></a>',
+  lazy: '<img id="lazy" data-full="photo.png?e" src="photo-400x250.png?e&amp;s=0123456789abcdef0123">',
+  drawing: '<img id="drawing" src="drawing.svg">',
+  moving: '<a href="moving-still.png"><img id="moving" src="moving-200x125.gif"></a>'
+}
 const PAGES = {
+  pictures: `<!doctype html><meta charset="utf-8"><title>Pictures</title><style>body{margin:10px;display:grid;grid-template-columns:repeat(3,320px);gap:12px}img{width:320px;height:200px;display:block}</style>${Object.values(pictures).join('')}`,
   'two-sizes': page('<video id="film" muted><source src="small.mp4" type="video/mp4"><source src="large.mp4" type="video/mp4"></video>'),
   'hls-ts': page(one, "await play('film', 'ts/list.m3u8', 'large.whole.mp4')"),
   'hls-parts': page(one, "await play('film', 'fmp4/main.m3u8', 'large.whole.mp4')"),
@@ -77,7 +97,7 @@ const PAGES = {
 
 export async function openMediaSite() {
   const dir = await mkdtemp(join(tmpdir(), 'crumbs-media-'))
-  await makeStreams(dir)
+  await Promise.all([makeStreams(dir), makePictures(dir)])
   const failing = new Map()
   return {
     dir,
@@ -92,6 +112,11 @@ export async function openMediaSite() {
       if (isMember && !/member=yes/.test(request.headers.cookie ?? '')) return response.writeHead(403).end(), true
       const left = failing.get(name) ?? 0
       if (left > 0) return failing.set(name, left - 1), response.writeHead(503).end(), true
+      if (/^(resized|swapped)\//.test(name)) {
+        const isSmall = new URL(request.url, 'http://localhost').searchParams.has('w')
+        const picture = await readFile(join(dir, isSmall ? 'photo-400x250.png' : name.startsWith('swapped') ? 'other.png' : 'photo.png'))
+        return response.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': picture.length }).end(picture), true
+      }
       const path = join(dir, isMember ? name.replace('member/', 'ts/') : name)
       const found = await stat(path).catch(() => null)
       if (!found?.isFile()) return response.writeHead(404).end(), true
