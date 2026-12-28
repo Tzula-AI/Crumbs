@@ -295,8 +295,8 @@ try {
     screenShot('colour')
     await click(200, 100)
     await closeNote()
-    const item = await newest()
-    assert.deepEqual([item.type, item.colorsByDominance[0]], ['colour', '#2743d8'])
+    const item = await until('the colour saved', async () => { const item = await newest(); return item.type === 'colour' && item })
+    assert.equal(item.colorsByDominance[0], '#2743d8')
   })
 
   await captureStep('undo takes back the save, in the field and later in the overlay', async () => {

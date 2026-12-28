@@ -39,9 +39,12 @@ kbd { font: 500 10px/1 var(--font-body); color: var(--glass-ink-soft); }
 .loupe i { position: absolute; left: 40px; top: 40px; width: 8px; height: 8px; outline: 1px solid #fff; box-shadow: 0 0 0 2px oklch(0% 0 0 / .6); }
 
 .bar { gap: 2px; padding: 0 6px; }
-.bar > button { display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 9px; border-radius: 16px; color: var(--text-secondary); }
+.bar > button { position: relative; display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 9px; border-radius: 16px; color: var(--text-secondary); }
 .bar > button:hover { color: var(--foreground); }
 .bar > button[aria-pressed='true'] { background: color-mix(in oklab, var(--foreground) 9%, transparent); color: var(--foreground); }
+.bar > button::after { content: attr(aria-label); position: absolute; left: 50%; bottom: calc(100% + 12px); translate: -50% 0; padding: 0 9px; border-radius: 11px; background: var(--glass-solid); color: var(--glass-ink); box-shadow: var(--glass-cast); font: 500 12px/22px var(--font-body); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s var(--ease-standard); }
+.bar > button:hover::after { opacity: 1; transition-delay: .3s; }
+.bar kbd { min-width: 16px; box-sizing: border-box; padding: 0 4px; border-radius: 4px; background: var(--glass-press); color: var(--glass-ink); font: 600 10px/16px var(--font-body); text-align: center; }
 .bar > button img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
 
 .flight { position: absolute; border-radius: 6px; object-fit: fill; box-shadow: var(--shadow-floating); pointer-events: none; }

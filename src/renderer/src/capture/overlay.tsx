@@ -312,19 +312,19 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
         {TOOLS.filter(({ id }) => (id !== 'song' || extras.song) && (id !== 'scrolling' || extras.offersScrollingPage)).map(({ id, name, cap, icon: ToolIcon }) => {
           const label = id === 'song' && extras.song ? [extras.song.title, extras.song.artist].filter(Boolean).join(' by ') : name
           return (
-            <button key={id} type="button" tabIndex={-1} aria-pressed={id === mode} aria-label={label} title={label} onClick={(event) => use(id, event.shiftKey)}>
+            <button key={id} type="button" tabIndex={-1} aria-pressed={id === mode} aria-label={label} onClick={(event) => use(id, event.shiftKey)}>
               {id === 'song' && extras.song?.artworkUrl ? <img src={extras.song.artworkUrl} alt="" /> : <ToolIcon size={17} strokeWidth={1.75} />}
               {letters && <kbd>{cap}</kbd>}
             </button>
           )
         })}
         {lastArea && (
-          <button type="button" tabIndex={-1} aria-label="Same area again" title="Same area again" onPointerEnter={() => setShowsLastArea(true)} onPointerLeave={() => setShowsLastArea(false)} onClick={() => overlay.repeatLastArea()}>
+          <button type="button" tabIndex={-1} aria-label="Same area again" onPointerEnter={() => setShowsLastArea(true)} onPointerLeave={() => setShowsLastArea(false)} onClick={() => overlay.repeatLastArea()}>
             <Repeat size={17} strokeWidth={1.75} />
             {letters && <kbd>R</kbd>}
           </button>
         )}
-        <button type="button" tabIndex={-1} aria-pressed={isFrozen} aria-label="Freeze the screen" title="Freeze the screen" onClick={() => void freeze()}>
+        <button type="button" tabIndex={-1} aria-pressed={isFrozen} aria-label="Freeze the screen" onClick={() => void freeze()}>
           <Snowflake size={17} strokeWidth={1.75} />
           {letters && <kbd>E</kbd>}
         </button>

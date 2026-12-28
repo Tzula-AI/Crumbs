@@ -187,7 +187,7 @@ export class Capture {
     this.parts.begin(() => this.overlay.send('overlay:parts-ready', false))
 
     const { memory } = this.options
-    const { lastArea, openings } = memory.current
+    const { lastArea, hidesLetters } = memory.current
     const fitsHere = lastArea?.displayId === this.display.id && encloses({ x: 0, y: 0, ...this.display.size }, lastArea.area)
     const opening: OverlayOpening = {
       mode,
@@ -195,7 +195,7 @@ export class Capture {
       pointer: this.onDisplay(pointer),
       barCenter: this.pillCenterOnDisplay(),
       buttonCenter: isButtonHere ? this.onDisplay(this.buttonCenter()) : null,
-      showsLetters: memory.showsLetters,
+      showsLetters: !hidesLetters,
       lastArea: fitsHere ? lastArea.area : null,
       pageThumbs: this.pages?.thumbs ?? []
     }
@@ -204,7 +204,6 @@ export class Capture {
     this.overlay.show(bounds, true)
     this.stage = 'choosing'
     this.dock.prepare()
-    memory.change({ openings: openings + 1 })
     this.findExtras(pointer)
     void this.keepWhatVanished(opening).catch(() => {})
     void this.findVideos().catch(() => {})
@@ -281,7 +280,7 @@ export class Capture {
   }
 
   setLettersShown(isShown: boolean): void {
-    this.options.memory.change({ lettersChoice: isShown ? 'shown' : 'hidden' })
+    this.options.memory.change({ hidesLetters: !isShown })
   }
 
   async choose(choice: OverlayChoice, addsPage: boolean): Promise<void> {
