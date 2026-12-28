@@ -5,12 +5,12 @@
   </picture>
 </h1>
 
-<p align="center">Save what you see, hear or copy on your computer and find it again.</p>
+<p align="center">Your screenshots pile up on the desktop with names you can't search. Crumbs keeps them in one place, finds them by what's in them, and groups them.</p>
 
 <p align="center"><a href="https://github.com/Tzula-AI/crumbs/releases">Download for Mac, Windows and Linux</a></p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="A picture on a web page is saved with one click. Then one sentence, create a moodboard for a slow Sunday morning, turns saved rooms, colours and a sound into a board with three new ideas.">
+  <img src="docs/demo.gif" width="100%" alt="A desktop fills with screenshots that all have the same kind of name. They are dropped on Crumbs, one is found by typing poster with a red circle, and all posters are grouped on one board with one sentence.">
 </p>
 
 <p align="center"><a href="docs/demo.mp4">Watch the same film as a video</a></p>
