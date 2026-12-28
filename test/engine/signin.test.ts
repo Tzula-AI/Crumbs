@@ -540,6 +540,27 @@ test('a refused sign-in names the step and the reason, and never a secret', asyn
   await expect(engine.signInToAi('openai')).rejects.toThrow('(code, 400, invalid_client)')
 })
 
+test('a refused code is followed by one more round with the same registration', async () => {
+  const engine = await space.open()
+  let refusals = 1
+  accounts.beforeToken = () => (refusals-- > 0 ? refused(400, 'invalid_grant') : undefined)
+  expect(await engine.signInToAi('openai')).toMatchObject({ aiAccountName: 'ana@example.com' })
+  const asked = accounts.opened.map(({ searchParams }) => [searchParams.get('client_id'), searchParams.get('agent_name_hint'), searchParams.has('ext_agent_host_id')])
+  expect(asked).toEqual([['dynamic_agent_client', 'Crumbs', true], ['oaiapp_1', null, false]])
+  const [first, second] = accounts.opened.map(({ searchParams }) => ['state', 'nonce', 'code_challenge'].map((name) => searchParams.get(name)))
+  for (const [index, value] of first.entries()) expect(second[index]).not.toBe(value)
+})
+
+test('a code that is refused twice says so, and the next try still keeps the registration', async () => {
+  const engine = await space.open()
+  accounts.beforeToken = () => refused(400, 'invalid_grant')
+  await expect(engine.signInToAi('openai')).rejects.toThrow('(code, 400, invalid_grant)')
+  expect(accounts.opened).toHaveLength(2)
+  accounts.beforeToken = () => undefined
+  await engine.signInToAi('openai')
+  expect(accounts.opened.map((url) => url.searchParams.get('client_id'))).toEqual(['dynamic_agent_client', 'oaiapp_1', 'oaiapp_1'])
+})
+
 test('a registration that stopped working is replaced on the next try', async () => {
   const engine = await space.open()
   await engine.signInToAi('openai')

@@ -22,15 +22,21 @@ const keySetUrl = `${issuer}/.well-known/jwks.json`
 export const resource = providerPresets.openai.baseUrl
 export const planScope = 'chatgpt.tokens.use.direct'
 const scopes = `openid profile email offline_access resource.invoke ${planScope}`
-const uselessRegistration = /invalid_client|unauthorized_client|invalid_grant/
+const uselessRegistration = /invalid_client|unauthorized_client/
 const firstTimeClientId = 'dynamic_agent_client'
 
-export async function signInToChatGpt({
-  fetcher,
-  settings,
-  openInBrowser,
-  signal
-}: SignInTools): Promise<ChatGptAccount> {
+class CodeRefused extends Error {}
+
+export async function signInToChatGpt(tools: SignInTools): Promise<ChatGptAccount> {
+  try {
+    return await authorize(tools, { ext_agent_host_id: tools.settings.agentHostId(() => `urn:uuid:${randomUUID()}`) })
+  } catch (error) {
+    if (!(error instanceof CodeRefused)) throw error
+    return authorize(tools, {})
+  }
+}
+
+async function authorize({ fetcher, settings, openInBrowser, signal }: SignInTools, host: { ext_agent_host_id?: string }): Promise<ChatGptAccount> {
   const registration = settings.registration()
   const proof = newProof()
   const state = randomToken()
@@ -44,7 +50,7 @@ export async function signInToChatGpt({
         client_id: registration?.clientId ?? firstTimeClientId,
         ...(!registration && { agent_name_hint: 'Crumbs' }),
         ...(registration?.needsConsent && { prompt: 'consent' }),
-        ext_agent_host_id: settings.agentHostId(() => `urn:uuid:${randomUUID()}`),
+        ...host,
         response_type: 'code',
         redirect_uri: redirectUri,
         scope: scopes,
@@ -60,6 +66,7 @@ export async function signInToChatGpt({
       throw error
     })
     const { code, clientId } = readAnswer(answer, registration)
+    if (!registration) settings.saveRegistration({ clientId, subject: '', needsConsent: false })
 
     const { status, reply } = await requestJson(fetcher, tokenUrl, {
       signal,
@@ -73,14 +80,16 @@ export async function signInToChatGpt({
       }
     })
     if (status !== 200) {
-      if (registration && uselessRegistration.test(errorCodeOf(reply))) settings.saveRegistration(null)
-      throw notFinished('code', status, reply)
+      const reason = errorCodeOf(reply)
+      if (uselessRegistration.test(reason)) settings.saveRegistration(null)
+      const { message } = notFinished('code', status, reply)
+      throw reason === 'invalid_grant' ? new CodeRefused(message) : new Error(message)
     }
 
     const keySet = await requestJson(fetcher, keySetUrl, { signal })
     const identity = verifyIdToken(String(reply.id_token ?? ''), keySet.reply, { issuer, clientId, nonce })
     if (!identity) throw new Error(unconfirmedSignIn)
-    if (registration && registration.subject !== identity.subject) {
+    if (registration?.subject && registration.subject !== identity.subject) {
       settings.saveRegistration(null)
       throw new Error('This is a different ChatGPT account. Try again to use it.')
     }
