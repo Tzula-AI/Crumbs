@@ -3,7 +3,8 @@ import { expect, test } from 'vitest'
 import { migrations } from '../../src/main/engine/database'
 
 const shippedMigrations = [
-  'ec4fe11b6568e35b', '2d4fd11a55a2e222', 'd40887314cd46852', '4f12cb2f8ed729b1', 'd1b50f7cbbc4a2f6', 'd0f9b8a026963c10'
+  'ec4fe11b6568e35b', '2d4fd11a55a2e222', 'd40887314cd46852', '4f12cb2f8ed729b1', 'd1b50f7cbbc4a2f6', 'd0f9b8a026963c10',
+  '141cb95dd7ace0f8'
 ]
 
 test('migrations people already ran never change; a new one is added at the end with its fingerprint', () => {
