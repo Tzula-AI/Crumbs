@@ -60,8 +60,8 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.6-linux-x64.tar.gz
-./Crumbs-0.1.6-linux-x64/install.sh
+tar -xzf Crumbs-0.1.7-linux-x64.tar.gz
+./Crumbs-0.1.7-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
