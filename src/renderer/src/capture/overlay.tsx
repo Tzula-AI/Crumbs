@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type WheelEvent } from 'react'
 import { motion } from 'motion/react'
-import { AppWindow, ArrowDownToLine, AudioLines, Monitor, Music, Pipette, Snowflake, Type, Video, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArrowDownToLine, AudioLines, Monitor, Music, Pipette, Repeat, Snowflake, Type, Video, type LucideIcon } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/arc/button/button'
 import type { Flight, OverlayExtras, OverlayOpening, Part, PickMode, Point, Rect, Size } from '@shared/capture'
@@ -94,6 +94,7 @@ function usePixels() {
 
 function Chooser({ opening, extras }: { opening: OverlayOpening; extras: OverlayExtras }) {
   const { size, barCenter, buttonCenter, lastArea, pageThumbs } = opening
+  const [showsLastArea, setShowsLastArea] = useState(false)
   const [mode, setMode] = useState<PickMode>(opening.mode)
   const [letters, setLetters] = useState(opening.showsLetters)
   const [isFrozen, setFrozen] = useState(false)
@@ -268,11 +269,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
       {!part && !drag && <div className="dimmed" />}
       {part && <div className="part" style={placed(part.bounds)} />}
       {part && target && <Label target={target} mode={mode} bounds={part.bounds} size={size} />}
-      {lastArea && !drag && (
-        <div className="last-area" style={placed(lastArea)}>
-          <button type="button" data-control="" onClick={() => overlay.repeatLastArea()}>Repeat last<kbd>R</kbd></button>
-        </div>
-      )}
+      {lastArea && !drag && showsLastArea && <div className="last-area" style={placed(lastArea)} />}
       {drag && <div className="dragged" style={placed(drag)} />}
       {drag && palette.length > 0 && (
         <div className="palette" style={{ left: Math.min(drag.x + drag.width + 12, size.width - 150), top: clamp(drag.y + drag.height - 28, 8, size.height - 40) }}>
@@ -302,6 +299,12 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
             </button>
           )
         })}
+        {lastArea && (
+          <button type="button" tabIndex={-1} aria-label="Same area again" title="Same area again" onPointerEnter={() => setShowsLastArea(true)} onPointerLeave={() => setShowsLastArea(false)} onClick={() => overlay.repeatLastArea()}>
+            <Repeat size={17} strokeWidth={1.75} />
+            {letters && <kbd>R</kbd>}
+          </button>
+        )}
         <button type="button" tabIndex={-1} aria-pressed={isFrozen} aria-label="Freeze the screen" title="Freeze the screen" onClick={() => void freeze()}>
           <Snowflake size={17} strokeWidth={1.75} />
           {letters && <kbd>E</kbd>}

@@ -198,7 +198,11 @@ try {
   await captureStep('R repeats the last area', async () => {
     const before = await countOf()
     await openOverlay()
-    await session.overlay.getByText('Repeat last').waitFor()
+    const again = session.overlay.getByRole('button', { name: 'Same area again' })
+    await again.waitFor()
+    assert.equal(await session.overlay.locator('.last-area').count(), 0)
+    await again.hover()
+    await session.overlay.locator('.last-area').waitFor()
     press('r')
     await closeNote()
     const item = await newest()

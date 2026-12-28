@@ -20,7 +20,7 @@ Downloads are on the [releases page](https://github.com/Tzula-AI/crumbs/releases
 | C | Colour; drag for a palette |
 | T | Text |
 | E | Freeze the screen |
-| R | Repeat the last area |
+| R | Same area again |
 | Z | Undo the last save |
 | ? | Show or hide the letters |
 | Esc | Leave |
