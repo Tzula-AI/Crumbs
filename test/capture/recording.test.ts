@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { byteRange } from '../../src/main/media-range'
-import { loudnessBars } from '../../src/renderer/src/capture/media-details'
+import { loudnessBars } from '../../src/shared/media-details'
 import { finishWebm } from '../../src/renderer/src/capture/webm'
 
 const element = (id: number[], data: number[]) => [...id, 0x40 | (data.length >> 8), data.length & 255, ...data]

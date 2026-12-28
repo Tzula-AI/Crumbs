@@ -1,4 +1,4 @@
-import { readSound, readVideo } from '@/capture/media-details'
+import { readSound, readVideo } from '@shared/media-details'
 import type { SaveInput } from '@shared/types'
 
 const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])

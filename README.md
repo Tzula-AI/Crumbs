@@ -40,7 +40,20 @@ npm test
 npm run test:app
 npm run mac
 npm run linux
+npm run check
+npm run hooks
 ```
+
+`npm run hooks` turns on the Git hooks once per clone. A commit then needs clean source, types and no unused code; a push also needs passing tests, a build and safe packages. The same checks run in CI.
+
+The rules:
+
+- No code comments, and no file over 800 lines of code.
+- `src/renderer`, `src/preload`, `src/main/engine`, `src/bridge` and `extension` import only what `scripts/check-source.mjs` allows, so the engine never needs Electron and pages never reach Node.
+- No unused code, import cycles or newly copied code.
+- Tests are not switched off, and removing one needs a `Tests-removed: reason` line in the commit message.
+- Database migrations that people already ran never change.
+- New packages have one exact version, at least 7 days old, with a known licence and no install script.
 
 `npm run linux` makes `dist/linux-unpacked` and a `.tar.gz` of it. `scripts/install-linux.sh` installs that folder in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
 

@@ -1,5 +1,5 @@
 import type { Recorded, RecordingPlan } from '@shared/capture'
-import { pictureBytes, readSound } from './media-details'
+import { pictureBytes, readSound } from '@shared/media-details'
 import { finishWebm } from './webm'
 
 const FRAMES_PER_SECOND = 30

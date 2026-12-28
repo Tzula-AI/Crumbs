@@ -17,7 +17,13 @@
     "test:hands": "npm run build && node e2e/hands.mjs",
     "test:extension": "npm run build && node e2e/extension.mjs",
     "mac": "scripts/pack-mac.sh",
-    "linux": "scripts/pack-linux.sh"
+    "linux": "scripts/pack-linux.sh",
+    "check:source": "node scripts/check-source.mjs",
+    "check:unused": "fallow dead-code --quiet --format compact",
+    "check:changes": "fallow audit --quiet --format compact --base origin/main && node scripts/check-tests-kept.mjs origin/main",
+    "check:dependencies": "node scripts/dependency-guard.mjs origin/main",
+    "check": "npm run check:source && npm run typecheck && npm run check:unused && npm test",
+    "hooks": "git config core.hooksPath .githooks"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
@@ -44,9 +50,16 @@
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
+    "fallow": "3.59.1",
+    "oxc-parser": "0.152.0",
     "playwright": "1.66.1",
     "typescript": "7.1.2",
     "vite": "8.4.4",
     "vitest": "4.1.12"
+  },
+  "overrides": {
+    "tar": "8.1.10",
+    "minimatch": "11.0.12",
+    "semver@7": "7.8.6"
   }
 }

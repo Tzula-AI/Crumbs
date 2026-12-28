@@ -36,7 +36,7 @@ export class Connect {
   private access: AgentAccess = 'off'
   private httpProblem = ''
 
-  constructor(private readonly options: ConnectOptions) {
+  constructor(options: ConnectOptions) {
     const { userData, engine, actions } = options
     const dir = join(userData, 'bridge')
     this.extensionFolder = join(userData, 'browser-extension')

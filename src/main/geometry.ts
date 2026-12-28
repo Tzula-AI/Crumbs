@@ -1,7 +1,5 @@
 import type { Point, Rect, Size } from '@shared/capture'
 
-export type { Point, Rect, Size }
-
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high))
 
 export function keepInside(rect: Rect, area: Rect): Rect {

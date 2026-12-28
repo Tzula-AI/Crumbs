@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+npm run --silent check
+npm run --silent check:changes
+npm run --silent check:dependencies
+npm run --silent build

@@ -1,8 +1,8 @@
-import type { Part, PartKind, PickMode, Point, Rect } from '@shared/capture'
+import type { Part, PickMode, Point } from '@shared/capture'
 import type { SaveInput } from '@shared/types'
 import { encloses } from '../geometry'
 
-export type { Part, PartKind, Point, Rect }
+export type { Part, Point }
 
 export interface PartSource {
   begin(): Promise<void>
