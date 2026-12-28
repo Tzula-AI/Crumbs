@@ -5,6 +5,7 @@
   "private": true,
   "description": "Save what you see and find it again",
   "author": "Tzula AI",
+  "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {

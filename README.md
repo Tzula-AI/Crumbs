@@ -154,6 +154,16 @@ npm run hooks
 
 Arc UI components in `src/renderer/src/components/arc` are MIT licensed copies, added with `node scripts/vendor-arc.mjs <name>`.
 
+## Licence
+
+The code is public under the [Sustainable Use License](LICENSE.md). It is source available, not open source.
+
+- **You may** use Crumbs for yourself or at work, change it, fork it, and share your version for free.
+- **You may not** sell it, or charge for a product or hosted service built from it.
+- **The name and logo** belong to Tzula AI. Give your fork its own.
+
+Pull requests are welcome under the terms in [CONTRIBUTING.md](CONTRIBUTING.md). For a commercial licence, open an issue.
+
 ## Star history
 
 <a href="https://www.star-history.com/#Tzula-AI/crumbs&Date">
