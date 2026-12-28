@@ -1,5 +1,6 @@
 import type { Rect } from '@shared/capture'
 import { contains } from '../geometry'
+import { groupCells } from './cells'
 
 interface Pixels {
   width: number
@@ -52,36 +53,11 @@ function differs(before: Buffer, after: Buffer, at: number, mayBeDimmed: boolean
 }
 
 function joinCells(isChanged: Uint8Array, columns: number, rows: number): Rect[] {
-  const areas: Rect[] = []
-  const stack: number[] = []
-  for (let start = 0; start < isChanged.length; start++) {
-    if (!isChanged[start]) continue
-    let left = columns, top = rows, right = 0, bottom = 0, count = 0
-    stack.push(start)
-    isChanged[start] = 0
-    while (stack.length) {
-      const cell = stack.pop()!
-      const column = cell % columns
-      const row = (cell - column) / columns
-      left = Math.min(left, column)
-      right = Math.max(right, column)
-      top = Math.min(top, row)
-      bottom = Math.max(bottom, row)
-      count++
-      for (let nearRow = Math.max(0, row - 2); nearRow <= Math.min(rows - 1, row + 2); nearRow++) {
-        for (let nearColumn = Math.max(0, column - 2); nearColumn <= Math.min(columns - 1, column + 2); nearColumn++) {
-          const near = nearRow * columns + nearColumn
-          if (!isChanged[near]) continue
-          isChanged[near] = 0
-          stack.push(near)
-        }
-      }
-    }
-    const area = { x: left * CELL, y: top * CELL, width: (right - left + 1) * CELL, height: (bottom - top + 1) * CELL }
-    const filled = count / ((right - left + 1) * (bottom - top + 1))
-    if (area.width >= SMALLEST.width && area.height >= SMALLEST.height && filled >= LEAST_FILLED) areas.push(area)
-  }
-  return areas
+  return groupCells(isChanged, columns, rows, 2).flatMap(({ left, top, right, bottom, count }) => {
+    const area = { x: left * CELL, y: top * CELL, width: (right - left) * CELL, height: (bottom - top) * CELL }
+    const filled = count / ((right - left) * (bottom - top))
+    return area.width >= SMALLEST.width && area.height >= SMALLEST.height && filled >= LEAST_FILLED ? [area] : []
+  })
 }
 
 function looksLikeMenu(before: Pixels, after: Pixels, area: Rect): boolean {

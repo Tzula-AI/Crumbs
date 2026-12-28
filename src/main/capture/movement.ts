@@ -1,4 +1,5 @@
 import type { Rect } from '@shared/capture'
+import { groupCells } from './cells'
 import type { ScreenPicture } from './picture'
 
 type Pixels = Pick<ScreenPicture, 'width' | 'height' | 'bgra'>
@@ -66,35 +67,9 @@ function movedBetween(before: Pixels, later: Pixels): { in(area: Rect): Moved; p
 }
 
 function patchesOf(isMoving: Uint8Array, columns: number, rows: number): Rect[] {
-  const isLeft = isMoving.slice()
-  const patches: Rect[] = []
-  const stack: number[] = []
-  for (let start = 0; start < isLeft.length; start++) {
-    if (!isLeft[start]) continue
-    let [left, top, right, bottom, count] = [columns, rows, 0, 0, 0]
-    stack.push(start)
-    isLeft[start] = 0
-    while (stack.length) {
-      const cell = stack.pop()!
-      const column = cell % columns
-      const row = (cell - column) / columns
-      left = Math.min(left, column)
-      right = Math.max(right, column + 1)
-      top = Math.min(top, row)
-      bottom = Math.max(bottom, row + 1)
-      count++
-      for (const [nextColumn, nextRow] of [[column - 1, row], [column + 1, row], [column, row - 1], [column, row + 1]]) {
-        const next = nextRow * columns + nextColumn
-        if (nextColumn < 0 || nextColumn >= columns || !isLeft[next]) continue
-        isLeft[next] = 0
-        stack.push(next)
-      }
-    }
-    if (Math.min(right - left, bottom - top) >= LEAST_PATCH && count >= (right - left) * (bottom - top) * DENSE) {
-      patches.push({ x: (left + 1) * CELL, y: (top + 1) * CELL, width: (right - left - 2) * CELL, height: (bottom - top - 2) * CELL })
-    }
-  }
-  return patches
+  return groupCells(isMoving, columns, rows, 1)
+    .filter(({ left, top, right, bottom, count }) => Math.min(right - left, bottom - top) >= LEAST_PATCH && count >= (right - left) * (bottom - top) * DENSE)
+    .map(({ left, top, right, bottom }) => ({ x: (left + 1) * CELL, y: (top + 1) * CELL, width: (right - left - 2) * CELL, height: (bottom - top - 2) * CELL }))
 }
 
 function readCell({ bgra, width }: Pixels, column: number, row: number, blocks: Float32Array): number {
