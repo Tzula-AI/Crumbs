@@ -1,5 +1,7 @@
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); flex: none; padding: 7px var(--space-8) 0; }
-.search { flex: 1 1 260px; min-width: 0; }
+.search { position: relative; flex: 1 1 260px; min-width: 0; }
+.hint { position: absolute; inset: 0 var(--space-10) 0 39px; display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--text-field); letter-spacing: var(--tracking-body); white-space: nowrap; pointer-events: none; }
+.hint > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .search label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .tags { display: flex; gap: 2px; flex: none; height: 28px; margin-top: var(--space-2); padding: 0 calc(var(--space-8) - var(--space-2)); overflow: hidden; flex-wrap: wrap; }
 .tag { height: 28px; padding: 0 var(--space-2); border-radius: calc(var(--radius-control) - 6px); color: var(--text-secondary); white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }

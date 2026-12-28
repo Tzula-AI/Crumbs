@@ -12,6 +12,7 @@ import { useAgentPicker, useBin, useBoardPicker, useStylePicker } from '@/app/ac
 import { useAppData, useItems } from '@/app/data'
 import { itemSequence, morph } from '@/app/morph'
 import { chatRoute, navigate } from '@/app/route'
+import { Kbd } from '@/components/arc/kbd/kbd'
 import { chatDraft } from '@/chat/store'
 import type { Route } from '@/app/route'
 import { selection } from '@/app/selection'
@@ -115,16 +116,16 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
   }
 
   const firstRun = !filtered && found.ready && found.total === 0
-  const returnKey = window.crumbs.platform === 'darwin' ? 'Return' : 'Enter'
 
   return <TileActionsContext.Provider value={actions}>
     {firstRun ? <div className={styles.blankBar} data-drag /> : <header className={styles.bar} data-drag>
       <div className={styles.search} data-no-drag>
-        <SearchField ref={searchRef} label="Search" value={draft} onValueChange={setDraft} placeholder={`Search, or ask a question and press ${returnKey}`}
+        <SearchField ref={searchRef} label="Search" value={draft} onValueChange={setDraft}
           onKeyDown={event => {
             if (event.key === 'Enter') ask()
             if (event.key === 'Escape') { event.preventDefault(); if (draft) setDraft(''); else event.currentTarget.blur() }
           }} />
+        {!draft && <p className={styles.hint} aria-hidden="true"><span>Search, or ask a question and press</span> <Kbd keys="enter" platform="mac" size="sm" /></p>}
       </div>
       <SegmentedControl label="Kind" options={FILTERS} value={route.kind} onValueChange={kind => navigate({ kind }, 'replace')} />
       <ColorFilter value={route.color} onChange={color => navigate({ color }, 'replace')} />

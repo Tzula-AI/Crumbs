@@ -372,7 +372,7 @@ function RecorderControl({ isSoundOnly, isInsideRegion, onRecorded }: { isSoundO
   const [elapsedMs, setElapsedMs] = useState(0)
   const [limitMs, setLimitMs] = useState(60_000)
   const [levels, setLevels] = useState<number[]>(() => Array(LEVEL_BARS).fill(0))
-  const [stopKeys, setStopKeys] = useState('Return')
+  const [stopKeys, setStopKeys] = useState('↵')
   const starting = useRef<Promise<Recorder> | null>(null)
   const isDone = useRef(false)
 
