@@ -17,7 +17,7 @@
 
 ## What it does
 
-**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them.
+**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them. The plus button writes a note, adds a link or adds files. Ctrl+Shift+2 (⇧⌘2) saves what you copied in any app: a picture, files, a link, text or a colour. Crumbs reads the clipboard only when you ask, and never saves what a password manager marked as secret.
 
 **Find.** Search by words, meaning, type or colour, or press Return to ask a question about what you saved. Alt+Shift+F (⌥⇧F) searches from anywhere.
 
@@ -89,6 +89,7 @@ Chromium and Firefox are tested on Linux. The others are set up from the folders
 | Anywhere | Does |
 |---|---|
 | Ctrl+Shift+1 (⇧⌘1) | Open the overlay to save something |
+| Ctrl+Shift+2 (⇧⌘2) | Save what you copied |
 | Alt+Shift+F (⌥⇧F) | Search |
 
 | In the overlay | Does |

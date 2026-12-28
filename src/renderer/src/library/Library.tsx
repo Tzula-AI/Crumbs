@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import { ScrollArea } from '@/components/arc/scroll-area/scroll-area'
 import { SearchField } from '@/components/arc/search-field/search-field'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
+import { AddButton } from '@/app/AddButton'
 import { useAgentPicker, useBin } from '@/app/actions'
 import { useBoardPicker, useStylePicker } from '@/app/pickers'
 import { useAppData, useItems } from '@/app/data'
@@ -130,6 +131,7 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
       </div>
       <SegmentedControl label="Kind" options={FILTERS} value={route.kind} onValueChange={kind => navigate({ kind }, 'replace')} />
       <ColorFilter value={route.color} onChange={color => navigate({ color }, 'replace')} />
+      <AddButton variant="primary" />
     </header>}
     {!firstRun && tags.length > 0 && <div className={styles.tags} role="group" aria-label="Tags">
       {tags.map(tag => <button key={tag} type="button" className={styles.tag} aria-pressed={route.tag === tag} onClick={() => navigate({ tag: route.tag === tag ? '' : tag }, 'replace')}>{tag}</button>)}

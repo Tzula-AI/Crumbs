@@ -2,5 +2,6 @@
 .first h1 { font: 500 var(--text-4xl) / var(--leading-display) var(--font-display); letter-spacing: var(--tracking-display); }
 .first p { max-width: 56ch; font-size: var(--text-lg); color: var(--text-secondary); }
 .first .problem { color: var(--danger); }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 .first .also { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--text-muted); }
 .first p > :global(kbd), .first p > span { margin-inline: var(--space-1); vertical-align: middle; }

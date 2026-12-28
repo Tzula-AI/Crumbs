@@ -206,6 +206,7 @@ export interface Settings {
   hasKey: boolean
   shortcutCapture: string
   shortcutSearch: string
+  shortcutCopied: string
   showButton: boolean
   openAtLogin: boolean
   agentAccess: 'off' | 'read' | 'read-and-save'
@@ -251,7 +252,7 @@ export interface AgentConnection {
   http: { isOn: boolean; address: string; hasToken: boolean; problem: string }
 }
 
-export type ShortcutName = 'shortcutCapture' | 'shortcutSearch'
+export type ShortcutName = 'shortcutCapture' | 'shortcutSearch' | 'shortcutCopied'
 
 export type PermissionState = 'granted' | 'denied' | 'unknown' | 'not-needed'
 
@@ -281,6 +282,9 @@ export interface CrumbsApi extends UpdatesApi {
 
   save(input: SaveInput): Promise<Item>
   saveFiles(files: File[], opts?: { boardId?: string; note?: string }): Promise<Item[]>
+  saveCopied(boardId?: string): Promise<Item[]>
+  copiedLink(): Promise<string>
+  isCopySecret(): Promise<boolean>
   update(id: string, patch: ItemPatch): Promise<Item>
   moveToBin(ids: string[]): Promise<void>
   restoreFromBin(ids: string[]): Promise<void>
