@@ -1,5 +1,5 @@
 export const dataMethods = [
-  'query', 'get', 'similar', 'ask', 'chats', 'chat', 'sendToChat', 'retryChat', 'stopChat', 'renameChat', 'deleteChat', 'mostUsedTags', 'save', 'update', 'moveToBin', 'restoreFromBin', 'retryAi',
+  'query', 'get', 'similar', 'ask', 'chats', 'chat', 'sendToChat', 'retryChat', 'stopChat', 'undoChatChange', 'renameChat', 'deleteChat', 'mostUsedTags', 'save', 'update', 'moveToBin', 'restoreFromBin', 'retryAi',
   'deleteForever', 'emptyBin', 'addPages', 'styles', 'style', 'createStyle', 'updateStyle', 'deleteStyleKeepingItems', 'addToStyle',
   'removeFromStyle', 'styleSuggestion', 'acceptStyle', 'declineStyle', 'reopenStyle', 'storage',
   'boards', 'board', 'createBoard', 'renameBoard', 'deleteBoardKeepingItems', 'addToBoard', 'removeFromBoard',

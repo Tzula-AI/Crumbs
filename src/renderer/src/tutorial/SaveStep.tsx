@@ -18,7 +18,6 @@ function HowToOpen({ settings }: { settings: Settings }) {
 export function SaveStep({ settings, practice, onNext }: { settings: Settings; practice: Practice; onNext(): void }) {
   const permission = usePermission()
   const { saved } = practice
-  const mac = window.crumbs.platform === 'darwin'
   const blocked = permission === 'denied' || permission === 'unknown'
   const canOnlyOpenHere = !settings.shortcutCapture && !settings.showButton
 
@@ -48,7 +47,7 @@ export function SaveStep({ settings, practice, onNext }: { settings: Settings; p
           ? <p>Crumbs is not allowed to record the screen yet, so it cannot capture this picture. Allow it in System Settings, or let Crumbs save the picture for you.</p>
           : <>
             <HowToOpen settings={settings} />
-            <p className={styles.aside}>A note field appears after the click. Type a note, or press {mac ? 'Return' : 'Enter'} to leave it empty.</p>
+            <p className={styles.aside}>A note field appears after the click. Type a note, or press <Kbd keys="enter" platform="mac" size="sm" /> to leave it empty.</p>
           </>}
     </div>
     {practice.problem && <p className={styles.problem} role="alert">{practice.problem}</p>}

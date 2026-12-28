@@ -1,80 +1,66 @@
-import { readFile } from 'node:fs/promises'
 import type { DatabaseSync } from 'node:sqlite'
-import type { LocalSearchStatus, Settings } from '@shared/types'
+import type { Area, LocalSearchStatus, Settings } from '@shared/types'
 import { RecentAnswers } from './answers'
-import type { LocalReader } from './contract'
-import { transaction } from './database'
+import type { LocalReader, PowerSource } from './contract'
+import { Indexer } from './indexing/indexer'
+import { nothingFound, type Found, type Scanner } from './indexing/scanner'
 import type { Library } from './library'
 import type { MediaStore } from './media'
 import type { SettingsStore } from './settings'
-import type { Scored } from './vectors'
 
 interface LocalSearchParts {
   db: DatabaseSync
   library: Library
   media: MediaStore
   settings: SettingsStore
+  scanner: Scanner
   reader: LocalReader | undefined
+  power: PowerSource | undefined
   restShare: number
+  retryAfterMs: readonly number[]
   changed(): void
 }
 
-interface Unread {
-  seq: number
-  created_at: number
-}
-
-const freshForMs = 60_000
-const backlogReportMs = 5_000
-const maxTries = 2
 const noDevice = 'This computer can not search by meaning.'
 
 export class LocalSearch {
   private phase: Settings['localSearch'] = 'off'
   private receivedBytes = 0
+  private readsText = false
   private error = ''
   private installing: AbortController | null = null
   private installation: Promise<void> = Promise.resolve()
-  private reading: Promise<void> | null = null
   private isStopped = false
-  private readonly tries = new Map<number, number>()
-  private readonly wanted = new Set<number>()
-  private readonly waitingForWords = new Map<number, PromiseWithResolvers<void>>()
+  private readonly indexer: Indexer | null
   private readonly queryVectors = new RecentAnswers<Float32Array>()
-  private rest: { timer: NodeJS.Timeout; end: () => void } | null = null
-  private loaded: Map<number, Float32Array[]> | null = null
+  private readonly queryTopics = new RecentAnswers<Float32Array>()
 
-  constructor(private readonly parts: LocalSearchParts) {}
+  constructor(private readonly parts: LocalSearchParts) {
+    const { reader } = parts
+    this.indexer = reader ? new Indexer({ ...parts, reader }) : null
+  }
 
   get state(): Settings['localSearch'] {
     return this.phase
   }
 
   status(): LocalSearchStatus {
-    const { reader } = this.parts
-    return {
-      state: this.phase,
-      downloadBytes: reader?.downloadBytes ?? 0,
-      receivedBytes: this.phase === 'on' ? (reader?.downloadBytes ?? 0) : this.receivedBytes,
-      picturesLeft: this.phase === 'on' ? this.countUnread() : 0,
-      error: this.error
-    }
+    const downloadBytes = this.parts.reader?.downloadBytes ?? 0
+    const reading = this.phase === 'on' && this.indexer ? this.indexer.status() : { itemsLeft: 0, itemsFailed: 0, waitsForPower: false }
+    return { state: this.phase, downloadBytes, receivedBytes: this.readsText ? downloadBytes : this.receivedBytes, ...reading, error: this.error }
   }
 
   async start(): Promise<void> {
-    const { reader, settings } = this.parts
-    if (!reader || !settings.wantsLocalSearch()) return
-    if (await reader.isInstalled()) this.beginReading()
-    else this.install()
+    if (this.parts.reader && this.parts.settings.wantsLocalSearch()) await this.open(this.parts.reader)
   }
 
   async turnOn(): Promise<void> {
     const { reader, settings } = this.parts
     if (!reader) throw new Error(noDevice)
     settings.setWantsLocalSearch(true)
-    if (this.phase !== 'off') return
-    if (await reader.isInstalled()) this.beginReading()
-    else this.install()
+    if (this.phase === 'downloading' || (this.phase === 'on' && !this.error)) return
+    this.indexer?.tryFailedAgain()
+    await this.open(reader)
   }
 
   async turnOff(): Promise<void> {
@@ -83,81 +69,125 @@ export class LocalSearch {
     this.phase = 'off'
     this.error = ''
     this.receivedBytes = 0
+    this.readsText = false
     this.installing?.abort()
-    this.endWaits()
+    const idle = this.indexer?.stop()
     await this.installation
     await reader?.uninstall()
-    await this.reading
+    await idle
     changed()
   }
 
   wake(): void {
-    if (this.phase !== 'on' || this.isStopped) return
-    this.reading ??= this.readAll().finally(() => {
-      this.reading = null
-      if (this.phase === 'on' && !this.isStopped && this.nextUnread(false)) this.wake()
-    })
-    if (this.rest && this.nextUnread(true)) this.rest.end()
+    if (this.phase === 'on' && !this.isStopped) this.indexer?.wake()
   }
 
   async wordsIn(id: string): Promise<string> {
     const { library } = this.parts
     const row = library.visibleRow(id)
-    if (this.phase === 'on' && row.media_ext && row.local_space !== this.parts.reader?.space) {
-      const waiting = this.waitingForWords.get(row.seq) ?? Promise.withResolvers<void>()
-      this.waitingForWords.set(row.seq, waiting)
-      this.wanted.add(row.seq)
-      this.wake()
-      await waiting.promise
-    }
+    if (row.media_ext) await this.indexer?.untilWordsAreRead(row.seq)
     return library.row(id)?.local_text ?? ''
   }
 
-  async closestTo(words: string, waitMs: number, among: ReadonlySet<number>): Promise<Scored[] | null> {
-    const { reader, changed } = this.parts
-    if (this.phase !== 'on' || !reader || words.length < 2 || !this.vectors().size) return null
-    let isLate = false
-    const vector = await this.queryVectors.get(words.toLowerCase(), waitMs, () => {
-      const answer = reader.embedText(words)
-      answer.then(() => isLate && changed(), () => undefined)
-      return answer
-    })
-    isLate = vector === null
-    return vector && this.score(vector, among)
+  async meaningOf(words: string, waitMs: number): Promise<Float32Array | null> {
+    const { reader } = this.parts
+    return reader && this.canTellMeaning(words) ? this.queryVectors.get(words.toLowerCase(), waitMs, () => reader.embedText(words)) : null
   }
 
-  similarTo(seq: number, among: ReadonlySet<number>): Scored[] {
+  knownMeaningOf(words: string): Float32Array | null | undefined {
+    return this.canTellMeaning(words) ? this.queryVectors.known(words.toLowerCase()) : null
+  }
+
+  get knowsAllText(): boolean {
+    return this.readsText && (this.indexer?.knowsAllText ?? false)
+  }
+
+  async topicOf(words: string, waitMs: number): Promise<Float32Array | null> {
+    const { reader } = this.parts
+    return reader && this.canTellTopic(words) ? this.queryTopics.get(words.toLowerCase(), waitMs, () => reader.embedSearch(words)) : null
+  }
+
+  knownTopicOf(words: string): Float32Array | null | undefined {
+    return this.canTellTopic(words) ? this.queryTopics.known(words.toLowerCase()) : null
+  }
+
+  async closestInTopic(topic: Float32Array, among: Iterable<number>): Promise<Found> {
+    const { reader, scanner } = this.parts
+    return reader && this.phase === 'on' ? scanner.closest('views', reader.versions.text, topic, among, 'equal') : nothingFound
+  }
+
+  async closest(meaning: Float32Array, among: Iterable<number>, parts: 'none' | 'apart'): Promise<Found> {
+    const { reader, scanner } = this.parts
+    return reader && this.phase === 'on' ? scanner.closest('views', reader.versions.look, meaning, among, parts) : nothingFound
+  }
+
+  async similarTo(seq: number, among: Iterable<number>): Promise<Found> {
     const own = this.vector(seq)
-    return own ? this.score(own, among).filter((other) => other.seq !== seq) : []
+    return own ? this.closest(own, among, 'none') : nothingFound
+  }
+
+  areaOf(seq: number, part: number): Area | undefined {
+    const row = this.parts.db.prepare(`SELECT area FROM views WHERE item_seq = ? AND picture = '' AND part = ? AND area <> ''`).get(seq, part) as { area: string } | undefined
+    return row && (JSON.parse(row.area) as Area)
   }
 
   vector(seq: number): Float32Array | undefined {
-    return this.phase === 'on' ? this.vectors().get(seq)?.[0] : undefined
+    const { db, reader } = this.parts
+    if (!reader || this.phase !== 'on') return undefined
+    const row = db.prepare(`SELECT format, vector FROM views WHERE item_seq = ? AND space = ? AND picture = '' AND part = 0`).get(seq, reader.versions.look) as
+      | { format: 'f32' | 'i8'; vector: Uint8Array }
+      | undefined
+    if (!row) return undefined
+    const { buffer } = row.vector.slice()
+    if (row.format === 'f32') return new Float32Array(buffer)
+    const small = new Int8Array(buffer)
+    const length = Math.hypot(...small) || 1
+    return Float32Array.from(small, (value) => value / length)
   }
 
   async stop(): Promise<void> {
     this.isStopped = true
     this.installing?.abort()
-    this.endWaits()
+    const idle = this.indexer?.stop()
     this.parts.reader?.close()
-    await Promise.all([this.installation, this.reading])
+    await Promise.all([this.installation, idle])
   }
 
-  private install(): void {
-    const { reader, changed } = this.parts
+  private canTellMeaning(words: string): boolean {
+    const { reader } = this.parts
+    return this.phase === 'on' && reader !== undefined && words.length >= 2 && this.hasVectors(reader.versions.look)
+  }
+
+  private canTellTopic(words: string): boolean {
+    const { reader } = this.parts
+    return this.phase === 'on' && this.readsText && reader !== undefined && words.length >= 2 && this.hasVectors(reader.versions.text)
+  }
+
+  private hasVectors(space: string): boolean {
+    return this.parts.db.prepare('SELECT 1 FROM views WHERE space = ? LIMIT 1').get(space) !== undefined
+  }
+
+  private async open(reader: LocalReader): Promise<void> {
+    const installed = await reader.installed()
+    this.error = ''
+    if (installed === 'none') this.phase = 'downloading'
+    else this.beginReading(installed === 'all')
+    if (installed !== 'all') this.install(reader)
+  }
+
+  private install(reader: LocalReader): void {
+    const { changed } = this.parts
     const attempt = new AbortController()
     this.installing = attempt
-    this.phase = 'downloading'
-    this.error = ''
-    this.installation = reader!
+    this.installation = reader
       .install((bytes) => (this.receivedBytes = bytes), attempt.signal)
       .then(
         () => {
-          if (!attempt.signal.aborted) this.beginReading()
+          if (!attempt.signal.aborted) this.beginReading(true)
         },
         (error: unknown) => {
           if (attempt.signal.aborted) return
-          this.phase = 'off'
+          if (this.phase === 'downloading') this.phase = 'off'
           this.error = error instanceof Error ? error.message : 'The download stopped. Try again.'
         }
       )
@@ -167,129 +197,10 @@ export class LocalSearch {
       })
   }
 
-  private beginReading(): void {
+  private beginReading(readsText: boolean): void {
     this.phase = 'on'
     this.error = ''
-    this.tries.clear()
-    this.wake()
-  }
-
-  private async readAll(): Promise<void> {
-    const { library, restShare, changed } = this.parts
-    let lastReport = performance.now()
-    let hasNews = false
-    await null
-    while (this.phase === 'on' && !this.isStopped) {
-      const next = this.nextUnread(false)
-      if (!next) break
-      const started = performance.now()
-      await this.read(next.seq)
-      const isFresh = this.wanted.delete(next.seq) || library.now() - next.created_at < freshForMs
-      hasNews = true
-      if (isFresh || performance.now() - lastReport > backlogReportMs) {
-        changed()
-        lastReport = performance.now()
-        hasNews = false
-      }
-      if (!isFresh) await this.restFor((performance.now() - started) * restShare)
-    }
-    if (hasNews && !this.isStopped) changed()
-  }
-
-  private async read(seq: number): Promise<void> {
-    const { db, library, media, reader } = this.parts
-    const row = library.rowBySeq(seq)
-    if (!row?.media_ext) return
-    const pages = [{ page: 0, key: '', ext: row.media_ext }, ...library.pagesOf(seq)]
-    try {
-      const results: { page: number; vector: Float32Array; text: string }[] = []
-      for (const { page, key, ext } of pages) {
-        const bytes = await readFile(media.picturePath(row.id, { key, ext }))
-        results.push({ page, ...(await reader!.readPicture(bytes)) })
-      }
-      const latest = library.rowBySeq(seq)
-      if (this.phase !== 'on' || this.isStopped || !latest || library.pagesOf(seq).length !== pages.length - 1) return
-      const text = [...new Set(results.map((result) => result.text).filter(Boolean))].join('\n\n')
-      transaction(db, () => {
-        db.prepare('DELETE FROM local_vectors WHERE item_seq = ?').run(seq)
-        const insert = db.prepare('INSERT INTO local_vectors (item_seq, page, vector) VALUES (?, ?, ?)')
-        for (const { page, vector } of results) insert.run(seq, page, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength))
-        library.applyChanges(seq, { local_text: text, local_space: reader!.space })
-      })
-      this.loaded?.set(seq, results.map(({ vector }) => vector))
-    } catch {
-      if (this.phase !== 'on' || this.isStopped) return
-      const tries = (this.tries.get(seq) ?? 0) + 1
-      this.tries.set(seq, tries)
-      if (tries < maxTries) return
-      if (library.rowBySeq(seq)) library.change(seq, { local_space: reader!.space })
-    }
-    this.waitingForWords.get(seq)?.resolve()
-    this.waitingForWords.delete(seq)
-  }
-
-  private nextUnread(onlyUrgent: boolean): Unread | null {
-    const { db, library, reader } = this.parts
-    const next = db
-      .prepare(
-        `SELECT seq, created_at FROM items WHERE ${unreadPictures} AND (? = 0 OR created_at > ? OR seq IN (SELECT value FROM json_each(?)))
-         ORDER BY seq IN (SELECT value FROM json_each(?)) DESC, seq DESC LIMIT 1`
-      )
-      .get(reader!.space, onlyUrgent ? 1 : 0, library.now() - freshForMs, JSON.stringify([...this.wanted]), JSON.stringify([...this.wanted]))
-    return (next as Unread | undefined) ?? null
-  }
-
-  private countUnread(): number {
-    const { db, reader } = this.parts
-    const { count } = db.prepare(`SELECT count(*) AS count FROM items WHERE ${unreadPictures}`).get(reader!.space) as { count: number }
-    return count
-  }
-
-  private vectors(): Map<number, Float32Array[]> {
-    if (this.loaded) return this.loaded
-    const { db, reader } = this.parts
-    this.loaded = new Map()
-    const rows = db
-      .prepare('SELECT item_seq, vector FROM local_vectors JOIN items ON seq = item_seq WHERE local_space = ? ORDER BY item_seq, local_vectors.page')
-      .iterate(reader!.space) as Iterable<unknown> as Iterable<{ item_seq: number; vector: Uint8Array }>
-    for (const { item_seq, vector } of rows) {
-      const numbers = new Float32Array(vector.slice().buffer)
-      const known = this.loaded.get(item_seq)
-      if (known) known.push(numbers)
-      else this.loaded.set(item_seq, [numbers])
-    }
-    return this.loaded
-  }
-
-  private score(wanted: Float32Array, among: ReadonlySet<number>): Scored[] {
-    const scored: Scored[] = []
-    for (const [seq, pages] of this.vectors()) {
-      if (!among.has(seq)) continue
-      let best = -1
-      for (const page of pages) {
-        let sum = 0
-        for (let at = 0; at < page.length; at++) sum += page[at] * wanted[at]
-        best = Math.max(best, sum)
-      }
-      scored.push({ seq, score: best })
-    }
-    return scored.sort((one, other) => other.score - one.score)
-  }
-
-  private async restFor(ms: number): Promise<void> {
-    if (this.phase !== 'on' || this.isStopped) return
-    const { promise, resolve } = Promise.withResolvers<void>()
-    this.rest = { timer: setTimeout(resolve, ms), end: resolve }
-    await promise
-    clearTimeout(this.rest.timer)
-    this.rest = null
-  }
-
-  private endWaits(): void {
-    this.rest?.end()
-    for (const { resolve } of this.waitingForWords.values()) resolve()
-    this.waitingForWords.clear()
+    this.readsText = readsText
+    if (!this.isStopped) this.indexer?.start(readsText)
   }
 }
-
-const unreadPictures = `binned_at IS NULL AND media_ext <> '' AND type <> 'colour' AND local_space <> ?`

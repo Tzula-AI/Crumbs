@@ -1,59 +1,14 @@
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { Engine, LocalReader } from '../../src/main/engine/contract'
+import type { Engine } from '../../src/main/engine/contract'
 import { styleRules } from '../../src/main/engine/styles'
-import { eventually, exampleAi, fakeAi, fakePng, settled, testSpace, titles, type Rgb, type TestSpace } from './helpers'
+import { FakeReader } from './fake-reader'
+import { eventually, exampleAi, fakeAi, fakePng, fullAnswer, settled, testSpace, titles, type Rgb, type TestSpace } from './helpers'
 
 const cat: Rgb = [200, 90, 40]
 const sea: Rgb = [20, 60, 220]
 const blank: Rgb = [128, 128, 128]
-const meanings: [words: RegExp, color: Rgb, axis: number][] = [
-  [/cat|pet/, cat, 0],
-  [/sea|wave/, sea, 1]
-]
-
-class FakeReader implements LocalReader {
-  space = 'fake/1'
-  readonly downloadBytes = 100
-  installed = false
-  closed = 0
-  readonly read: Uint8Array[] = []
-  readonly asked: string[] = []
-  words: (bytes: Uint8Array) => string = () => ''
-  beforeReading: () => Promise<void> = async () => undefined
-  beforeWords: () => Promise<void> = async () => undefined
-  installation: (received: (bytes: number) => void, stopped: AbortSignal) => Promise<void> = async () => undefined
-
-  async isInstalled() {
-    return this.installed
-  }
-  async install(received: (bytes: number) => void, stopped: AbortSignal) {
-    await this.installation(received, stopped)
-    stopped.throwIfAborted()
-    this.installed = true
-  }
-  async uninstall() {
-    this.installed = false
-  }
-  async readPicture(bytes: Uint8Array) {
-    this.read.push(bytes)
-    await this.beforeReading()
-    const color = bytes.subarray(12, 15).join()
-    const axis = meanings.find(([, known]) => known.join() === color)?.[2] ?? 2
-    return { vector: Float32Array.from([0, 1, 2], (at) => (at === axis ? 1 : 0)), text: this.words(bytes) }
-  }
-  async embedText(words: string) {
-    this.asked.push(words)
-    await this.beforeWords()
-    const axis = meanings.find(([known]) => known.test(words))?.[2]
-    return Float32Array.from([0, 1, 2], (at) => (at === axis ? 1 : 0))
-  }
-  close() {
-    this.closed++
-  }
-}
-
 let space: TestSpace
 let reader: FakeReader
 beforeEach(() => {
@@ -70,8 +25,8 @@ const open = () => space.open({}, { localRestShare: 0 })
 const savePicture = (engine: Engine, color: Rgb, title: string) => engine.save({ kind: 'image', bytes: fakePng(40, 30, [color]), title })
 const untilRead = (engine: Engine) =>
   eventually(async () => {
-    const { state, picturesLeft } = await engine.localSearchStatus()
-    return state === 'on' && !picturesLeft
+    const { state, itemsLeft } = await engine.localSearchStatus()
+    return state === 'on' && !itemsLeft
   })
 
 test('nothing is downloaded or read until it is turned on', async () => {
@@ -80,11 +35,11 @@ test('nothing is downloaded or read until it is turned on', async () => {
   await savePicture(engine, cat, 'One')
   expect(await engine.query({ text: 'cat' })).toMatchObject({ total: 0 })
   expect(await engine.settings()).toMatchObject({ localSearch: 'off' })
-  expect(await engine.localSearchStatus()).toEqual({ state: 'off', downloadBytes: 100, receivedBytes: 0, picturesLeft: 0, error: '' })
+  expect(await engine.localSearchStatus()).toEqual({ state: 'off', downloadBytes: 100, receivedBytes: 0, itemsLeft: 0, itemsFailed: 0, waitsForPower: false, error: '' })
   await engine.close()
   await open()
   expect(install).not.toHaveBeenCalled()
-  expect(reader.read).toEqual([])
+  expect(reader.looked).toEqual([])
   expect(reader.asked).toEqual([])
 })
 
@@ -92,13 +47,16 @@ test('with AI off, pictures saved before and after are found by meaning, private
   const engine = await open()
   await savePicture(engine, cat, 'Before')
   await savePicture(engine, sea, 'Other')
+  const download = Promise.withResolvers<void>()
+  reader.installation = () => download.promise
   expect(await engine.turnOnLocalSearch()).toMatchObject({ localSearch: 'downloading' })
+  download.resolve()
   await engine.save({ kind: 'image', bytes: fakePng(40, 30, [cat]), title: 'Hidden', isPrivate: true })
   await untilRead(engine)
   expect(await engine.settings()).toMatchObject({ localSearch: 'on' })
-  expect((await titles(engine.query({ text: 'sleeping pet' }))).sort()).toEqual(['Before', 'Hidden'])
-  expect(await titles(engine.query({ text: 'big waves' }))).toEqual(['Other'])
-  expect(await titles(engine.query({ text: 'helicopter' }))).toEqual([])
+  expect((await titles(fullAnswer(engine, { text: 'sleeping pet' }))).sort()).toEqual(['Before', 'Hidden'])
+  expect(await titles(fullAnswer(engine, { text: 'big waves' }))).toEqual(['Other'])
+  expect(await titles(fullAnswer(engine, { text: 'helicopter' }))).toEqual([])
 })
 
 test('exact words come before a match in meaning, and filters apply to both', async () => {
@@ -107,9 +65,9 @@ test('exact words come before a match in meaning, and filters apply to both', as
   await engine.save({ kind: 'text', text: 'Cat food' })
   await engine.turnOnLocalSearch()
   await untilRead(engine)
-  expect(await titles(engine.query({ text: 'cat' }))).toEqual(['Cat food', 'Sofa'])
-  expect(await titles(engine.query({ text: 'cat', types: ['image'] }))).toEqual(['Sofa'])
-  expect(await titles(engine.query({ text: 'cat', types: ['note', 'link'] }))).toEqual(['Cat food'])
+  expect(await titles(fullAnswer(engine, { text: 'cat' }))).toEqual(['Cat food', 'Sofa'])
+  expect(await titles(fullAnswer(engine, { text: 'cat', types: ['image'] }))).toEqual(['Sofa'])
+  expect(await titles(fullAnswer(engine, { text: 'cat', types: ['note', 'link'] }))).toEqual(['Cat food'])
 })
 
 test('words in pictures and on their pages are read, searchable and kept after a restart', async () => {
@@ -122,15 +80,15 @@ test('words in pictures and on their pages are read, searchable and kept after a
   await engine.addPages(id, [fakePng(50, 50, [cat])])
   await untilRead(engine)
   expect(await engine.wordsIn(id)).toBe('Quarterly invoice\n\nSecond page total')
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual(['Screen'])
+  expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual(['Screen'])
   await engine.close()
 
-  const readBefore = reader.read.length
+  const readBefore = reader.looked.length
   const second = await open()
   await untilRead(second)
-  expect(await titles(second.query({ text: 'invoice total' }))).toEqual(['Screen'])
-  expect(await titles(second.query({ text: 'pet' }))).toEqual(['Screen'])
-  expect(reader.read).toHaveLength(readBefore)
+  expect(await titles(fullAnswer(second, { text: 'invoice total' }))).toEqual(['Screen'])
+  expect(await titles(fullAnswer(second, { text: 'pet' }))).toEqual(['Screen'])
+  expect(reader.looked).toHaveLength(readBefore)
 })
 
 test('asking for the words of a new capture reads it before the backlog', async () => {
@@ -140,10 +98,12 @@ test('asking for the words of a new capture reads it before the backlog', async 
   now += 3_600_000
   reader.words = () => 'Read me'
   await engine.turnOnLocalSearch()
-  await eventually(async () => (await engine.localSearchStatus()).picturesLeft === 3)
+  await eventually(() => reader.looked.length === 1)
   const { id } = await savePicture(engine, cat, 'New')
   expect(await engine.wordsIn(id)).toBe('Read me')
-  expect(await engine.localSearchStatus()).toMatchObject({ picturesLeft: 3 })
+  expect(reader.readWordsOf).toHaveLength(1)
+  await eventually(async () => (await engine.localSearchStatus()).itemsLeft === 4)
+  expect(reader.looked[1].subarray(12, 15).join()).toBe(cat.join())
 })
 
 test('words asked for while turned off or closing end without an answer instead of hanging', async () => {
@@ -153,7 +113,7 @@ test('words asked for while turned off or closing end without an answer instead 
   const gate = Promise.withResolvers<void>()
   reader.beforeReading = () => gate.promise
   await engine.turnOnLocalSearch()
-  await eventually(() => reader.read.length === 1)
+  await eventually(() => reader.looked.length === 1)
   const asked = engine.wordsIn(id)
   const closing = engine.close()
   gate.resolve()
@@ -198,22 +158,22 @@ test('turning off during the download stops it, and turning off later removes th
   await engine.turnOnLocalSearch()
   await untilRead(engine)
   await engine.turnOffLocalSearch()
-  expect(reader.installed).toBe(false)
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual([])
-  expect(await titles(engine.query({ text: 'invoice' }))).toEqual(['Bill'])
+  expect(reader.has).toBe('none')
+  expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual([])
+  expect(await titles(fullAnswer(engine, { text: 'invoice' }))).toEqual(['Bill'])
 })
 
-test('a picture that can not be read is tried twice and does not hold up the others', async () => {
+test('a picture that can not be read does not hold up the others', async () => {
   const engine = await open()
   await savePicture(engine, sea, 'Fine')
   await savePicture(engine, cat, 'Broken')
   reader.beforeReading = async () => {
-    if (reader.read.at(-1)!.subarray(12, 15).join() === cat.join()) throw new Error('Reading took too long.')
+    if (reader.looked.at(-1)!.subarray(12, 15).join() === cat.join()) throw new Error('Reading took too long.')
   }
   await engine.turnOnLocalSearch()
   await untilRead(engine)
-  expect(reader.read).toHaveLength(3)
-  expect(await titles(engine.query({ text: 'waves' }))).toEqual(['Fine'])
+  expect(await engine.localSearchStatus()).toMatchObject({ itemsFailed: 1 })
+  expect(await titles(fullAnswer(engine, { text: 'waves' }))).toEqual(['Fine'])
 })
 
 test('a slow first answer shows words at once and refreshes when it arrives', async () => {
@@ -225,12 +185,11 @@ test('a slow first answer shows words at once and refreshes when it arrives', as
   await untilRead(engine)
   const loaded = Promise.withResolvers<void>()
   reader.beforeWords = () => loaded.promise
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual(['Pet insurance'])
-  await vi.waitFor(() => expect(onLibraryChange).toHaveBeenCalled())
+  expect(await engine.query({ text: 'pet' })).toMatchObject({ isPending: true, items: [{ title: 'Pet insurance' }] })
   onLibraryChange.mockClear()
   loaded.resolve()
   await vi.waitFor(() => expect(onLibraryChange).toHaveBeenCalled())
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual(['Pet insurance', 'Sofa'])
+  expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual(['Pet insurance', 'Sofa'])
   expect(reader.asked).toEqual(['pet'])
 })
 
@@ -240,11 +199,11 @@ test('a newer reader reads everything again and ignores what the older one store
   await engine.turnOnLocalSearch()
   await untilRead(engine)
   await engine.close()
-  reader.space = 'fake/2'
+  reader.versions = { ...reader.versions, look: 'fake/2' }
   const second = await open()
   await untilRead(second)
-  expect(reader.read).toHaveLength(2)
-  expect(await titles(second.query({ text: 'pet' }))).toEqual(['Sofa'])
+  expect(reader.looked[1].subarray(12, 15).join()).toBe(cat.join())
+  expect(await titles(fullAnswer(second, { text: 'pet' }))).toEqual(['Sofa'])
 })
 
 test('deleted items leave no vectors behind', async () => {
@@ -253,11 +212,11 @@ test('deleted items leave no vectors behind', async () => {
   await engine.turnOnLocalSearch()
   await untilRead(engine)
   await engine.moveToBin([id])
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual([])
-  expect(await titles(engine.query({ text: 'pet', isInBin: true }))).toEqual(['Sofa'])
+  expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual([])
+  expect(await titles(fullAnswer(engine, { text: 'pet', isInBin: true }))).toEqual(['Sofa'])
   await engine.deleteForever([id])
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
-  expect(db.prepare('SELECT count(*) AS count FROM local_vectors').get()).toEqual({ count: 0 })
+  expect(db.prepare('SELECT count(*) AS count FROM views').get()).toEqual({ count: 0 })
   db.close()
 })
 

@@ -110,9 +110,22 @@ export interface Query {
   offset?: number
 }
 
+export type WordPlace = 'title' | 'note' | 'tags' | 'description' | 'text' | 'details'
+
+export interface Area {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type MatchReason = { by: 'words'; in: WordPlace[] } | { by: 'look'; area?: Area } | { by: 'topic' | 'meaning' | 'colour' | 'related' }
+
 export interface QueryResult {
   items: Item[]
   total: number
+  reasons: Record<string, MatchReason[]>
+  isPending: boolean
 }
 
 export interface Chat {
@@ -127,10 +140,18 @@ export interface ChatMessage {
   text: string
   items: Item[]
   attachedItems: Item[]
+  changes: ChatChange[]
   about: ChatSubject | null
   state: 'searching' | 'writing' | 'done' | 'stopped' | 'failed'
   error: string
   createdAt: number
+}
+
+export interface ChatChange {
+  id: string
+  text: string
+  group: ChatSubject | null
+  isUndone: boolean
 }
 
 export type ChatSubject = { kind: 'board' | 'style'; id: string; name: string }
@@ -199,7 +220,9 @@ export interface LocalSearchStatus {
   state: Settings['localSearch']
   downloadBytes: number
   receivedBytes: number
-  picturesLeft: number
+  itemsLeft: number
+  itemsFailed: number
+  waitsForPower: boolean
   error: string
 }
 
@@ -252,6 +275,7 @@ export interface CrumbsApi extends UpdatesApi {
   sendToChat(question: ChatQuestion): Promise<ChatDetail>
   retryChat(chatId: string): Promise<ChatDetail>
   stopChat(chatId: string): Promise<void>
+  undoChatChange(chatId: string, changeId: string): Promise<ChatDetail>
   renameChat(id: string, title: string): Promise<void>
   deleteChat(id: string): Promise<void>
   mostUsedTags(limit?: number): Promise<{ tag: string; count: number }[]>

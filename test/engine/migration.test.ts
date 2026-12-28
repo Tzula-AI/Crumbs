@@ -143,6 +143,12 @@ test('a library from before styles remembered their words keeps its thumbnails a
     ALTER TABLE styles DROP COLUMN named_from;
     ALTER TABLE items DROP COLUMN thumb_ext;
     ALTER TABLE pages DROP COLUMN thumb_ext;
+    DROP TABLE shared_words;
+    DROP INDEX items_to_search;
+    DROP TABLE views;
+    DROP TABLE index_work;
+    DROP TABLE picture_texts;
+    CREATE TABLE local_vectors (item_seq INTEGER NOT NULL, page INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (item_seq, page));
     DROP TABLE file_texts;
     DROP TABLE chat_items;
     DROP TABLE chat_messages;

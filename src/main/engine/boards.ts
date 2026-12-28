@@ -58,6 +58,15 @@ export class Boards {
     return this.db.prepare('SELECT 1 FROM boards WHERE id = ?').get(id) !== undefined
   }
 
+  nameOf(id: string): string | undefined {
+    return (this.db.prepare('SELECT name FROM boards WHERE id = ?').get(id) as { name: string } | undefined)?.name
+  }
+
+  itemIds(id: string): string[] {
+    const rows = this.db.prepare('SELECT items.id FROM placements JOIN items ON seq = item_seq WHERE board_id = ?').all(id) as { id: string }[]
+    return rows.map((row) => row.id)
+  }
+
   add(id: string, itemIds: readonly string[]): void {
     this.requireBoard(id)
     transaction(this.db, () => this.place(id, itemIds))

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { SaveInput, Settings, SettingsPatch } from '@shared/types'
+import type { Query, SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { ask } from './ai/ask'
 import { checkConnection } from './ai/check'
 import { findModels } from './ai/models'
@@ -10,17 +10,20 @@ import { Enricher } from './ai/enricher'
 import { Boards } from './boards'
 import { Chats } from './chat/chats'
 import type { Engine, EngineOptions } from './contract'
-import { openDatabase } from './database'
+import { databasePath, openDatabase } from './database'
 import { mimeSafeToServe } from './filetypes'
 import { FileTexts } from './files/reader'
+import { Scanner } from './indexing/scanner'
 import { Library } from './library'
 import { LocalSearch } from './local'
 import { MediaStore, isItemId, mimeByExt, readPicture, type Picture, type StoredFiles } from './media'
 import { directNetwork, fetchNetwork, type PageNetwork } from './page/network'
 import { PageReader } from './page/reader'
 import { Privacy } from './privacy'
+import { callers, Retrieval } from './retrieval/retrieve'
+import type { Sources } from './retrieval/rank'
+import { tuning, type Tuning } from './retrieval/tuning'
 import { saveItem } from './save'
-import { Search } from './search'
 import { canSignIn, noSignIn, SettingsStore } from './settings'
 import { ChatGptSession } from './signin/session'
 import { SignIn } from './signin/signin'
@@ -36,6 +39,9 @@ export interface EngineInternals {
   keepSignInMs?: number
   now?: () => number
   localRestShare?: number
+  indexRetryMs?: readonly number[]
+  tuning?: Tuning
+  whenRanked?(wanted: Query, sources: Sources): void
   holdLimitMs?: number
 }
 
@@ -44,6 +50,7 @@ const purgeEveryMs = 6 * 60 * 60 * 1000
 const lookForStylesEveryMs = 60 * 60 * 1000
 const maxPagesAtOnce = 50
 const localRestShare = 1.5
+const indexRetryMs = [60_000, 60 * 60_000, 24 * 60 * 60_000]
 const holdLimitMs = 2 * 60 * 1000
 const signInLimitMs = 10 * 60 * 1000
 const chatRetryMs = 1500
@@ -61,11 +68,16 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   })
   const boards = new Boards(db, library)
   const settings = new SettingsStore(db, options.secrets, options.privateAi)
-  const vectors = new Vectors(db)
+  const scanner = new Scanner(databasePath(options.dir))
+  const vectors = new Vectors(db, scanner)
   const network = { ...(options.fetch ? fetchNetwork(options.fetch) : directNetwork), ...internals.network }
 
   const changes = coalesced(options.onLibraryChange)
   const fetcher = options.fetch ?? fetch
+  const textChanged = () => {
+    changes.report()
+    local.wake()
+  }
   const chatGptSession = new ChatGptSession(fetcher, settings, () => enricher.showWhatBlocksAi())
   const signIn = new SignIn({
     fetcher,
@@ -83,7 +95,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     chatGptSession,
     limitRetryMs: internals.limitRetryMs ?? limitRetryMs,
     backoffMs: internals.aiBackoffMs ?? [2_000, 8_000, 30_000, 90_000],
-    changed: changes.report
+    changed: textChanged
   })
   const pages = new PageReader({
     library,
@@ -104,13 +116,16 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     library,
     media,
     settings,
+    scanner,
     reader: options.localReader,
+    power: options.power,
     restShare: internals.localRestShare ?? localRestShare,
+    retryAfterMs: internals.indexRetryMs ?? indexRetryMs,
     changed: changes.report
   })
   const readSettings = (): Settings => ({ ...settings.read(), localSearch: local.state })
-  const files = new FileTexts(library, media, changes.report)
-  const search = new Search(db, library, vectors, enricher, local)
+  const files = new FileTexts(library, media, textChanged)
+  const retrieval = new Retrieval({ db, library, vectors, enricher, local, tuning: internals.tuning ?? tuning, whenRanked: internals.whenRanked, changed: changes.report })
   const styles = new Styles({ db, library, media, vectors, privacy, enricher, local, changed: changes.report })
   const chats = new Chats({
     db,
@@ -118,12 +133,16 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     media,
     boards,
     styles,
-    search,
+    retrieval,
     privacy,
     enricher,
     settings,
     retryMs: internals.aiBackoffMs?.[0] ?? chatRetryMs,
-    changed: options.onChatMessage
+    changed: options.onChatMessage,
+    libraryChanged() {
+      textChanged()
+      enricher.wake()
+    }
   })
   const workInProgress = new Set<Promise<unknown>>()
 
@@ -186,10 +205,12 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     clearInterval(lookingForStyles)
     clearInterval(keepingSignIn)
     signIn.cancel()
+    retrieval.stop()
     privacy.close()
     await Promise.all([chats.close(), pages.stop(), enricher.stop(), local.stop(), files.stop(), Promise.allSettled(workInProgress)])
     await chatGptSession.idle()
     changes.stop()
+    await scanner.close()
     db.close()
   }
 
@@ -212,9 +233,10 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   await local.start()
 
   return {
-    query: (query) => search.query(query),
+    query: (query) => retrieval.retrieve(query, callers.person),
+    findShared: (query) => retrieval.retrieve(query, callers.agent),
     get: async (id) => library.item(id),
-    similar: async (id, limit = 12) => search.similar(id, limit),
+    similar: (id, limit = 12) => retrieval.similar(id, limit, callers.person),
     mostUsedTags: async (limit = 30) => library.mostUsedTags(limit),
 
     async ask(question) {
@@ -224,7 +246,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       const { error } = settings.credential()
       if (error) throw new Error(error)
       if (!question.trim()) throw new Error('Type a question first.')
-      return ask(enricher.client()!, search, privacy, question.trim().slice(0, 1000))
+      return ask(enricher.client()!, retrieval, privacy, question.trim().slice(0, 1000))
     },
 
     chats: async () => chats.list(),
@@ -232,6 +254,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     sendToChat: (question) => untilClosed(async () => chats.send(question)),
     retryChat: (chatId) => untilClosed(async () => chats.retry(chatId)),
     stopChat: (chatId) => chats.stop(chatId),
+    undoChatChange: (chatId, changeId) => untilClosed(async () => chats.undo(chatId, changeId)),
     renameChat: async (id, title) => chats.rename(id, title),
     deleteChat: (id) => untilClosed(() => chats.delete(id)),
 
@@ -244,7 +267,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       const { seq, is_private } = library.visibleRow(id)
       if (is_private) vectors.forget(seq)
       privacy.stopWhatIsNoLongerShared()
-      changes.report()
+      textChanged()
       pages.wake()
       enricher.wake()
       return library.item(id)!

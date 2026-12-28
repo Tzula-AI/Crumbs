@@ -1,8 +1,9 @@
 import type { dataMethods } from '@shared/ipc'
-import type { ChatMessage, CrumbsApi, Item, SaveInput, Style } from '@shared/types'
+import type { Area, ChatMessage, CrumbsApi, Item, Query, QueryResult, SaveInput, Style } from '@shared/types'
 
 export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   mediaFile(kind: 'item' | 'thumb' | 'media', id: string, page?: number): { path: string; mime: string } | null
+  findShared(query: Query): Promise<QueryResult>
   wordsIn(id: string): Promise<string>
   saveHeld(input: SaveInput): Promise<Item>
   holdAi(id: string): void
@@ -11,15 +12,31 @@ export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   close(): Promise<void>
 }
 
+export interface PicturePart {
+  area: Area
+  vector: Float32Array
+}
+
+export type InstalledModels = 'none' | 'pictures' | 'all'
+
 export interface LocalReader {
-  readonly space: string
+  readonly versions: { look: string; words: string; parts: string; text: string }
   readonly downloadBytes: number
-  isInstalled(): Promise<boolean>
+  installed(): Promise<InstalledModels>
   install(received: (bytes: number) => void, stopped: AbortSignal): Promise<void>
   uninstall(): Promise<void>
-  readPicture(bytes: Uint8Array): Promise<{ vector: Float32Array; text: string }>
+  lookAt(bytes: Uint8Array): Promise<Float32Array>
+  lookAtParts(bytes: Uint8Array): Promise<PicturePart[]>
+  readWords(bytes: Uint8Array): Promise<string>
   embedText(words: string): Promise<Float32Array>
+  embedPassages(passages: readonly string[]): Promise<Float32Array[]>
+  embedSearch(words: string): Promise<Float32Array>
   close(): void
+}
+
+export interface PowerSource {
+  isOnBattery(): boolean
+  whenChanged(notify: () => void): void
 }
 
 export interface DecodedImage {
@@ -45,6 +62,7 @@ export interface EngineOptions {
   openInBrowser(url: string): void
   privateAi?: PrivateAi
   localReader?: LocalReader
+  power?: PowerSource
   fetch?: typeof fetch
 }
 

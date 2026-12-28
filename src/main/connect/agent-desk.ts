@@ -11,7 +11,7 @@ export interface SmallPicture {
 }
 
 export interface DeskOptions {
-  engine: Pick<Engine, 'query' | 'get' | 'boards' | 'stylesForAgents' | 'settings'>
+  engine: Pick<Engine, 'findShared' | 'get' | 'boards' | 'stylesForAgents' | 'settings'>
   save(input: SaveInput): Promise<Item>
   smallPicture(id: string): Promise<SmallPicture | null>
 }

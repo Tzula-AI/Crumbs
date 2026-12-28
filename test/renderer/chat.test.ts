@@ -7,7 +7,7 @@ import { exchangesOf, isBusy, withMessage } from '@/chat/store'
 import { dayText } from '@/ui/format'
 
 const message = (id: string, from: ChatMessage['from'], state: ChatMessage['state'] = 'done', text = ''): ChatMessage =>
-  ({ id, from, text, items: [], attachedItems: [], about: null, state, error: '', createdAt: 0 })
+  ({ id, from, text, items: [], attachedItems: [], changes: [], about: null, state, error: '', createdAt: 0 })
 const chat = (messages: ChatMessage[]): ChatDetail => ({ id: 'c', title: 'Chat', updatedAt: 0, messages })
 
 describe('answer text', () => {

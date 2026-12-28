@@ -368,6 +368,11 @@ const blobOf = (bytes: Uint8Array, type = '') => new Blob([bytes as BlobPart], {
 const fakeChat = makeFakeChat({
   scenario, aiReady, changed, matches,
   items: () => items,
+  makeBoard: (name, ids) => makeBoard(name, ids).id,
+  removeBoard(id) {
+    boardRecords.splice(boardRecords.findIndex(record => record.id === id), 1)
+    syncBoardIds()
+  },
   nameOf: about => (about.kind === 'board' ? boardRecords : styleRecords).find(entry => entry.id === about.id)?.name
 })
 
@@ -384,7 +389,7 @@ const api: CrumbsApi = {
     if (q.text) found = found.filter(item => matches(item, q.text!))
     if (q.nearColor) found = found.filter(item => item.colorsByDominance.slice(0, 4).some(color => distance(color, q.nearColor!) < 90))
     const offset = q.offset ?? 0
-    return { items: found.slice(offset, offset + (q.limit ?? found.length)), total: found.length }
+    return { items: found.slice(offset, offset + (q.limit ?? found.length)), total: found.length, reasons: {}, isPending: false }
   },
   async get(id) { return find(id) ?? null },
   async similar(id, limit = 6) {
@@ -579,7 +584,7 @@ const api: CrumbsApi = {
   },
 
   async localSearchStatus() {
-    const downloadBytes = 190_011_436
+    const downloadBytes = 213_898_446
     if (settings.localSearch === 'downloading') {
       localReceived += 14_000_000
       if (scenario.has('localfails') && localReceived > 60_000_000) {
@@ -588,7 +593,7 @@ const api: CrumbsApi = {
       }
       if (localReceived >= downloadBytes) settings = { ...settings, localSearch: 'on' }
     }
-    return { state: settings.localSearch, downloadBytes, receivedBytes: Math.min(localReceived, downloadBytes), picturesLeft: 0, error: localError }
+    return { state: settings.localSearch, downloadBytes, receivedBytes: Math.min(localReceived, downloadBytes), itemsLeft: 0, itemsFailed: 0, waitsForPower: false, error: localError }
   },
   async turnOnLocalSearch() {
     localReceived = 0

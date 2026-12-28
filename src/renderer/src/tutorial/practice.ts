@@ -8,6 +8,7 @@ export interface Picture {
 const WIDTH = 480
 const HEIGHT = 320
 const CLOSE_ENOUGH = 70
+const SHAPE_TOLERANCE = 0.03
 
 const drawn = (body: string) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}">${body}</svg>`)}`
 const ground = (fill: string) => `<rect width="${WIDTH}" height="${HEIGHT}" fill="${fill}"/>`
@@ -86,7 +87,8 @@ function apart(one: string, other: string) {
 
 export function looksLikePractice(item: Item): boolean {
   const known = item.colorsByDominance.slice(0, 4).filter(color => PRACTICE.colors.some(other => apart(color, other) < CLOSE_ENOUGH))
-  return item.type === 'image' && known.length >= 2
+  const isSameShape = Math.abs(item.width / item.height / (WIDTH / HEIGHT) - 1) < SHAPE_TOLERANCE
+  return item.type === 'image' && isSameShape && known.length >= 3
 }
 
 export async function practiceBytes(): Promise<Uint8Array> {

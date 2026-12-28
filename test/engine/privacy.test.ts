@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Item, SaveInput } from '@shared/types'
 import type { Engine } from '../../src/main/engine/contract'
 import { FakeAccounts } from './fake-accounts'
-import { eventually, exampleAi, fakeAi, fakePng, goodDescription, settled, testSpace, titles, type FakeAi, type TestSpace } from './helpers'
+import { eventually, exampleAi, fakeAi, fakePng, fullAnswer, goodDescription, settled, testSpace, titles, type FakeAi, type TestSpace } from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
@@ -76,7 +76,7 @@ test('no kind of private item is ever sent anywhere, whatever is asked', async (
   expect(ai.chats.length).toBeGreaterThan(1)
   expect(everythingSent(ai)).not.toContain('hush')
   expect(everythingSent(ai)).not.toContain('data:image')
-  expect((await engine.query({ text: 'hush' })).total).toBe(inputs.length)
+  expect((await fullAnswer(engine, { text: 'hush' })).total).toBe(inputs.length)
   await engine.close()
 
   const reopened = await space.open(
@@ -176,7 +176,11 @@ test('an item that is no longer private is read, and its page fetched', async ()
 })
 
 test('a described item that becomes private stays described here, and nothing about it is sent again', async () => {
-  const ai = fakeAi((content) => (String(content).includes('question') ? { answer: 'Nothing.', ids: ['i1'] } : { ...goodDescription, title: 'Custody letter' }))
+  const ai = fakeAi((content) => {
+    if (!String(content).includes('question')) return { ...goodDescription, title: 'Custody letter' }
+    const { items } = JSON.parse(String(content)) as { items: { id: string; note?: string }[] }
+    return { answer: 'Nothing.', ids: [(items.find(({ note }) => note === 'desk') ?? items[0]).id] }
+  })
   const engine = await space.open({ privateAi: exampleAi, fetch: ai.fetch })
   const oldest = await engine.save({ kind: 'text', text: 'Open' })
   await settled(engine, oldest.id)

@@ -77,14 +77,21 @@ export class Library {
     readonly now: () => number
   ) {
     db.exec('CREATE TEMP TABLE held_items (id TEXT PRIMARY KEY)')
+    transaction(db, () => {
+      const missing = db.prepare('SELECT * FROM items WHERE is_private = 0 AND seq NOT IN (SELECT rowid FROM shared_words)').all()
+      for (const row of missing as unknown as ItemRow[]) this.indexWords(row)
+    })
   }
 
   hold(id: string): void {
     this.db.prepare('INSERT OR IGNORE INTO held_items (id) VALUES (?)').run(id)
+    this.db.prepare('DELETE FROM shared_words WHERE rowid IN (SELECT seq FROM items WHERE id = ?)').run(id)
   }
 
   release(id: string): void {
     this.db.prepare('DELETE FROM held_items WHERE id = ?').run(id)
+    const row = this.row(id)
+    if (row) this.indexWords(row)
   }
 
   insert({ picture, original, ...given }: NewItem): ItemRow {
@@ -277,7 +284,6 @@ export class Library {
         `INSERT INTO pages (item_seq, page, key, ext, thumb_ext, width, height)
          VALUES (?, (SELECT coalesce(max(page), 0) + 1 FROM pages WHERE item_seq = ?), ?, ?, ?, ?, ?)`
       )
-      this.db.prepare(`UPDATE items SET local_space = '' WHERE seq = ?`).run(seq)
       for (const { key, picture } of added) insert.run(seq, seq, key, picture.ext, picture.thumbExt, picture.width, picture.height)
     })
   }
@@ -296,6 +302,11 @@ export class Library {
       )
       .get() as Pick<ItemRow, 'seq' | 'id' | 'file_ext'> | undefined
     return next ?? null
+  }
+
+  fileText(seq: number): string {
+    const row = this.db.prepare('SELECT text FROM file_texts WHERE item_seq = ?').get(seq) as { text: string } | undefined
+    return row?.text ?? ''
   }
 
   setFileText(seq: number, text: string): void {
@@ -373,7 +384,9 @@ export class Library {
   private removeForever(where: string, ...values: (string | number)[]): StoredFiles[] {
     return transaction(this.db, () => {
       const files = this.filesOf(where, ...values)
-      this.db.prepare(`DELETE FROM item_words WHERE rowid IN (SELECT seq FROM items WHERE ${where})`).run(...values)
+      for (const index of ['item_words', 'shared_words']) {
+        this.db.prepare(`DELETE FROM ${index} WHERE rowid IN (SELECT seq FROM items WHERE ${where})`).run(...values)
+      }
       this.db.prepare(`DELETE FROM items WHERE ${where}`).run(...values)
       return files
     })
@@ -395,16 +408,22 @@ export class Library {
   }
 
   private indexWords(row: ItemRow): void {
-    const file = this.db.prepare('SELECT text FROM file_texts WHERE item_seq = ?').get(row.seq) as { text: string } | undefined
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO item_words (rowid, title, note, summary, tags, artist, source, url, readable_text, details)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        row.seq, row.title, row.note, row.summary, (JSON.parse(row.tags) as string[]).join('\n'),
-        row.artist, row.source, row.url, [row.readable_text, row.local_text, file?.text].filter(Boolean).join('\n'), detailWords(row)
-      )
+    const fileText = this.fileText(row.seq)
+    const words = [
+      row.title, row.note, row.summary, (JSON.parse(row.tags) as string[]).join('\n'), row.artist, row.source, row.url,
+      [row.readable_text, row.local_text, fileText].filter(Boolean).join('\n'), detailWords(row)
+    ]
+    this.db.prepare(`UPDATE index_work SET version = '' WHERE item_seq = ? AND stage = 'text'`).run(row.seq)
+    const isShared = !row.is_private && !this.db.prepare('SELECT 1 FROM held_items WHERE id = ?').get(row.id)
+    for (const index of isShared ? ['item_words', 'shared_words'] : ['item_words']) {
+      this.db
+        .prepare(
+          `INSERT OR REPLACE INTO ${index} (rowid, title, note, summary, tags, artist, source, url, readable_text, details)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(row.seq, ...words)
+    }
+    if (!isShared) this.db.prepare('DELETE FROM shared_words WHERE rowid = ?').run(row.seq)
   }
 }
 

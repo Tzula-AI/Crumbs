@@ -1,0 +1,8 @@
+export { dominantColors } from '../../src/main/engine/colors'
+export { downloadAll } from '../../src/main/local/download'
+export { modelFiles, modelVersions, pictureFiles } from '../../src/main/local/manifest'
+export { buildCorpus } from './corpus'
+export { answersIn, passageKey, passagesAskedFor, timesAt } from './library'
+export { pack, unpack } from './packed'
+export { scoreOf, tableOf } from './score'
+export { tune } from './tune'

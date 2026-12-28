@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { BrowserWindow, session, type Session } from 'electron'
-import type { LocalReader } from '../engine/contract'
+import type { InstalledModels, LocalReader, PicturePart } from '../engine/contract'
 import { downloadAll } from './download'
-import { modelFiles, modelSpace } from './manifest'
+import { installedIn, markVerified } from './installed'
+import { modelFiles, modelVersions } from './manifest'
 
 export const readerScheme = 'crumbs-reader'
 
@@ -20,8 +21,6 @@ const origin = `${readerScheme}://page`
 const pictureLimitMs = 90_000
 const wordsLimitMs = 30_000
 const closeAfterMs = 90_000
-const verifiedFile = 'verified.json'
-const fingerprint = JSON.stringify(modelFiles.map(({ name, sha256 }) => [name, sha256]))
 const pageHeaders = {
   'content-security-policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'",
   'cross-origin-opener-policy': 'same-origin',
@@ -32,7 +31,7 @@ const pageHeaders = {
 const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', json: 'application/json' }
 
 export class OnDeviceReader implements LocalReader {
-  readonly space = modelSpace
+  readonly versions = modelVersions
   readonly downloadBytes = modelFiles.reduce((sum, { bytes }) => sum + bytes, 0)
   private window: Promise<BrowserWindow> | null = null
   private closing: NodeJS.Timeout | null = null
@@ -45,16 +44,14 @@ export class OnDeviceReader implements LocalReader {
     private readonly fetcher: typeof fetch
   ) {}
 
-  async isInstalled(): Promise<boolean> {
-    const verified = await readFile(join(this.places.models, verifiedFile), 'utf8').catch(() => '')
-    if (verified !== fingerprint) return false
-    const sizes = await Promise.all(modelFiles.map(({ name }) => stat(join(this.places.models, name)).catch(() => null)))
-    return modelFiles.every(({ bytes }, index) => sizes[index]?.size === bytes)
+  installed(): Promise<InstalledModels> {
+    return installedIn(this.places.models)
   }
 
   async install(received: (bytes: number) => void, stopped: AbortSignal): Promise<void> {
     await downloadAll({ dir: this.places.models, files: modelFiles, fetcher: this.fetcher, stopped, received })
-    await writeFile(join(this.places.models, verifiedFile), fingerprint)
+    await markVerified(this.places.models)
+    this.close()
   }
 
   async uninstall(): Promise<void> {
@@ -62,19 +59,30 @@ export class OnDeviceReader implements LocalReader {
     await rm(this.places.models, { recursive: true, force: true })
   }
 
-  async readPicture(bytes: Uint8Array): Promise<{ vector: Float32Array; text: string }> {
-    const id = randomUUID()
-    this.pictures.set(id, bytes)
-    try {
-      const { vector, text } = await this.ask<{ vector: number[]; text: string }>(`readPicture('/picture/${id}')`, pictureLimitMs)
-      return { vector: Float32Array.from(vector), text }
-    } finally {
-      this.pictures.delete(id)
-    }
+  async lookAt(bytes: Uint8Array): Promise<Float32Array> {
+    return Float32Array.from(await this.askAbout<number[]>('lookAt', bytes))
+  }
+
+  async lookAtParts(bytes: Uint8Array): Promise<PicturePart[]> {
+    const parts = await this.askAbout<{ area: PicturePart['area']; vector: number[] }[]>('lookAtParts', bytes)
+    return parts.map(({ area, vector }) => ({ area, vector: Float32Array.from(vector) }))
+  }
+
+  readWords(bytes: Uint8Array): Promise<string> {
+    return this.askAbout<string>('readWords', bytes)
   }
 
   async embedText(words: string): Promise<Float32Array> {
     return Float32Array.from(await this.ask<number[]>(`embedText(${JSON.stringify(words)})`, wordsLimitMs))
+  }
+
+  async embedPassages(passages: readonly string[]): Promise<Float32Array[]> {
+    const vectors = await this.ask<number[][]>(`embedPassages(${JSON.stringify(passages)})`, wordsLimitMs)
+    return vectors.map((vector) => Float32Array.from(vector))
+  }
+
+  async embedSearch(words: string): Promise<Float32Array> {
+    return Float32Array.from(await this.ask<number[]>(`embedSearch(${JSON.stringify(words)})`, wordsLimitMs))
   }
 
   close(): void {
@@ -82,6 +90,16 @@ export class OnDeviceReader implements LocalReader {
     const { window } = this
     this.window = null
     void window?.then((open) => open.destroy()).catch(() => undefined)
+  }
+
+  private async askAbout<T>(question: 'lookAt' | 'lookAtParts' | 'readWords', bytes: Uint8Array): Promise<T> {
+    const id = randomUUID()
+    this.pictures.set(id, bytes)
+    try {
+      return await this.ask<T>(`${question}('/picture/${id}')`, pictureLimitMs)
+    } finally {
+      this.pictures.delete(id)
+    }
   }
 
   private async ask<T>(question: string, limitMs: number): Promise<T> {

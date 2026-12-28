@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import {
-  app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, session, shell, Tray, type NativeImage
+  app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, session, shell, Tray, type NativeImage
 } from 'electron'
 import { createReadStream, readFileSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
@@ -390,6 +390,10 @@ async function start(): Promise<void> {
       },
       (address, init) => net.fetch(String(address), init)
     ),
+    power: {
+      isOnBattery: () => powerMonitor.onBatteryPower,
+      whenChanged: (notify) => void powerMonitor.on('on-ac', notify).on('on-battery', notify)
+    },
     openInBrowser,
     secrets: { encrypt: sealKey, decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed)) },
     onChatMessage: (change) => {

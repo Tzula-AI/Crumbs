@@ -121,19 +121,38 @@ export class Enricher {
   }
 
   async queryVector(text: string, waitMs: number): Promise<QueryVector | null> {
-    const client = this.client()
+    const client = this.clientForVectors(text)
+    if (!client) return null
     const space = this.vectorSpace()
-    if (!client || !space || text.length < 2 || !this.parts.vectors.count(space)) return null
     const vector = await this.queryVectors.get(`${space}${text.toLowerCase()}`, waitMs, () => client.embed(text))
     return vector && { space, vector }
   }
 
+  knownQueryVector(text: string): QueryVector | null | undefined {
+    if (!this.clientForVectors(text)) return null
+    const space = this.vectorSpace()
+    const vector = this.queryVectors.known(`${space}${text.toLowerCase()}`)
+    return vector && { space, vector }
+  }
+
   async wordsRelatedTo(text: string, waitMs: number): Promise<string[] | null> {
-    const client = this.client()
-    if (!client || client.settings.embedModel || this.limitPause || text.length < 3) return null
-    const { baseUrl, model } = client.settings
-    const question = JSON.stringify([baseUrl, model, text.toLowerCase()])
-    return this.relatedWords.get(question, waitMs, () => relatedWords(client, text))
+    const client = this.clientForRelatedWords(text)
+    return client && this.relatedWords.get(relatedQuestion(client, text), waitMs, () => relatedWords(client, text))
+  }
+
+  knownWordsRelatedTo(text: string): string[] | null | undefined {
+    const client = this.clientForRelatedWords(text)
+    return client && this.relatedWords.known(relatedQuestion(client, text))
+  }
+
+  private clientForVectors(text: string): AiClient | null {
+    const space = this.vectorSpace()
+    return space && text.length >= 2 && this.parts.vectors.hasAny(space) ? this.client() : null
+  }
+
+  private clientForRelatedWords(text: string): AiClient | null {
+    const client = text.length >= 3 && !this.limitPause ? this.client() : null
+    return client?.settings.embedModel ? null : client
   }
 
   private newClient(key: string, chatGpt: boolean): AiClient {
@@ -233,6 +252,10 @@ export class Enricher {
     this.parts.library.change(seq, { ai: 'failed', ai_error: message })
     this.parts.changed()
   }
+}
+
+function relatedQuestion({ settings: { baseUrl, model } }: AiClient, text: string): string {
+  return JSON.stringify([baseUrl, model, text.toLowerCase()])
 }
 
 function hasOwnName(row: ItemRow): boolean {

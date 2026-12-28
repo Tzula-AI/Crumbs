@@ -161,11 +161,16 @@ function Ai({ settings, save }: { settings: Settings; save(patch: SettingsPatch)
 }
 
 const STATUS_EVERY_MS = 500
+const itemCount = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`
+
+function isAdding({ state, receivedBytes, downloadBytes }: LocalSearchStatus) {
+  return state === 'on' && receivedBytes < downloadBytes
+}
 
 function LocalSearch() {
   const [status, setStatus] = useState<LocalSearchStatus | null>(null)
   const [problem, setProblem] = useState('')
-  const isBusy = status?.state === 'downloading' || !!status?.picturesLeft
+  const isBusy = status?.state === 'downloading' || !!status && isAdding(status) || !!status?.itemsLeft && !status.waitsForPower
 
   useEffect(() => {
     const load = () => void window.crumbs.localSearchStatus().then(setStatus)
@@ -188,9 +193,10 @@ function LocalSearch() {
     <Switch label="Find by meaning on this computer" checked={status.state !== 'off'} onCheckedChange={turn} />
     {failure
       ? <div className={styles.problem} role="alert"><p>{failure}</p><Button variant="secondary" size="sm" onClick={() => turn(true)}>Try again</Button></div>
-      : <p className={styles.plain}>{status.state === 'downloading' ? `${sizeText(status.receivedBytes)} of ${size} downloaded`
+      : <p className={styles.plain}>{status.state === 'downloading' || isAdding(status) ? `${sizeText(status.receivedBytes)} of ${size} downloaded`
         : status.state === 'off' ? `Downloads ${size}`
-          : status.picturesLeft ? `${status.picturesLeft} ${status.picturesLeft === 1 ? 'picture' : 'pictures'} left to read` : `${size} on this computer`}</p>}
+          : status.itemsLeft ? `${itemCount(status.itemsLeft)} left to read${status.waitsForPower ? ', once this computer is plugged in' : ''}`
+            : status.itemsFailed ? `${itemCount(status.itemsFailed)} could not be read` : `${size} on this computer`}</p>}
   </>
 }
 
