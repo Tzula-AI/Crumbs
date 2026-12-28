@@ -10,7 +10,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26]
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -28,11 +32,15 @@ jobs:
       - run: node e2e/run.mjs
         env:
           CRUMBS_APP: dist/mac-arm64/Crumbs.app/Contents/MacOS/Crumbs
+      - run: node e2e/mac.mjs
+        if: ${{ !cancelled() }}
+        env:
+          CRUMBS_APP: dist/mac-arm64/Crumbs.app/Contents/MacOS/Crumbs
       - run: codesign --verify --deep --strict --verbose=2 dist/mac-arm64/Crumbs.app
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: crumbs-mac
+          name: crumbs-${{ matrix.system }}
           path: |
             dist/*.zip
             e2e/shots
