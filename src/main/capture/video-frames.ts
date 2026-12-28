@@ -86,6 +86,20 @@ function snapped(picture: Pixels, start: Edges): Edges {
       if (!step(picture, moving, side)) break
     }
   }
+  return trimmed(picture, edges)
+}
+
+function trimmed(picture: Pixels, start: Edges): Edges {
+  const edges = { ...start }
+  for (const side of SIDES) {
+    const outside = plainLine(picture, edges, side)
+    const inward = side === 'left' || side === 'top' ? 1 : -1
+    while (outside && edges.right - edges.left > CELL && edges.bottom - edges.top > CELL) {
+      const smaller = { ...edges, [side]: edges[side] + inward }
+      if (!isLine(picture, smaller, side, outside)) break
+      edges[side] = smaller[side]
+    }
+  }
   return edges
 }
 

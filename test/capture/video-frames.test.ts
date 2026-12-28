@@ -50,3 +50,14 @@ test('a spinner on a still card is not a video', () => {
   const spinner = { x: 440, y: 330, width: 44, height: 44 }
   expect(videosOn((x, y, turn) => (isIn(spinner, x, y) ? ((x * 3 + y * 5 + turn * 40) % 120) : isIn(player, x, y) ? 240 : 255))).toEqual([])
 })
+
+test('the outline and label of Crumbs appearing above a video do not stretch it', () => {
+  const video = { x: 300, y: 204, width: 480, height: 270 }
+  const label = { x: 300, y: 150, width: 480, height: 50 }
+  const all = videosOn((x, y, turn) => {
+    if (isIn(video, x, y)) return Math.round(110 + 60 * Math.sin((x + turn * 9) / 7) + 40 * Math.cos((y - turn * 6) / 9))
+    return turn > 0 && isIn(label, x, y) ? (x * 7 + y * 3 + turn * 60) % 200 : 236
+  })
+  expect(all.length).toBeGreaterThan(0)
+  for (const found of all) for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(found[side] - video[side])).toBeLessThanOrEqual(3)
+})
