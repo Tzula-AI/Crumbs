@@ -20,8 +20,8 @@ const KITE = drawn(`${ground('#f3e3c8')}
 <path d="M150 46 L186 92 L150 150 L114 92Z" fill="#2f4858"/>
 <path d="M150 46 V150 M114 92 H186" stroke="#f3e3c8" stroke-width="2"/>
 <path d="M150 150 C138 190 176 206 160 252" fill="none" stroke="#2f4858" stroke-width="2.5" stroke-linecap="round"/>
-<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="4"/></filter>
-<rect width="${WIDTH}" height="${HEIGHT}" filter="url(#grain)" opacity=".16"/>`)
+<pattern id="weave" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 0h3v3h-3z M3 3h3v3h-3z" fill="#5a2a10"/></pattern>
+<rect width="${WIDTH}" height="${HEIGHT}" fill="url(#weave)" opacity=".055"/>`)
 
 const VASES = drawn(`${ground('#e7ecdf')}
 <rect y="236" width="480" height="84" fill="#c9b79c"/>
