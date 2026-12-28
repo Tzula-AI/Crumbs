@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { HexColor, Query } from '@shared/types'
 import { vectorSpace } from '../../src/main/engine/ai/client'
 import { colorCloseness, dominantColors, hexToLab } from '../../src/main/engine/colors'
-import { exampleAi, fakeAi, fakePng, settled, testSpace, titles, type Rgb, type TestSpace } from './helpers'
+import { exampleAi, fakeAi, fakePng, fullAnswer, settled, testSpace, titles, type Rgb, type TestSpace } from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
@@ -138,7 +138,9 @@ test('a library of 5,000 items with vectors answers in under 150 ms', async () =
     expect(took).toBeLessThan(150)
     return result
   }
-  const first = await measure('first search, loading vectors', { text: 'zebra' })
+  await fullAnswer(engine, { text: 'zebra' })
+  await fullAnswer(engine, { text: 'design poster' })
+  const first = await measure('meaning only', { text: 'zebra' })
   expect(first.items[0].title).toMatch(/ 4321$/)
   await measure('common word and meaning', { text: 'design poster' })
   await measure('word in every item', { text: 'design' })

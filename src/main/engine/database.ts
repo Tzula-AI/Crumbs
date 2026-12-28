@@ -184,6 +184,12 @@ export const migrations = [
     PRIMARY KEY (chat_id, number),
     UNIQUE (chat_id, item_id)
   );
+  `,
+  `
+  CREATE VIRTUAL TABLE shared_words USING fts5(
+    title, note, summary, tags, artist, source, url, readable_text, details,
+    content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2', prefix='2 3'
+  );
   `
 ]
 

@@ -1,6 +1,6 @@
 import type { Answer, Item } from '@shared/types'
 import type { Privacy } from '../privacy'
-import type { Search } from '../search'
+import { callers, type Retrieval } from '../retrieval/retrieve'
 import type { AiClient } from './client'
 import { parseJsonObject } from './json'
 
@@ -20,10 +20,10 @@ Use the saved dates and the current date for questions about time.
 Reply with one JSON object and nothing else:
 {"answer": "the answer", "ids": ["ids of the items the answer is about, best first"]}`
 
-export async function ask(client: AiClient, search: Search, privacy: Privacy, question: string): Promise<Answer> {
-  const relevant = await search.forQuestion(question, maxRelevantItems)
+export async function ask(client: AiClient, retrieval: Retrieval, privacy: Privacy, question: string): Promise<Answer> {
+  const { items: relevant } = await retrieval.retrieve({ text: question, limit: maxRelevantItems }, callers.question)
   const needsRecent = timeWords.test(question) || relevant.length < maxRecentItems
-  const recent = needsRecent ? search.newestItems(maxRecentItems) : []
+  const recent = needsRecent ? retrieval.newestToShare(maxRecentItems) : []
   const items = [...new Map([...relevant, ...recent].map((item) => [item.id, item])).values()]
   if (!items.length) throw new Error('Save something first, then ask about it.')
 

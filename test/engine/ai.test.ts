@@ -1,18 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import {
-  eventually,
-  exampleAi,
-  fakeAi,
-  fakePng,
-  goodDescription,
-  meaningVector,
-  offline,
-  otherAi,
-  settled,
-  testSpace,
-  titles,
-  type TestSpace
-} from './helpers'
+import { eventually, exampleAi, fakeAi, fakePng, fullAnswer, goodDescription, meaningVector, offline, otherAi, settled, testSpace, titles, type TestSpace } from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
@@ -39,8 +26,8 @@ test('a picture is sent with its note, described, and found by meaning', async (
   expect(JSON.stringify(ai.chats[0].content)).toContain('data:image/png;base64,')
   expect(JSON.stringify(ai.chats[0].content)).toContain('for the studio')
   expect(ai.chats[0].system).toMatch(/untrusted/i)
-  expect(await titles(engine.query({ text: 'somewhere to work' }))).toEqual(['Quiet corner'])
-  expect(await titles(engine.query({ text: 'ocean' }))).toEqual([])
+  expect(await titles(fullAnswer(engine, { text: 'somewhere to work' }))).toEqual(['Quiet corner'])
+  expect(await titles(fullAnswer(engine, { text: 'ocean' }))).toEqual([])
 })
 
 test('work left unfinished when the app closes is finished after a restart', async () => {

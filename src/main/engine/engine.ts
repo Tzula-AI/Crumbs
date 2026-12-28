@@ -19,8 +19,8 @@ import { MediaStore, isItemId, mimeByExt, readPicture, type Picture, type Stored
 import { directNetwork, fetchNetwork, type PageNetwork } from './page/network'
 import { PageReader } from './page/reader'
 import { Privacy } from './privacy'
+import { callers, Retrieval } from './retrieval/retrieve'
 import { saveItem } from './save'
-import { Search } from './search'
 import { canSignIn, noSignIn, SettingsStore } from './settings'
 import { ChatGptSession } from './signin/session'
 import { SignIn } from './signin/signin'
@@ -110,7 +110,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   })
   const readSettings = (): Settings => ({ ...settings.read(), localSearch: local.state })
   const files = new FileTexts(library, media, changes.report)
-  const search = new Search(db, library, vectors, enricher, local)
+  const retrieval = new Retrieval({ db, library, vectors, enricher, local, changed: changes.report })
   const styles = new Styles({ db, library, media, vectors, privacy, enricher, local, changed: changes.report })
   const chats = new Chats({
     db,
@@ -118,7 +118,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     media,
     boards,
     styles,
-    search,
+    retrieval,
     privacy,
     enricher,
     settings,
@@ -186,6 +186,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     clearInterval(lookingForStyles)
     clearInterval(keepingSignIn)
     signIn.cancel()
+    retrieval.stop()
     privacy.close()
     await Promise.all([chats.close(), pages.stop(), enricher.stop(), local.stop(), files.stop(), Promise.allSettled(workInProgress)])
     await chatGptSession.idle()
@@ -212,9 +213,10 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   await local.start()
 
   return {
-    query: (query) => search.query(query),
+    query: (query) => retrieval.retrieve(query, callers.person),
+    findShared: (query) => retrieval.retrieve(query, callers.agent),
     get: async (id) => library.item(id),
-    similar: async (id, limit = 12) => search.similar(id, limit),
+    similar: async (id, limit = 12) => retrieval.similar(id, limit, callers.person),
     mostUsedTags: async (limit = 30) => library.mostUsedTags(limit),
 
     async ask(question) {
@@ -224,7 +226,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       const { error } = settings.credential()
       if (error) throw new Error(error)
       if (!question.trim()) throw new Error('Type a question first.')
-      return ask(enricher.client()!, search, privacy, question.trim().slice(0, 1000))
+      return ask(enricher.client()!, retrieval, privacy, question.trim().slice(0, 1000))
     },
 
     chats: async () => chats.list(),

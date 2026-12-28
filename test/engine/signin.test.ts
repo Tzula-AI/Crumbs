@@ -12,7 +12,7 @@ import {
   refused,
   useStrangerKey
 } from './fake-accounts'
-import { eventually, exampleAi, fakePng, goodDescription, settled, testSpace, titles, type TestSpace } from './helpers'
+import { eventually, exampleAi, fakePng, fullAnswer, goodDescription, settled, testSpace, titles, type TestSpace } from './helpers'
 
 let space: TestSpace
 let accounts: FakeAccounts
@@ -134,7 +134,7 @@ test('search without embeddings asks the ChatGPT account for related words', asy
   const engine = await space.open()
   await engine.signInToAi('openai')
   await settled(engine, await saveNote(engine))
-  expect(await titles(engine.query({ text: 'place to write' }))).toEqual(['Quiet corner'])
+  expect(await titles(fullAnswer(engine, { text: 'place to write' }))).toEqual(['Quiet corner'])
 })
 
 test.each([

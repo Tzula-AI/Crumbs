@@ -5,7 +5,8 @@ import { parseJsonObject } from '../ai/json'
 import { colorName } from '../colornames'
 import type { Library } from '../library'
 import type { MediaStore } from '../media'
-import type { ChatSearch, Search } from '../search'
+import type { Wanted } from '../retrieval/filter'
+import { callers, type Retrieval } from '../retrieval/retrieve'
 import { shorten } from '../text'
 import type { Group, Overview } from './overview'
 import { tools } from './prompt'
@@ -15,7 +16,7 @@ import { numbersMentioned } from './text'
 export interface ConversationParts {
   library: Library
   media: MediaStore
-  search: Search
+  retrieval: Retrieval
   overview: Overview
   store: ChatStore
 }
@@ -74,26 +75,26 @@ export class LibraryConversation {
   }
 
   private async open(question: MessageRow, earlier: readonly MessageRow[]): Promise<void> {
-    const { library, search, overview } = this.parts
+    const { library, retrieval, overview } = this.parts
     const earlierIds = this.addEarlier(earlier)
     const lastReply = earlier.findLast((message) => message.sender === 'crumbs' && message.item_ids.length)
     const lastIds = library.shareable(lastReply?.item_ids ?? [])
     const attached = library.visibleItems(library.shareable(question.attached_ids))
     const subject = question.about && (question.about.kind === 'board' ? overview.boards() : overview.styles()).find(({ id }) => id === question.about!.id)
     const ofSubject = subject
-      ? await search.forChat(question.about!.kind === 'board' ? { boardId: subject.id } : { styleId: subject.id }, maxSubjectItems)
+      ? await retrieval.retrieve({ [question.about!.kind === 'board' ? 'boardId' : 'styleId']: subject.id, limit: maxSubjectItems }, callers.chat)
       : { items: [], total: 0 }
     const followed = library.visibleItems(lastIds)
 
-    const found = await search.forChat({ text: question.text }, maxCandidates)
+    const found = await retrieval.retrieve({ text: question.text, limit: maxCandidates }, callers.chat)
     const previous = earlier.findLast(({ sender }) => sender === 'person')
-    const foundBefore = previous ? await search.forChat({ text: previous.text }, maxCandidates / 2) : { items: [] }
+    const foundBefore = previous ? await retrieval.retrieve({ text: previous.text, limit: maxCandidates / 2 }, callers.chat) : { items: [] }
     const startingPoints = attached.length ? attached : followed
     const alike = startingPoints
       .slice(0, maxFollowedItems)
-      .flatMap((item) => search.similar(item.id, startingPoints.length === 1 ? maxCandidates : 3))
+      .flatMap((item) => retrieval.similar(item.id, startingPoints.length === 1 ? maxCandidates : 3, callers.chat))
     const fitting = this.sharedOnly([...found.items, ...alike, ...foundBefore.items])
-    const candidates = fitting.length < fewCandidates ? uniqueItems([...fitting, ...search.newestItems(fewCandidates)]) : fitting
+    const candidates = fitting.length < fewCandidates ? uniqueItems([...fitting, ...retrieval.newestToShare(fewCandidates)]) : fitting
 
     const items = uniqueItems([...attached, ...ofSubject.items, ...followed, ...candidates])
     const data = {
@@ -147,19 +148,19 @@ export class LibraryConversation {
   }
 
   private async run({ name, input }: ToolCall): Promise<{ facts: Record<string, unknown>; items: Item[] }> {
-    const { library, search } = this.parts
+    const { library, retrieval } = this.parts
     const fields = parseJsonObject(input || '{}')
     if (!fields) return { facts: { problem: 'The input was not valid JSON.' }, items: [] }
     if (name === 'search_library') {
       const { wanted, problem } = this.searchFrom(fields)
       if (problem) return { facts: { problem }, items: [] }
-      const { items, total } = await search.forChat(wanted, maxFoundItems)
+      const { items, total } = await retrieval.retrieve({ ...wanted, limit: maxFoundItems }, callers.chat)
       return { facts: { matches: total, shown: items.length }, items }
     }
     if (name === 'find_similar') {
       const [id] = this.knownIds([fields.item])
       return id
-        ? { facts: {}, items: this.sharedOnly(search.similar(id, maxFoundItems)) }
+        ? { facts: {}, items: this.sharedOnly(retrieval.similar(id, maxFoundItems, callers.chat)) }
         : { facts: { problem: 'You do not know an item with this name.' }, items: [] }
     }
     if (name === 'look_at') {
@@ -169,9 +170,9 @@ export class LibraryConversation {
     return { facts: { problem: `There is no tool called ${shorten(name, 40)}. Use ${tools.map((tool) => tool.name).join(', ')}.` }, items: [] }
   }
 
-  private searchFrom(fields: Record<string, unknown>): { wanted: ChatSearch; problem: string } {
+  private searchFrom(fields: Record<string, unknown>): { wanted: Wanted; problem: string } {
     const text = (field: string) => (typeof fields[field] === 'string' ? fields[field].trim() : '')
-    const wanted: ChatSearch = { text: text('words') }
+    const wanted: Wanted = { text: text('words') }
     const problem = (message: string) => ({ wanted, problem: message })
     const { overview } = this.parts
     if (text('type')) wanted.type = text('type') as ItemType

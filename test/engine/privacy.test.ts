@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Item, SaveInput } from '@shared/types'
 import type { Engine } from '../../src/main/engine/contract'
 import { FakeAccounts } from './fake-accounts'
-import { eventually, exampleAi, fakeAi, fakePng, goodDescription, settled, testSpace, titles, type FakeAi, type TestSpace } from './helpers'
+import { eventually, exampleAi, fakeAi, fakePng, fullAnswer, goodDescription, settled, testSpace, titles, type FakeAi, type TestSpace } from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
@@ -76,7 +76,7 @@ test('no kind of private item is ever sent anywhere, whatever is asked', async (
   expect(ai.chats.length).toBeGreaterThan(1)
   expect(everythingSent(ai)).not.toContain('hush')
   expect(everythingSent(ai)).not.toContain('data:image')
-  expect((await engine.query({ text: 'hush' })).total).toBe(inputs.length)
+  expect((await fullAnswer(engine, { text: 'hush' })).total).toBe(inputs.length)
   await engine.close()
 
   const reopened = await space.open(

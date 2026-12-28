@@ -8,7 +8,7 @@ import type { Boards } from '../boards'
 import type { Library } from '../library'
 import type { MediaStore } from '../media'
 import { NotShared, type Privacy } from '../privacy'
-import type { Search } from '../search'
+import type { Retrieval } from '../retrieval/retrieve'
 import { signInAgainError, type SettingsStore } from '../settings'
 import type { Styles } from '../styles'
 import { TemporaryError } from '../worker'
@@ -24,7 +24,7 @@ interface ChatsParts {
   media: MediaStore
   boards: Boards
   styles: Styles
-  search: Search
+  retrieval: Retrieval
   privacy: Privacy
   enricher: Enricher
   settings: SettingsStore
@@ -144,9 +144,9 @@ export class Chats {
   }
 
   private async answer(client: AiClient, chatId: string, messages: readonly MessageRow[], draft: Draft, stop: AbortSignal): Promise<void> {
-    const { library, media, search } = this.parts
+    const { library, media, retrieval } = this.parts
     const conversation = await LibraryConversation.start(chatId, messages.at(-2)!, messages.slice(0, -2), {
-      library, media, search, overview: this.overview, store: this.store
+      library, media, retrieval, overview: this.overview, store: this.store
     })
     draft.itemsIn = (written) => conversation.itemsMentionedIn(written)
     for (let round = 1; ; round++) {

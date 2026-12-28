@@ -26,8 +26,8 @@ async function inLibrary(work) {
 }
 
 if (process.argv[2] === 'speed') {
-  const times = await inLibrary((dir) => timesAt(itemsForSpeed, dir, corpus, outputs))
-  console.log(`${itemsForSpeed} items, ${times.length} searches: ${spread(times)}. The text model's own time comes on top.`)
+  const { words, full } = await inLibrary((dir) => timesAt(itemsForSpeed, dir, corpus, outputs))
+  console.log(`${itemsForSpeed} items, ${words.length} searches.\nFirst answer, words: ${spread(words)}.\nFull answer: ${spread(full)}. The text model's own time comes on top.`)
 } else {
   const scores = {}
   for (const half of ['dev', 'held-out']) {

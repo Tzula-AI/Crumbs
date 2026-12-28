@@ -1,7 +1,7 @@
 import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Item } from '@shared/types'
+import type { Item, Query, QueryResult } from '@shared/types'
 import type { DecodedImage, Engine, EngineOptions, PrivateAi } from '../../src/main/engine/contract'
 import { openEngine, type EngineInternals } from '../../src/main/engine/engine'
 
@@ -142,6 +142,15 @@ export async function settled(engine: Engine, id: string): Promise<Item> {
     if (item.ai !== 'pending') return item
     await new Promise((resolve) => setTimeout(resolve, 5))
   }
+}
+
+export async function fullAnswer(engine: Engine, query: Query): Promise<QueryResult> {
+  let answer: QueryResult | undefined
+  await eventually(async () => {
+    answer = await engine.query(query)
+    return !answer.isPending
+  })
+  return answer!
 }
 
 export async function eventually(check: () => boolean | Promise<boolean>): Promise<void> {

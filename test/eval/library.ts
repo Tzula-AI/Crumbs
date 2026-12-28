@@ -1,5 +1,5 @@
-import { setTimeout as pause } from 'node:timers/promises'
-import type { HexColor } from '@shared/types'
+import { setImmediate, setTimeout as pause } from 'node:timers/promises'
+import type { HexColor, Query, QueryResult } from '@shared/types'
 import type { DecodedImage, Engine, LocalReader } from '../../src/main/engine/contract'
 import { openEngine } from '../../src/main/engine/engine'
 import type { Corpus, EvalQuery, Half, Piece } from './corpus'
@@ -21,7 +21,6 @@ export interface Outputs {
 export interface Answer {
   query: EvalQuery
   found: string[]
-  total: number
   ms: number
 }
 
@@ -66,6 +65,17 @@ function replayReader(outputs: Outputs): LocalReader {
     },
     close: () => undefined
   }
+}
+
+async function fullAnswer(engine: Engine, query: Query): Promise<{ answer: QueryResult; wordsMs: number; ms: number }> {
+  const started = performance.now()
+  let answer = await engine.query(query)
+  const wordsMs = performance.now() - started
+  while (answer.isPending) {
+    await setImmediate()
+    answer = await engine.query(query)
+  }
+  return { answer, wordsMs, ms: performance.now() - started }
 }
 
 async function savePiece(engine: Engine, piece: Piece, copy = 0): Promise<string> {
@@ -130,10 +140,8 @@ export async function answersIn(dir: string, corpus: Corpus, outputs: Outputs, h
       const started = performance.now()
       const items = query.similarTo
         ? await engine.similar(itemIds.get(query.similarTo)!, shownResults)
-        : await engine.query({ text: query.text, nearColor: query.nearColor, limit: shownResults })
-      const ms = performance.now() - started
-      const shown = Array.isArray(items) ? items : items.items
-      answers.push({ query, found: shown.map(({ id }) => pieceIds.get(id)!), total: Array.isArray(items) ? items.length : items.total, ms })
+        : (await fullAnswer(engine, { text: query.text, nearColor: query.nearColor, limit: shownResults })).answer.items
+      answers.push({ query, found: items.map(({ id }) => pieceIds.get(id)!), ms: performance.now() - started })
     }
     return answers
   } finally {
@@ -141,19 +149,18 @@ export async function answersIn(dir: string, corpus: Corpus, outputs: Outputs, h
   }
 }
 
-export async function timesAt(count: number, dir: string, corpus: Corpus, outputs: Outputs): Promise<number[]> {
+export async function timesAt(count: number, dir: string, corpus: Corpus, outputs: Outputs): Promise<{ words: number[]; full: number[] }> {
   const engine = await openLibrary(dir, outputs)
   try {
     for (let at = 0; at < count; at++) await savePiece(engine, corpus.pieces[at % corpus.pieces.length], Math.floor(at / corpus.pieces.length))
     await engine.turnOnLocalSearch()
     await untilRead(engine, [])
     const texts = [...new Set(corpus.queries.flatMap(({ text }) => text ?? []))]
-    await engine.query({ text: texts[0], limit: 400 })
-    const times: number[] = []
+    const times: { words: number[]; full: number[] } = { words: [], full: [] }
     for (const text of texts) {
-      const started = performance.now()
-      await engine.query({ text, limit: 400 })
-      times.push(performance.now() - started)
+      const { wordsMs, ms } = await fullAnswer(engine, { text, limit: 400 })
+      times.words.push(wordsMs)
+      times.full.push(ms)
     }
     return times
   } finally {

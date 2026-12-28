@@ -144,7 +144,7 @@ export function useItems(query: Query | null, types: ItemType[] = ALL_TYPES): It
     const [wantedQuery, wantedTypes] = JSON.parse(key) as [Query, ItemType[]]
     const result = await window.crumbs.query({ ...wantedQuery, types: wantedTypes, limit })
     if (ticket !== latest.current) return []
-    setState(previous => ({ key, items: keepIdentity(previous.items, result.items), total: result.total, ready: true }))
+    setState(previous => ({ key, items: keepIdentity(previous.items, result.items), total: result.total, ready: result.items.length > 0 || !result.isPending }))
     return result.items
   }, [key])
 

@@ -113,17 +113,17 @@ export class LocalSearch {
     return library.row(id)?.local_text ?? ''
   }
 
-  async closestTo(words: string, waitMs: number, among: ReadonlySet<number>): Promise<Scored[] | null> {
-    const { reader, changed } = this.parts
-    if (this.phase !== 'on' || !reader || words.length < 2 || !this.vectors().size) return null
-    let isLate = false
-    const vector = await this.queryVectors.get(words.toLowerCase(), waitMs, () => {
-      const answer = reader.embedText(words)
-      answer.then(() => isLate && changed(), () => undefined)
-      return answer
-    })
-    isLate = vector === null
-    return vector && this.score(vector, among)
+  async meaningOf(words: string, waitMs: number): Promise<Float32Array | null> {
+    const { reader } = this.parts
+    return reader && this.canTellMeaning(words) ? this.queryVectors.get(words.toLowerCase(), waitMs, () => reader.embedText(words)) : null
+  }
+
+  knownMeaningOf(words: string): Float32Array | null | undefined {
+    return this.canTellMeaning(words) ? this.queryVectors.known(words.toLowerCase()) : null
+  }
+
+  closest(meaning: Float32Array, among: ReadonlySet<number>): Scored[] {
+    return this.phase === 'on' ? this.score(meaning, among) : []
   }
 
   similarTo(seq: number, among: ReadonlySet<number>): Scored[] {
@@ -141,6 +141,10 @@ export class LocalSearch {
     this.endWaits()
     this.parts.reader?.close()
     await Promise.all([this.installation, this.reading])
+  }
+
+  private canTellMeaning(words: string): boolean {
+    return this.phase === 'on' && words.length >= 2 && this.vectors().size > 0
   }
 
   private install(): void {

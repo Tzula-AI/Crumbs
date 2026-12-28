@@ -1,8 +1,9 @@
 import type { dataMethods } from '@shared/ipc'
-import type { ChatMessage, CrumbsApi, Item, SaveInput, Style } from '@shared/types'
+import type { ChatMessage, CrumbsApi, Item, Query, QueryResult, SaveInput, Style } from '@shared/types'
 
 export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   mediaFile(kind: 'item' | 'thumb' | 'media', id: string, page?: number): { path: string; mime: string } | null
+  findShared(query: Query): Promise<QueryResult>
   wordsIn(id: string): Promise<string>
   saveHeld(input: SaveInput): Promise<Item>
   holdAi(id: string): void

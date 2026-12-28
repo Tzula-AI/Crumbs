@@ -3,19 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { providerPresets } from '@shared/providers'
-import {
-  copyV3Library,
-  eventually,
-  exampleAi,
-  fakeAi,
-  fakePng,
-  goodDescription,
-  otherAi,
-  settled,
-  testSpace,
-  titles,
-  type TestSpace
-} from './helpers'
+import { copyV3Library, eventually, exampleAi, fakeAi, fakePng, fullAnswer, goodDescription, otherAi, settled, testSpace, titles, type TestSpace } from './helpers'
 
 let space: TestSpace
 beforeEach(() => {
@@ -298,11 +286,11 @@ test('without embeddings, related words find things below direct matches, and ar
     asked++
     return { words: ['furniture', 'sea" OR "x', '', 7] }
   })
-  expect(await titles(engine.query({ text: 'somewhere to write letters' }))).toContain('Walnut bureau')
-  await engine.query({ text: 'Somewhere to write letters' })
+  expect(await titles(fullAnswer(engine, { text: 'somewhere to write letters' }))).toContain('Walnut bureau')
+  await fullAnswer(engine, { text: 'Somewhere to write letters' })
   expect(asked).toBe(1)
-  expect(await titles(engine.query({ text: 'harbour' }))).toEqual(['Harbour', 'Walnut bureau'])
-  expect(await titles(engine.query({ text: 'harbour', tag: 'furniture' }))).toEqual(['Walnut bureau'])
+  expect(await titles(fullAnswer(engine, { text: 'harbour' }))).toEqual(['Harbour', 'Walnut bureau'])
+  expect(await titles(fullAnswer(engine, { text: 'harbour', tag: 'furniture' }))).toEqual(['Walnut bureau'])
   const [desk] = (await engine.query({ text: 'bureau' })).items
   expect((await engine.similar(desk.id)).map((item) => item.title)).toEqual(['Harbour'])
   expect(ai.embedded).toEqual([])
@@ -335,7 +323,7 @@ test('without embeddings, similar items share words in their tags, closest first
 
 test('a search with no related match does not fall back to stray words', async () => {
   const { engine } = await withoutEmbeddings(() => ({ words: ['invoice'] }))
-  expect((await engine.query({ text: 'harbour tax' })).total).toBe(0)
+  expect((await fullAnswer(engine, { text: 'harbour tax' })).total).toBe(0)
 })
 
 test('moving to a service with embeddings fills them in without reading items again', async () => {

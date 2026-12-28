@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Engine, LocalReader } from '../../src/main/engine/contract'
 import { styleRules } from '../../src/main/engine/styles'
-import { eventually, exampleAi, fakeAi, fakePng, settled, testSpace, titles, type Rgb, type TestSpace } from './helpers'
+import { eventually, exampleAi, fakeAi, fakePng, fullAnswer, settled, testSpace, titles, type Rgb, type TestSpace } from './helpers'
 
 const cat: Rgb = [200, 90, 40]
 const sea: Rgb = [20, 60, 220]
@@ -96,9 +96,9 @@ test('with AI off, pictures saved before and after are found by meaning, private
   await engine.save({ kind: 'image', bytes: fakePng(40, 30, [cat]), title: 'Hidden', isPrivate: true })
   await untilRead(engine)
   expect(await engine.settings()).toMatchObject({ localSearch: 'on' })
-  expect((await titles(engine.query({ text: 'sleeping pet' }))).sort()).toEqual(['Before', 'Hidden'])
-  expect(await titles(engine.query({ text: 'big waves' }))).toEqual(['Other'])
-  expect(await titles(engine.query({ text: 'helicopter' }))).toEqual([])
+  expect((await titles(fullAnswer(engine, { text: 'sleeping pet' }))).sort()).toEqual(['Before', 'Hidden'])
+  expect(await titles(fullAnswer(engine, { text: 'big waves' }))).toEqual(['Other'])
+  expect(await titles(fullAnswer(engine, { text: 'helicopter' }))).toEqual([])
 })
 
 test('exact words come before a match in meaning, and filters apply to both', async () => {
@@ -107,9 +107,9 @@ test('exact words come before a match in meaning, and filters apply to both', as
   await engine.save({ kind: 'text', text: 'Cat food' })
   await engine.turnOnLocalSearch()
   await untilRead(engine)
-  expect(await titles(engine.query({ text: 'cat' }))).toEqual(['Cat food', 'Sofa'])
-  expect(await titles(engine.query({ text: 'cat', types: ['image'] }))).toEqual(['Sofa'])
-  expect(await titles(engine.query({ text: 'cat', types: ['note', 'link'] }))).toEqual(['Cat food'])
+  expect(await titles(fullAnswer(engine, { text: 'cat' }))).toEqual(['Cat food', 'Sofa'])
+  expect(await titles(fullAnswer(engine, { text: 'cat', types: ['image'] }))).toEqual(['Sofa'])
+  expect(await titles(fullAnswer(engine, { text: 'cat', types: ['note', 'link'] }))).toEqual(['Cat food'])
 })
 
 test('words in pictures and on their pages are read, searchable and kept after a restart', async () => {
@@ -122,14 +122,14 @@ test('words in pictures and on their pages are read, searchable and kept after a
   await engine.addPages(id, [fakePng(50, 50, [cat])])
   await untilRead(engine)
   expect(await engine.wordsIn(id)).toBe('Quarterly invoice\n\nSecond page total')
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual(['Screen'])
+  expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual(['Screen'])
   await engine.close()
 
   const readBefore = reader.read.length
   const second = await open()
   await untilRead(second)
-  expect(await titles(second.query({ text: 'invoice total' }))).toEqual(['Screen'])
-  expect(await titles(second.query({ text: 'pet' }))).toEqual(['Screen'])
+  expect(await titles(fullAnswer(second, { text: 'invoice total' }))).toEqual(['Screen'])
+  expect(await titles(fullAnswer(second, { text: 'pet' }))).toEqual(['Screen'])
   expect(reader.read).toHaveLength(readBefore)
 })
 
@@ -199,8 +199,8 @@ test('turning off during the download stops it, and turning off later removes th
   await untilRead(engine)
   await engine.turnOffLocalSearch()
   expect(reader.installed).toBe(false)
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual([])
-  expect(await titles(engine.query({ text: 'invoice' }))).toEqual(['Bill'])
+  expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual([])
+  expect(await titles(fullAnswer(engine, { text: 'invoice' }))).toEqual(['Bill'])
 })
 
 test('a picture that can not be read is tried twice and does not hold up the others', async () => {
@@ -213,7 +213,7 @@ test('a picture that can not be read is tried twice and does not hold up the oth
   await engine.turnOnLocalSearch()
   await untilRead(engine)
   expect(reader.read).toHaveLength(3)
-  expect(await titles(engine.query({ text: 'waves' }))).toEqual(['Fine'])
+  expect(await titles(fullAnswer(engine, { text: 'waves' }))).toEqual(['Fine'])
 })
 
 test('a slow first answer shows words at once and refreshes when it arrives', async () => {
@@ -225,12 +225,11 @@ test('a slow first answer shows words at once and refreshes when it arrives', as
   await untilRead(engine)
   const loaded = Promise.withResolvers<void>()
   reader.beforeWords = () => loaded.promise
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual(['Pet insurance'])
-  await vi.waitFor(() => expect(onLibraryChange).toHaveBeenCalled())
+  expect(await engine.query({ text: 'pet' })).toMatchObject({ isPending: true, items: [{ title: 'Pet insurance' }] })
   onLibraryChange.mockClear()
   loaded.resolve()
   await vi.waitFor(() => expect(onLibraryChange).toHaveBeenCalled())
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual(['Pet insurance', 'Sofa'])
+  expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual(['Pet insurance', 'Sofa'])
   expect(reader.asked).toEqual(['pet'])
 })
 
@@ -244,7 +243,7 @@ test('a newer reader reads everything again and ignores what the older one store
   const second = await open()
   await untilRead(second)
   expect(reader.read).toHaveLength(2)
-  expect(await titles(second.query({ text: 'pet' }))).toEqual(['Sofa'])
+  expect(await titles(fullAnswer(second, { text: 'pet' }))).toEqual(['Sofa'])
 })
 
 test('deleted items leave no vectors behind', async () => {
@@ -253,8 +252,8 @@ test('deleted items leave no vectors behind', async () => {
   await engine.turnOnLocalSearch()
   await untilRead(engine)
   await engine.moveToBin([id])
-  expect(await titles(engine.query({ text: 'pet' }))).toEqual([])
-  expect(await titles(engine.query({ text: 'pet', isInBin: true }))).toEqual(['Sofa'])
+  expect(await titles(fullAnswer(engine, { text: 'pet' }))).toEqual([])
+  expect(await titles(fullAnswer(engine, { text: 'pet', isInBin: true }))).toEqual(['Sofa'])
   await engine.deleteForever([id])
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
   expect(db.prepare('SELECT count(*) AS count FROM local_vectors').get()).toEqual({ count: 0 })

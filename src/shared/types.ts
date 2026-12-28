@@ -110,9 +110,15 @@ export interface Query {
   offset?: number
 }
 
+export type WordPlace = 'title' | 'note' | 'tags' | 'description' | 'text' | 'details'
+
+export type MatchReason = { by: 'words'; in: WordPlace[] } | { by: 'meaning' | 'look' | 'colour' | 'related' }
+
 export interface QueryResult {
   items: Item[]
   total: number
+  reasons: Record<string, MatchReason[]>
+  isPending: boolean
 }
 
 export interface Chat {

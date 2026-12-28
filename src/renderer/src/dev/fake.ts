@@ -373,7 +373,7 @@ const api: CrumbsApi = {
     if (q.text) found = found.filter(item => matches(item, q.text!))
     if (q.nearColor) found = found.filter(item => item.colorsByDominance.slice(0, 4).some(color => distance(color, q.nearColor!) < 90))
     const offset = q.offset ?? 0
-    return { items: found.slice(offset, offset + (q.limit ?? found.length)), total: found.length }
+    return { items: found.slice(offset, offset + (q.limit ?? found.length)), total: found.length, reasons: {}, isPending: false }
   },
   async get(id) { return find(id) ?? null },
   async similar(id, limit = 6) {

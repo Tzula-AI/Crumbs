@@ -1,9 +1,7 @@
 import type { Board, Item, Query, Style } from '@shared/types'
 import type { Engine } from '../engine/contract'
 
-export type LibraryReader = Pick<Engine, 'query' | 'get' | 'boards' | 'stylesForAgents'>
-
-const PAGE_SIZE = 200
+export type LibraryReader = Pick<Engine, 'findShared' | 'get' | 'boards' | 'stylesForAgents'>
 
 const isShared = (item: Item) => !item.isPrivate && item.binnedAt === null
 
@@ -11,13 +9,7 @@ export class SharedLibrary {
   constructor(private readonly engine: LibraryReader) {}
 
   async find(query: Query, wanted: number): Promise<Item[]> {
-    const found: Item[] = []
-    for (let offset = 0; found.length < wanted; offset += PAGE_SIZE) {
-      const { items } = await this.engine.query({ ...query, isInBin: false, limit: PAGE_SIZE, offset })
-      found.push(...items.filter(isShared))
-      if (items.length < PAGE_SIZE) break
-    }
-    return found.slice(0, wanted)
+    return (await this.engine.findShared({ ...query, limit: wanted })).items
   }
 
   async item(id: string): Promise<Item | null> {
