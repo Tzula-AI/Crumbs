@@ -177,3 +177,17 @@ test('settings survive a restart, never reveal the key and refuse bad values', a
   expect(await reopened.settings()).toEqual(updated)
   expect(await reopened.updateSettings({ aiKey: '' })).toMatchObject({ hasKey: false })
 })
+
+test('a save can keep the date of its file, and the same content is recognised', async () => {
+  const engine = await space.open()
+  const old = await engine.save({ kind: 'image', bytes: fakePng(40, 30), createdAt: 1_600_000_000_000 })
+  const later = await engine.save({ kind: 'image', bytes: fakePng(50, 30), createdAt: Date.now() + 1_000_000 })
+  expect(old.createdAt).toBe(1_600_000_000_000)
+  expect(later.createdAt).toBeLessThanOrEqual(Date.now())
+  expect((await engine.query({})).items.map(({ id }) => id)).toEqual([later.id, old.id])
+  expect(await engine.findSame(fakePng(40, 30))).toEqual({ id: old.id, isBinned: false })
+  await engine.moveToBin([old.id])
+  expect(await engine.findSame(fakePng(40, 30))).toEqual({ id: old.id, isBinned: true })
+  expect(await engine.findSame(fakePng(60, 30))).toBeNull()
+  expect(await engine.putOnDisk()).toBe(true)
+})

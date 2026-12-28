@@ -48,7 +48,7 @@ export interface ItemRow {
 
 type GivenField =
   | 'id' | 'type' | 'title' | 'title_edited' | 'note' | 'url' | 'source' | 'artist' | 'artwork_url' | 'ai' | 'ai_error' | 'page'
-  | 'file_name' | 'duration_ms' | 'waveform' | 'component' | 'is_private'
+  | 'file_name' | 'duration_ms' | 'waveform' | 'component' | 'is_private' | 'created_at'
 
 export type NewItem = Pick<ItemRow, GivenField> & {
   picture: Picture | null
@@ -104,8 +104,7 @@ export class Library {
       palette: JSON.stringify(picture?.palette ?? []),
       file_ext: original?.ext ?? '',
       mime: original?.mime ?? '',
-      size_bytes: (original ?? picture)?.bytes.byteLength ?? 0,
-      created_at: this.now()
+      size_bytes: (original ?? picture)?.bytes.byteLength ?? 0
     }
     const names = Object.keys(values)
     return transaction(this.db, () => {
@@ -286,6 +285,12 @@ export class Library {
       )
       for (const { key, picture } of added) insert.run(seq, seq, key, picture.ext, picture.thumbExt, picture.width, picture.height)
     })
+  }
+
+  ofSize(bytes: number): Pick<ItemRow, 'id' | 'media_ext' | 'file_ext' | 'binned_at'>[] {
+    return this.db
+      .prepare('SELECT id, media_ext, file_ext, binned_at FROM items WHERE size_bytes = ? ORDER BY binned_at IS NOT NULL')
+      .all(bytes) as Pick<ItemRow, 'id' | 'media_ext' | 'file_ext' | 'binned_at'>[]
   }
 
   picturesWithoutSize(): { seq: number; id: string; ext: MediaExt }[] {

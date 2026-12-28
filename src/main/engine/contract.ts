@@ -6,6 +6,8 @@ export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   findShared(query: Query): Promise<QueryResult>
   wordsIn(id: string): Promise<string>
   saveHeld(input: SaveInput): Promise<Item>
+  findSame(bytes: Uint8Array): Promise<{ id: string; isBinned: boolean } | null>
+  putOnDisk(): Promise<boolean>
   holdAi(id: string): void
   releaseAi(id: string): void
   stylesForAgents(): Promise<Style[]>

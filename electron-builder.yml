@@ -25,6 +25,9 @@ mac:
   extendInfo:
     NSAppleEventsUsageDescription: Crumbs saves the page or song you are looking at along with your picture.
     NSScreenCaptureUsageDescription: Crumbs saves what is on your screen when you ask it to.
+    NSDesktopFolderUsageDescription: Crumbs adds the screenshots your Mac puts on the Desktop to your library. It opens nothing else there.
+    NSDocumentsFolderUsageDescription: Crumbs adds the screenshots your Mac puts in this folder to your library. It opens nothing else there.
+    NSDownloadsFolderUsageDescription: Crumbs adds the screenshots your Mac puts in this folder to your library. It opens nothing else there.
     NSAudioCaptureUsageDescription: Crumbs records what your Mac is playing when you ask it to record a video or a sound.
 win:
   target:

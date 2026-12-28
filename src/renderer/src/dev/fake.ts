@@ -1,4 +1,4 @@
-import type { AgentConnection, Answer, Board, BoardDetail, BrowserFound, ComponentDetails, CrumbsApi, ExtensionStatus, HexColor, Item, ItemType, Page, PermissionState, Placement, Query, SaveInput, Settings, Style, StyleSuggestion } from '@shared/types'
+import type { AgentConnection, Answer, Board, BoardDetail, BrowserFound, ComponentDetails, CrumbsApi, ExtensionStatus, HexColor, Item, ItemType, Page, PermissionState, Placement, Query, SaveInput, ScreenshotStatus, Settings, Style, StyleSuggestion } from '@shared/types'
 import type { CaptureApi } from '@shared/capture'
 import { providerPresets, type SignInProvider } from '@shared/providers'
 import { readSound, readVideo } from '@shared/media-details'
@@ -216,7 +216,13 @@ let settings: Settings = {
   aiBaseUrl: providerPresets.openai.baseUrl, aiModel: providerPresets.openai.model, embedModel: providerPresets.openai.embedModel,
   hasKey: !unset && !scenario.has('private') && !scenario.has('signedin') && !scenario.has('signedout'),
   shortcutCapture: 'CommandOrControl+Shift+1', shortcutSearch: 'Alt+Shift+F',
-  showButton: true, openAtLogin: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system'
+  showButton: true, openAtLogin: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system',
+  addsScreenshots: scenario.has('screenshots'), trashesScreenshots: false
+}
+
+let screenshots: ScreenshotStatus = {
+  folder: '/Users/ilse/Desktop', state: scenario.has('refused') ? 'refused' : 'ready', waiting: scenario.has('refused') ? 0 : 214, waitingBytes: scenario.has('refused') ? 0 : 214 * 1_900_000,
+  isBringingIn: false, done: 0, total: 0, failed: 0
 }
 
 const home = platform === 'darwin' ? '/Users/ilse/Library/Application Support/Crumbs' : '/home/ilse/.config/Crumbs'
@@ -650,6 +656,20 @@ const api: CrumbsApi = {
   async openScreenPermissionSettings() {
     if (permission === 'unknown') void wait(1500).then(() => { permission = 'granted'; window.dispatchEvent(new Event('focus')) })
   },
+
+  async screenshotStatus() {
+    if (!settings.addsScreenshots) return { ...screenshots, state: 'off', waiting: 0, waitingBytes: 0 }
+    if (screenshots.isBringingIn) {
+      const added = Math.min(9, screenshots.waiting)
+      const waiting = screenshots.waiting - added
+      screenshots = { ...screenshots, waiting, waitingBytes: waiting * 1_900_000, done: screenshots.done + added, isBringingIn: waiting > 0 }
+    }
+    return screenshots
+  },
+  async lookForScreenshots() { screenshots = { ...screenshots, state: 'ready' } },
+  async bringInScreenshots() { screenshots = { ...screenshots, isBringingIn: true, done: 0, total: screenshots.waiting } },
+  async stopBringingInScreenshots() { screenshots = { ...screenshots, isBringingIn: false } },
+  async openFolderPermissionSettings() {},
 
   async extensionStatus() { return extension },
   async setExtensionOn(isOn) {

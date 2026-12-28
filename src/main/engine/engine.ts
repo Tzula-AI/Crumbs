@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
-import { readdir, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Query, SaveInput, Settings, SettingsPatch } from '@shared/types'
 import { ask } from './ai/ask'
@@ -16,7 +16,7 @@ import { FileTexts } from './files/reader'
 import { Scanner } from './indexing/scanner'
 import { Library } from './library'
 import { LocalSearch } from './local'
-import { MediaStore, isItemId, mimeByExt, readPicture, type Picture, type StoredFiles } from './media'
+import { MediaStore, isItemId, mimeByExt, readPicture, type MediaExt, type Picture, type StoredFiles } from './media'
 import { directNetwork, fetchNetwork, type PageNetwork } from './page/network'
 import { PageReader } from './page/reader'
 import { Privacy } from './privacy'
@@ -178,6 +178,16 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     return library.item(row.id)!
   }
 
+  const findSame = async (bytes: Uint8Array) => {
+    for (const { id, media_ext: ext, file_ext, binned_at } of library.ofSize(bytes.byteLength)) {
+      if (!file_ext && !ext) continue
+      const path = file_ext ? media.originalPath(id, file_ext) : media.picturePath(id, { key: '', ext: ext as MediaExt })
+      const saved = await readFile(path).catch(() => null)
+      if (saved?.equals(bytes)) return { id, isBinned: binned_at !== null }
+    }
+    return null
+  }
+
   const addPages = async (id: string, pictures: readonly Uint8Array[]) => {
     const row = library.visibleRow(id)
     if (!row.media_ext) throw new Error('Pictures can only be added to something with a picture.')
@@ -260,6 +270,8 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
 
     save: (input) => untilClosed(() => save(input, false)),
     saveHeld: (input) => untilClosed(() => save(input, true)),
+    findSame: (bytes) => untilClosed(() => findSame(bytes)),
+    putOnDisk: () => untilClosed(async () => (db.prepare('PRAGMA wal_checkpoint(FULL)').get() as { busy: number }).busy === 0),
     holdAi: (id) => privacy.hold(id),
     releaseAi: (id) => privacy.release(id),
     async update(id, patch) {

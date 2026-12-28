@@ -249,3 +249,14 @@ test('similar pictures and styles use what was seen on the computer', async () =
   now += styleRules.checkEveryMs
   expect((await engine.styleSuggestion())!.items.map(({ id }) => id).sort()).toEqual([...cats].sort())
 })
+
+test('a screenshot is named by the words in it, unless the person named it', async () => {
+  reader.words = () => 'Finder File Edit View Window Help\n4:43\nQuarterly invoice for the studio\nTotal'
+  const engine = await open()
+  await engine.turnOnLocalSearch()
+  const { id } = await engine.save({ kind: 'image', bytes: fakePng(40, 30, [cat]), pageTitle: 'Screenshot 2026-12-28 at 4.43.00 PM' })
+  const own = await engine.save({ kind: 'image', bytes: fakePng(40, 31, [cat]), title: 'Screenshot' })
+  await untilRead(engine)
+  await eventually(async () => (await engine.get(id))?.title === 'Quarterly invoice for the studio')
+  expect((await engine.get(own.id))?.title).toBe('Screenshot')
+})

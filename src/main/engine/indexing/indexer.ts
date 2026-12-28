@@ -6,7 +6,7 @@ import { transaction } from '../database'
 import type { Library } from '../library'
 import type { MediaStore } from '../media'
 import { Ledger, type Job, type Stage } from './ledger'
-import { passagesOf } from './passages'
+import { passagesOf, titleFromWords } from './passages'
 import type { Scanner } from './scanner'
 
 interface IndexerParts {
@@ -222,7 +222,9 @@ export class Indexer {
            WHERE picture_texts.item_seq = ? AND text <> '' ORDER BY coalesce(page, 0)`
         )
         .all(seq) as { text: string }[]
-      library.applyChanges(seq, { local_text: [...new Set(texts.map((row) => row.text))].join('\n\n') })
+      const local_text = [...new Set(texts.map((row) => row.text))].join('\n\n')
+      const row = library.rowBySeq(seq)
+      if (row) library.applyChanges(seq, { local_text, title: titleFromWords(row, local_text) })
     }
   }
 

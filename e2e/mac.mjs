@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron } from 'playwright'
@@ -85,6 +85,43 @@ try {
     await sleep(1500)
     shoot('saved')
     return `${saved.width}x${saved.height} ${saved.title}`
+  })
+
+  await step('screenshots taken with the keys of the Mac arrive by themselves', async () => {
+    const desktop = join(homedir(), 'Desktop')
+    const newest = async () => (await library.evaluate(() => window.crumbs.query({ limit: 1 }))).items[0]
+    const status = () => library.evaluate(() => window.crumbs.screenshotStatus())
+    const arrives = async (what, take, isIt = () => true) => {
+      const before = (await newest()).id
+      await take()
+      const taken = performance.now()
+      const item = await until(what, async () => { const found = await newest(); return found.id !== before && isIt(found) && found })
+      return `${what}: ${item.type} "${item.title}" ${item.width}x${item.height} after ${Math.round(performance.now() - taken)} ms`
+    }
+    execFileSync('defaults', ['write', 'com.apple.screencapture', 'show-thumbnail', '-bool', 'false'])
+    await library.evaluate(() => window.crumbs.updateSettings({ addsScreenshots: true }))
+    await sleep(1500)
+    shoot('desktop-permission')
+    const found = await until('the Desktop opened', async () => { const now = await status(); return now.state !== 'looking' && now })
+    assert.deepEqual([found.state, found.folder], ['ready', desktop])
+    const results = []
+    results.push(await arrives('screencapture', () => execFileSync('screencapture', ['-x', join(desktop, 'renamed picture.png')])))
+    const before = new Set(await readdir(desktop))
+    results.push(await arrives('the real keys', () => system('screenshot')))
+    const made = (await readdir(desktop)).filter((name) => !before.has(name) && !name.startsWith('.'))
+    results.push(`macOS wrote ${JSON.stringify(made)}`)
+    results.push(await arrives('a recording', () => execFileSync('screencapture', ['-x', '-V', '2', join(desktop, 'clip.mov')]), ({ type }) => type === 'video'))
+    const other = join(place, 'Shots')
+    await mkdir(other)
+    execFileSync('defaults', ['write', 'com.apple.screencapture', 'location', other])
+    try {
+      await until('the new folder', async () => (await status()).folder === other)
+      results.push(await arrives('the new folder', () => execFileSync('screencapture', ['-x', join(other, 'moved.png')])))
+    } finally {
+      execFileSync('defaults', ['delete', 'com.apple.screencapture', 'location'])
+    }
+    await library.evaluate(() => window.crumbs.updateSettings({ addsScreenshots: false }))
+    return `\n    ${results.join('\n    ')}`
   })
 
   const note = join(place, 'Another app.txt')

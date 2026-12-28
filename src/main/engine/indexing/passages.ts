@@ -1,11 +1,22 @@
+import { screenRecordingTitle, screenshotTitle } from '@shared/screenshot-names'
 import type { ItemRow } from '../library'
+import { shorten } from '../text'
 
 type Told = Pick<ItemRow, 'type' | 'title' | 'title_edited' | 'note' | 'summary' | 'tags' | 'artist' | 'readable_text' | 'local_text'>
 
 const wordsInPassage = 150
 const wordsShared = 30
 const mostPassages = 8
-const titlesWithoutMeaning = new Set(['Picture', 'Video', 'Sound', 'Component', 'File'])
+const titlesWithoutMeaning = new Set(['Picture', 'Video', 'Sound', 'Component', 'File', screenshotTitle, screenRecordingTitle])
+
+const menuBar = /\b(File|Edit|View|Window|Help)\b.*\b(Edit|View|Window|Help)\b/
+
+export function titleFromWords(item: Pick<ItemRow, 'title' | 'title_edited'>, words: string): string {
+  if (item.title_edited || item.title !== screenshotTitle) return item.title
+  const lines = words.split('\n').map((line) => shorten(line, 60)).filter((line) => !menuBar.test(line))
+  const wordsIn = (line: string) => line.match(/\p{L}{2,}/gu)?.length ?? 0
+  return lines.find((line) => wordsIn(line) >= 3) ?? lines.find((line) => wordsIn(line) >= 2) ?? item.title
+}
 
 export function passagesOf(item: Told, fileText: string): string[] {
   if (item.type === 'colour') return []

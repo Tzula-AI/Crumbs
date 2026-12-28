@@ -69,7 +69,9 @@ const defaults: StoredSettings = {
   openAtLogin: false,
   agentAccess: 'off',
   hasFinishedSetup: false,
-  theme: 'system'
+  theme: 'system',
+  addsScreenshots: false,
+  trashesScreenshots: false
 }
 
 const modifierPattern =
@@ -368,7 +370,7 @@ function originOf(address: string): string {
 
 function validPreferences(patch: SettingsPatch): Partial<Preferences> {
   const result: Partial<Preferences> = {}
-  for (const name of ['aiEnabled', 'showButton', 'openAtLogin', 'hasFinishedSetup'] as const) {
+  for (const name of ['aiEnabled', 'showButton', 'openAtLogin', 'hasFinishedSetup', 'addsScreenshots', 'trashesScreenshots'] as const) {
     const value = patch[name]
     if (value === undefined) continue
     if (typeof value !== 'boolean') throw new Error('This setting could not be saved.')

@@ -19,6 +19,8 @@
 
 **Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them.
 
+**Collect your screenshots.** Turn on "Add my screenshots to Crumbs" and the ones you take with your computer's own keys (⇧⌘3, ⇧⌘4 and ⇧⌘5 on a Mac) go into the library by themselves. One click brings in the ones you already have, with their dates. Crumbs opens only screenshots in the folder your computer puts them in, and can move the files to the Trash once they are saved. On a Mac, macOS asks if Crumbs may open that folder, and may ask again after an update.
+
 **Find.** Search by words, meaning, type or colour, or press Return to ask a question about what you saved. Alt+Shift+F (⌥⇧F) searches from anywhere.
 
 **Get ideas.** Tell the chat "create a moodboard for a slow Sunday morning". It picks what fits from your library, puts it on a board, names the direction and adds ideas to take it further. It can also group, tag and rename things, and every change has an undo. This needs an AI service.

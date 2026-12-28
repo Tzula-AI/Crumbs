@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { titleFromFileName } from '@shared/screenshot-names'
 import type { HexColor, SaveInput } from '@shared/types'
 import { hexToLab } from './colors'
 import { cleanComponent, ownWords } from './component'
@@ -18,7 +19,7 @@ interface SaveParts {
   beforeInsert(id: string): void
 }
 
-type ItemBasics = Omit<NewItem, 'id' | 'source' | 'is_private' | 'ai' | 'ai_error' | 'title_edited'>
+type ItemBasics = Omit<NewItem, 'id' | 'source' | 'is_private' | 'ai' | 'ai_error' | 'title_edited' | 'created_at'>
 
 const maxTitle = 200
 const maxFileBytes = 500 * 1024 * 1024
@@ -39,6 +40,7 @@ export async function saveItem(input: SaveInput, parts: SaveParts): Promise<Item
       ...(givenTitle && { title: givenTitle }),
       title_edited: givenTitle ? 1 : 0,
       id,
+      created_at: savedAt(input.createdAt, parts.library.now()),
       source: input.source?.trim() || siteFromAddress(basics.url),
       is_private: input.isPrivate ? 1 : 0,
       ...(input.isPrivate ? { ai: 'off', ai_error: '' } : parts.startingAiState())
@@ -55,7 +57,7 @@ async function basicsFor(input: SaveInput, decodeImage: EngineOptions['decodeIma
   }
   const note = input.note?.trim() ?? ''
   const pageUrl = parseWebUrl(input.pageUrl ?? '')?.href ?? ''
-  const pageTitle = shorten(input.pageTitle ?? '', maxTitle)
+  const pageTitle = titleFromFileName(shorten(input.pageTitle ?? '', maxTitle))
   const plain = {
     note,
     url: pageUrl,
@@ -147,6 +149,10 @@ async function basicsFor(input: SaveInput, decodeImage: EngineOptions['decodeIma
       }
     }
   }
+}
+
+function savedAt(given: number | undefined, now: number): number {
+  return given !== undefined && Number.isFinite(given) && given > 0 ? Math.min(Math.round(given), now) : now
 }
 
 function wholeMs(ms: number): number {

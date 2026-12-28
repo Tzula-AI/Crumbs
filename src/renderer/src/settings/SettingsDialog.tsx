@@ -19,6 +19,7 @@ import { ModelPicker } from '@/setup/ModelPicker'
 import { ACCOUNT_WORDS, KeyForm, SERVICES, ServiceList, ServiceLogo, serviceName, signsIn, useSignIn } from '@/setup/ai'
 import { sizeText } from '@/ui/format'
 import { AgentDetails, BrowserExtension } from './Connections'
+import { Screenshots } from './Screenshots'
 import { Updates } from './Updates'
 import styles from './SettingsDialog.module.css'
 
@@ -237,6 +238,8 @@ function SettingsBody({ settings }: { settings: Settings }) {
       <Switch label="Open Crumbs at login" checked={settings.openAtLogin} onCheckedChange={openAtLogin => save({ openAtLogin })} />
       <BrowserExtension />
     </section>
+
+    <Screenshots settings={settings} save={save} />
 
     <section className={styles.group}>
       <h3>Shortcuts</h3>

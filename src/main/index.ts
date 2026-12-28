@@ -24,6 +24,8 @@ import { byteRange } from './media-range'
 import { copyWithOriginalName, opensSafely, removeOldCopies } from './originals'
 import { shortcutNames, Shortcuts } from './shortcuts'
 import { screenPermission } from './screenshot'
+import { createPickup } from './screenshots'
+import type { ScreenshotPickup } from './screenshots/pickup'
 import { AgentPost } from './send-to-agent'
 import type { AgentTarget } from '@shared/agents'
 import type { Updates } from './updates'
@@ -35,6 +37,7 @@ const LAST_STEP_MS = 1500
 const PAGE_SAVE_LIMIT_MS = 2000
 const SENT_KEPT_FOR_DAYS = 30
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
+const FOLDERS_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 
 if (process.platform === 'win32') app.setAppUserModelId('ai.tzula.crumbs')
 if (process.env['CRUMBS_USER_DATA']) app.setPath('userData', process.env['CRUMBS_USER_DATA'])
@@ -48,6 +51,7 @@ let engine: Engine
 let capture: Capture
 let shortcuts: Shortcuts
 let connect: Connect
+let pickup: ScreenshotPickup | undefined
 let updates: Updates | undefined
 let library: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -146,6 +150,7 @@ function applySettings(settings: Settings): void {
   capture.setButtonVisible(settings.showButton)
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.openAtLogin })
   shortcuts.apply(settings)
+  if (!quitting) pickup?.apply(settings)
   buildMenus(settings)
 }
 
@@ -313,6 +318,11 @@ function connectPages(): void {
   handle('setRecordingShortcut', (isRecording: boolean) => shortcuts.setRecording(isRecording))
   handle('screenPermission', screenPermission)
   handle('openScreenPermissionSettings', () => shell.openExternal(PRIVACY_PANE))
+  handle('screenshotStatus', () => pickup?.status())
+  handle('lookForScreenshots', () => pickup?.look())
+  handle('bringInScreenshots', () => pickup?.bringIn())
+  handle('stopBringingInScreenshots', () => pickup?.stopBringingIn())
+  handle('openFolderPermissionSettings', () => shell.openExternal(FOLDERS_PANE))
   handle('openUrl', openInBrowser)
   handle('copyImage', async (id: string) => {
     const file = engine.mediaFile('item', id)
@@ -428,11 +438,25 @@ async function start(): Promise<void> {
     openItem: (id) => navigate({ view: 'item', id }),
     openSettings: () => navigate({ view: 'settings' })
   })
+  pickup = createPickup({
+    stateFile: join(app.getPath('userData'), 'screenshots.json'),
+    places: { platform: process.platform, home: app.getPath('home'), desktop: app.getPath('desktop'), pictures: app.getPath('pictures') },
+    onlyFolder: process.env['CRUMBS_SCREENSHOTS'],
+    engine,
+    decodeImage,
+    toPng,
+    readMedia: (bytes, mime, name) => capture.readMedia(bytes, mime, name),
+    untilDone,
+    trash: (path) => shell.trashItem(path)
+  })
   connectPages()
   connectUpdates()
   const settings = await engine.settings()
   applySettings(settings)
-  app.on('browser-window-focus', () => shortcuts.retryMissing())
+  app.on('browser-window-focus', () => {
+    shortcuts.retryMissing()
+    pickup?.look()
+  })
   void removeOldCopies(copiesFolder())
   void removeOldCopies(sentFolder(), SENT_KEPT_FOR_DAYS)
   await connect.start().catch((error) => console.error('Browsers and agents can not connect:', plainMessage(error)))
@@ -522,6 +546,7 @@ else {
     quitting = true
     capture?.finishForQuit()
     void untilDone(finishEdits(library))
+    if (pickup) void untilDone(pickup.close())
     const deadline = new Promise((done) => setTimeout(done, QUIT_DEADLINE_MS))
     const finished = settle().then(() => engine?.close()).catch((error) => console.error('Crumbs did not close cleanly:', plainMessage(error)))
     void Promise.race([finished, deadline]).then(async () => {

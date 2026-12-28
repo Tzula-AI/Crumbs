@@ -123,6 +123,19 @@
 .finished p { font: 500 var(--text-xl) / var(--leading-display) var(--font-display); }
 .tick { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--radius-pill); background: var(--foreground); color: var(--background); }
 
+.pile { position: relative; width: min(70%, 380px); aspect-ratio: 4 / 3; }
+.pile img { position: absolute; width: 40%; height: auto; border-radius: 6px; box-shadow: var(--shadow-raised); transition: transform var(--duration-considered) var(--ease-in-out); }
+.pile img:nth-child(1) { transform: translate(8%, 24%) rotate(-9deg); }
+.pile img:nth-child(2) { transform: translate(96%, 6%) rotate(7deg); }
+.pile img:nth-child(3) { transform: translate(46%, 92%) rotate(4deg); }
+.pile img:nth-child(4) { transform: translate(134%, 104%) rotate(-6deg); }
+.pile img:nth-child(5) { transform: translate(72%, 58%) rotate(12deg); }
+.pile[data-sorted] img:nth-child(1) { transform: translate(20%, 36%); }
+.pile[data-sorted] img:nth-child(2) { transform: translate(130%, 36%); }
+.pile[data-sorted] img:nth-child(3) { transform: translate(20%, 146%); }
+.pile[data-sorted] img:nth-child(4) { transform: translate(130%, 146%); }
+.pile[data-sorted] img:nth-child(5) { transform: translate(130%, 146%); }
+
 @media (max-width: 900px) {
   .body { gap: var(--space-8); padding-inline: var(--space-8); }
   .words h1 { font-size: var(--text-3xl); }
@@ -136,5 +149,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .words, .stage, .saved, .finished, .found li, .board img, .picking > [role='toolbar'], .played, .bars span, .loupe, .marked, .page, .file, .caret { animation: none; }
-  .check { transition: none; }
+  .check, .pile img { transition: none; }
 }

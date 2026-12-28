@@ -12,6 +12,13 @@ case "click":
     CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!.post(tap: .cghidEventTap)
     usleep(120_000)
   }
+case "screenshot":
+  for isDown in [true, false] {
+    let key = CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: 20, keyDown: isDown)!
+    key.flags = [.maskCommand, .maskShift]
+    key.post(tap: .cghidEventTap)
+    usleep(80_000)
+  }
 case "windows":
   let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as! [[String: Any]]
   let rows = windows.map { window -> [String: Any] in

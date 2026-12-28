@@ -9,12 +9,13 @@ import { ExtensionStep } from './ExtensionStep'
 import { FindStep } from './FindStep'
 import { MoreStep } from './MoreStep'
 import { SaveStep } from './SaveStep'
+import { ScreenshotStep } from './ScreenshotStep'
 import { UseStep } from './UseStep'
 import { usePractice } from './usePractice'
 import frame from '@/setup/Setup.module.css'
 import styles from './Tutorial.module.css'
 
-const STEPS = ['save', 'find', 'extension', 'more', 'use', 'end'] as const
+const STEPS = ['save', 'find', 'screenshots', 'extension', 'more', 'use', 'end'] as const
 
 export function Tutorial({ onDone, onBack }: { onDone(): void; onBack?(): void }) {
   const { settings } = useAppData()
@@ -35,6 +36,7 @@ export function Tutorial({ onDone, onBack }: { onDone(): void; onBack?(): void }
     </header>
     {step === 'save' && <SaveStep settings={settings} practice={practice} onNext={next} />}
     {step === 'find' && <FindStep practice={practice} onNext={next} />}
+    {step === 'screenshots' && <ScreenshotStep onNext={next} />}
     {step === 'extension' && <ExtensionStep extension={extension} onNext={next} />}
     {step === 'more' && <MoreStep hasExtension={hasExtension} onNext={next} />}
     {step === 'use' && <UseStep onNext={next} />}

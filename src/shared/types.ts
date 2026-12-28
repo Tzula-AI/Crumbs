@@ -180,6 +180,7 @@ export type SaveInput = {
   pageUrl?: string
   pageTitle?: string
   source?: string
+  createdAt?: number
 } & (
   | { kind: 'image'; bytes: Uint8Array }
   | { kind: 'component'; bytes: Uint8Array; component: ComponentDetails }
@@ -212,6 +213,8 @@ export interface Settings {
   hasFinishedSetup: boolean
   localSearch: 'off' | 'downloading' | 'on'
   theme: 'system' | 'light' | 'dark'
+  addsScreenshots: boolean
+  trashesScreenshots: boolean
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'hasKey' | 'hasPrivateAi' | 'aiAccountName' | 'localSearch'>> & { aiKey?: string }
@@ -224,6 +227,17 @@ export interface LocalSearchStatus {
   itemsFailed: number
   waitsForPower: boolean
   error: string
+}
+
+export interface ScreenshotStatus {
+  folder: string
+  state: 'off' | 'looking' | 'ready' | 'refused'
+  waiting: number
+  waitingBytes: number
+  isBringingIn: boolean
+  done: number
+  total: number
+  failed: number
 }
 
 export type ExtensionKind = 'chromium' | 'firefox'
@@ -325,6 +339,12 @@ export interface CrumbsApi extends UpdatesApi {
   turnOffLocalSearch(): Promise<Settings>
   screenPermission(): Promise<PermissionState>
   openScreenPermissionSettings(): Promise<void>
+
+  screenshotStatus(): Promise<ScreenshotStatus>
+  lookForScreenshots(): Promise<void>
+  bringInScreenshots(): Promise<void>
+  stopBringingInScreenshots(): Promise<void>
+  openFolderPermissionSettings(): Promise<void>
 
   extensionStatus(): Promise<ExtensionStatus>
   setExtensionOn(isOn: boolean): Promise<ExtensionStatus>
