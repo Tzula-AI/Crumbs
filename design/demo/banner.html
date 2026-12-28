@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Crumbs</title>
+<style>
+  @font-face { font-family: Inter; src: url('/@fs{{modules}}/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+  :root { --paper: #f4f4f3; --ink: #161616; }
+  :root[data-theme='dark'] { --paper: #121214; --ink: #f6f6f6; }
+  body { margin: 0; background: transparent; }
+  .banner { position: relative; width: 1280px; height: 420px; border-radius: 28px; overflow: hidden; background: var(--paper); color: var(--ink); }
+  .name { position: absolute; left: 88px; top: 0; bottom: 0; display: flex; align-items: center; gap: 26px; font: 600 104px/1 Inter; letter-spacing: -.055em; }
+  .name svg { width: 100px; height: 100px; }
+  .wall { position: absolute; left: 640px; top: -170px; width: 1230px; height: 1230px; overflow: hidden; transform: rotate(-9deg) scale(.66); transform-origin: 0 0; }
+  .wall iframe { position: absolute; left: -240px; top: -132px; width: 1500px; height: 1400px; border: 0; }
+</style>
+<div class="banner">
+  <div class="wall"><iframe title="Library"></iframe></div>
+  <div class="name">
+    <svg viewBox="4 4 56 56" fill="currentColor"><rect x="7" y="7" width="23" height="30" rx="5.5"/><rect x="34" y="7" width="23" height="19" rx="5.5"/><rect x="7" y="41" width="23" height="16" rx="5.5"/><circle cx="45.5" cy="43.5" r="10"/></svg>
+    <span>Crumbs</span>
+  </div>
+</div>
+<script type="module">
+  const theme = new URLSearchParams(location.search).get('theme')
+  document.documentElement.dataset.theme = theme
+  document.querySelector('iframe').src = `${new URLSearchParams(location.search).get('page')}&theme=${theme}`
+</script>
+</html>

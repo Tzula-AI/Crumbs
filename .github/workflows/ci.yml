@@ -32,6 +32,9 @@ jobs:
       - name: Comments, file size and import layers
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run check:source
+      - name: Keys, passwords and private addresses
+        if: ${{ !cancelled() && env.BASE != '' && !startsWith(env.BASE, '0000000') }}
+        run: node scripts/check-secrets.mjs --range "$BASE..HEAD"
       - name: Types
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck

@@ -19,6 +19,7 @@
     "dist/**",
     "out/**"
   ],
+  "ignoreDependencies": ["original-fs"],
   "ignoreExportsUsedInFile": true,
   "rules": {
     "unused-files": "error",

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { screen, type Display, type Session } from 'electron'
 import type {
-  DockView, NoteDraft, OverlayChoice, OverlayExtras, OverlayOpening, Part, PickMode, PlayingSong, Point, RawPicture, Recorded, ReadWords, RecordingPlan, Rect, SavedLook
+  DockView, GlassArea, NoteDraft, OverlayChoice, OverlayExtras, OverlayOpening, Part, PickMode, PlayingSong, Point, RawPicture, Recorded, ReadWords, RecordingPlan, Rect, SavedLook
 } from '@shared/capture'
 import type { Item, SaveInput } from '@shared/types'
 import type { Engine } from '../engine/contract'
@@ -10,7 +10,8 @@ import { pageOfWindow, readFrontPage, readPlayingSong, type FrontPage } from '..
 import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround, roundPoint, toPixels } from '../geometry'
 import { askForScreenPermission, mayCaptureScreen, screenSource, shootDisplay } from '../screenshot'
 import { DetectedParts } from './detected-source'
-import { prepareMacButton } from './mac-button'
+import type { ForPage, Note, PageSave, Recording } from './in-progress'
+import { MacGlass } from './mac-glass'
 import { lookTwice } from './look-again'
 import { lookOf } from './looks'
 import type { CaptureMemory } from './memory'
@@ -70,30 +71,6 @@ export interface CaptureOptions {
   openSettings(): void
 }
 
-interface Note {
-  saving: Promise<Item>
-  draft: NoteDraft
-  markingPrivate: Promise<void>
-  holding: NodeJS.Timeout
-}
-
-interface PageSave {
-  saving: Promise<Item>
-  thumbs: string[]
-}
-
-interface ForPage {
-  started(): void
-  saved(item: Item): void
-  failed(error: Error): void
-}
-
-interface Recording {
-  page: Promise<FrontPage>
-  finish(): void
-  forPage?: ForPage
-}
-
 export class Capture {
   private readonly button: Surface
   private readonly overlay: Surface
@@ -117,6 +94,7 @@ export class Capture {
   private showsButton = false
   private mediaBeingSaved = 0
   private isQuitting = false
+  private readonly glass = new MacGlass()
 
   constructor(private readonly options: CaptureOptions) {
     const surface = (name: SurfaceName, width: number, height: number) => new Surface(name, {
@@ -126,9 +104,10 @@ export class Capture {
       onCrash: () => this.recoverFrom(name)
     })
     this.button = surface('button', BUTTON, BUTTON)
-    if (prepareMacButton(this.button.window).hasGlass) this.button.markAs('glass')
     this.overlay = surface('overlay', this.display.bounds.width, this.display.bounds.height)
     this.dock = surface('dock', DOCK.width, DOCK.height)
+    this.glass.keepInBackground(this.button.window)
+    if (this.glass.isAvailable) for (const each of [this.button, this.overlay, this.dock]) each.markAs('glass')
     this.overlay.window.on('blur', () => void this.leaveWhenFocusMoved())
 
     this.windowParts = new WindowParts({
@@ -154,6 +133,11 @@ export class Capture {
 
   isRecorder(contents: Electron.WebContents): boolean {
     return this.recording !== null && this.dock.owns(contents)
+  }
+
+  setGlass(contents: Electron.WebContents, areas: readonly GlassArea[]): void {
+    const surface = [this.button, this.overlay, this.dock].find((each) => each.owns(contents))
+    if (surface) this.glass.put(surface.window, areas)
   }
 
   ownsDock(contents: Electron.WebContents): boolean {

@@ -1,11 +1,9 @@
-<p align="center">
+<h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/mark-on-dark.svg">
-    <img src="docs/mark.svg" width="64" height="64" alt="">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
+    <img src="docs/banner-light.png" width="100%" alt="Crumbs">
   </picture>
-</p>
-
-<h1 align="center">Crumbs</h1>
+</h1>
 
 <p align="center">Save what you see, hear or copy on your computer and find it again.</p>
 
@@ -122,7 +120,7 @@ npm run check
 npm run hooks
 ```
 
-`npm run hooks` turns on the Git hooks once per clone. A commit then needs clean source, types and no unused code; a push also needs passing tests, a build and safe packages. The same checks run in CI.
+`npm run hooks` turns on the Git hooks once per clone. They stop keys, passwords, private addresses, key files and personal email addresses before they are committed or pushed, also in commits that delete them again. Add words that must stay private, one per line, to `~/.config/Crumbs/private-words.txt`. A commit also needs clean source, types and no unused code; a push also needs passing tests, a build and safe packages. The same checks run in CI.
 
 <details>
 <summary>The rules</summary>
@@ -155,3 +153,22 @@ npm run hooks
 </details>
 
 Arc UI components in `src/renderer/src/components/arc` are MIT licensed copies, added with `node scripts/vendor-arc.mjs <name>`.
+
+## Licence
+
+The code is public under the [Sustainable Use License](LICENSE.md). It is source available, not open source.
+
+- **You may** use Crumbs for yourself or at work, change it, fork it, and share your version for free.
+- **You may not** sell it, or charge for a product or hosted service built from it.
+- **The name and logo** belong to Tzula AI. Give your fork its own.
+
+Pull requests are welcome under the terms in [CONTRIBUTING.md](CONTRIBUTING.md). For a commercial licence, open an issue.
+
+## Star history
+
+<a href="https://www.star-history.com/#Tzula-AI/crumbs&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Tzula-AI/crumbs&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=Tzula-AI/crumbs&type=Date" width="100%" alt="A chart of GitHub stars over time.">
+  </picture>
+</a>

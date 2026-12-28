@@ -17,7 +17,7 @@ if [ "$packaged" = "$app" ]; then
   exit 1
 fi
 for process in /proc/[0-9]*/exe; do
-  if [ "$(readlink "$process" 2>/dev/null)" = "$app/crumbs" ]; then
+  if [ "$(readlink "$process" 2>/dev/null)" = "$app/crumbs" ] && ! tr '\0' '\n' < "${process%/exe}/cmdline" 2>/dev/null | grep -qE '/(host|agent)\.cjs$'; then
     echo "Crumbs is open. Quit it, then run this again." >&2
     exit 1
   fi
@@ -30,7 +30,10 @@ if [ -d "$app" ]; then
   rm -rf "$home/app.old"
   mv "$app" "$home/app.old"
 fi
-mv "$home/app.new" "$app"
+if ! mv "$home/app.new" "$app"; then
+  if [ -d "$home/app.old" ]; then mv "$home/app.old" "$app"; fi
+  exit 1
+fi
 rm -rf "$home/app.old"
 
 cp "$app/crumbs.png" "$data/icons/hicolor/1024x1024/apps/crumbs.png"

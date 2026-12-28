@@ -13,6 +13,7 @@ import { StyleReview } from '@/styles/StyleReview'
 import { StylesPage } from '@/styles/StylesPage'
 import { Tutorial } from '@/tutorial/Tutorial'
 import { BinPage } from '@/bin/BinPage'
+import { UpdateNotice } from '@/updates/UpdateNotice'
 import { AppDataProvider, useAppData } from './data'
 import { useIncoming } from './incoming'
 import { LIBRARY_HOME, navigate, useRoute } from './route'
@@ -81,6 +82,7 @@ function Shell() {
     </main>
     {route.item && <ItemView key="item" id={route.item} />}
     <SettingsDialog open={route.settings} />
+    <UpdateNotice />
     {drop}
   </div>
 }

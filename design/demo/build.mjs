@@ -15,6 +15,7 @@ const GIF_WIDTH = 1200
 const SIZE = { width: 1200, height: 675 }
 const SHARPNESS = 1.6
 const PORT = 5299
+const BANNER = { width: 1280, height: 420 }
 const STILL = { width: 1280, height: 800 }
 const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript' }
 
@@ -22,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../..')
 const docs = join(repo, 'docs')
 const renderer = resolve(process.env.CRUMBS_RENDERER ?? join(repo, 'src/renderer'))
-const { values: asked } = parseArgs({ options: { from: { type: 'string', default: '0' }, to: { type: 'string' }, sheet: { type: 'string' } } })
+const { values: asked } = parseArgs({ options: { from: { type: 'string', default: '0' }, to: { type: 'string' }, sheet: { type: 'string' }, banner: { type: 'boolean', default: false } } })
 
 const filmFiles = {
   name: 'crumbs-film',
@@ -67,8 +68,22 @@ async function stills(browser, theme) {
   await page.close()
 }
 
+async function banner(browser, theme) {
+  const page = await browser.newPage({ viewport: BANNER, deviceScaleFactor: 2, colorScheme: theme })
+  await page.goto(`http://127.0.0.1:${PORT}/film/banner.html?theme=${theme}&page=${encodeURIComponent(LIBRARY_PAGE)}`)
+  const library = page.frames()[1] ?? (await page.waitForEvent('frameattached'))
+  await library.locator('[data-index]').first().waitFor()
+  await library.evaluate((ids) => window.crumbs.moveToBin(ids), CARRY_BRAND_MARKS)
+  await library.addStyleTag({ content: `html, body, #root, #root * { --background: ${theme === 'dark' ? '#121214' : '#f4f4f3'} } [data-index] ~ [role="status"] { visibility: hidden }` })
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: join(docs, `banner-${theme}.png`), omitBackground: true })
+  await page.close()
+}
+
 async function shoot(folder) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined })
+  if (!asked.sheet) for (const theme of ['light', 'dark']) await banner(browser, theme)
+  if (asked.banner) return browser.close()
   if (!asked.sheet) for (const theme of ['light', 'dark']) await stills(browser, theme)
   const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: SHARPNESS, colorScheme: 'dark' })
   await context.addInitScript(() => {
@@ -133,7 +148,7 @@ const folder = mkdtempSync(join(tmpdir(), 'crumbs-film-'))
 try {
   const kept = await shoot(folder)
   if (asked.sheet) contactSheet(folder, kept, asked.sheet)
-  else encode(folder)
+  else if (!asked.banner) encode(folder)
 } finally {
   await server.close()
   if (!process.env.KEEP_FRAMES) rmSync(folder, { recursive: true, force: true })

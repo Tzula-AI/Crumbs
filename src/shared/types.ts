@@ -1,4 +1,5 @@
 import type { AgentApp, AgentTarget, SentToAgent } from './agents'
+import type { UpdatesApi } from './updates'
 import type { CaptureApi } from './capture'
 import type { AiProvider, SignInProvider } from './providers'
 
@@ -228,7 +229,7 @@ export interface ModelsFound {
   suggested: string
 }
 
-export interface CrumbsApi {
+export interface CrumbsApi extends UpdatesApi {
   platform: 'darwin' | 'linux' | 'win32'
 
   query(q: Query): Promise<QueryResult>

@@ -153,8 +153,13 @@ export interface ButtonApi {
   openMenu(): void
 }
 
+export interface GlassArea extends Rect {
+  radius: number
+}
+
 export interface CaptureApi {
   open(): void
+  setGlass(areas: GlassArea[]): void
   showProblem(message: string): void
   overlay: OverlayApi
   dock: DockApi

@@ -15,7 +15,7 @@ export interface DownloadOptions {
   silenceLimitMs?: number
 }
 
-class Unfixable extends Error {}
+export class Unfixable extends Error {}
 
 const unreachable = 'The download stopped. Check your connection and try again.'
 const damaged = 'The download was damaged. Try again.'
@@ -109,7 +109,7 @@ async function sizeOf(path: string): Promise<number> {
   )
 }
 
-async function sha256Of(path: string): Promise<string> {
+export async function sha256Of(path: string): Promise<string> {
   const hash = createHash('sha256')
   await pipeline(createReadStream(path), hash)
   return hash.digest('hex')

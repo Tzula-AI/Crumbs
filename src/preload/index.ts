@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { CaptureApi } from '@shared/capture'
 import { connectMethods, dataMethods, shellMethods, type Reply } from '@shared/ipc'
 import type { CrumbsApi, Item } from '@shared/types'
+import { updateMethods } from '@shared/updates'
 import { readFile } from './read-file'
 
 async function call(channel: string, ...args: unknown[]): Promise<unknown> {
@@ -23,7 +24,7 @@ const tell = (channel: string) => (...args: unknown[]): void => {
 }
 const ask = (channel: string) => (...args: unknown[]) => call(channel, ...args) as Promise<never>
 
-const remote = Object.fromEntries([...dataMethods, ...shellMethods, ...connectMethods].map((name) => [name, ask(name)]))
+const remote = Object.fromEntries([...dataMethods, ...shellMethods, ...connectMethods, ...updateMethods].map((name) => [name, ask(name)]))
 
 async function withFolderFiles(files: File[]): Promise<File[]> {
   const found = await Promise.all(files.map(async (file) => {
@@ -40,6 +41,7 @@ async function withFolderFiles(files: File[]): Promise<File[]> {
 
 const capture: CaptureApi = {
   open: tell('capture:open'),
+  setGlass: tell('surface:glass'),
   showProblem: tell('capture:problem'),
   overlay: {
     onOpen: listen('overlay:open'),
@@ -112,6 +114,7 @@ const api = {
   },
   onNavigateRequest: listen('library:navigate'),
   onExtensionChange: listen('extension:changed'),
+  onUpdateChange: listen('update:changed'),
   capture
 } as unknown as CrumbsApi
 
