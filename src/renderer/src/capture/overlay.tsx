@@ -120,7 +120,7 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
     answer.current = overlay.partsAt(point, wanted).catch(() => []).then((levels) => {
       const current = shown.current
       if (question !== asked.current) return
-      if (levels[0]?.id === current?.levels[0]?.id && levels.length === current?.levels.length) return
+      if (current ? levels.length === current.levels.length && levels.every(({ id }, index) => id === current.levels[index].id) : !levels.length) return
       show(levels.length ? { levels, index: startLevel(levels), showsTrail: false } : null)
     })
   }

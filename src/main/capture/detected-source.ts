@@ -1,13 +1,15 @@
 /// <reference types="electron-vite/node" />
 import { Worker } from 'node:worker_threads'
 import type { PartKind } from '@shared/capture'
-import { boxesAt, type DetectedBox } from './detect'
+import { boxesAt, sharedShare, type DetectedBox } from './detect'
 import createDetector from './detect-worker?nodeWorker'
 import type { Part, PartSource, Point } from './parts'
+import { findMovement } from './movement'
 import type { ScreenPicture } from './picture'
+import { findVideos } from './video-frames'
 
 const IDLE_BEFORE_REST_MS = 60_000
-const names: Partial<Record<PartKind, string>> = { card: 'Card', picture: 'Picture', button: 'Button', text: 'Text', section: 'Section' }
+const names: Partial<Record<PartKind, string>> = { card: 'Card', picture: 'Picture', video: 'Video', button: 'Button', text: 'Text', section: 'Section' }
 
 export class DetectedParts implements PartSource {
   private worker: Worker | null = null
@@ -35,6 +37,13 @@ export class DetectedParts implements PartSource {
       kind: box.kind,
       bounds: { x: bounds.x + box.x / scale, y: bounds.y + box.y / scale, width: box.width / scale, height: box.height / scale }
     }))
+  }
+
+  compareWith(soon: ScreenPicture, later: ScreenPicture): void {
+    if (!this.picture) return
+    const videos = findVideos(this.picture, this.boxes, findMovement([this.picture, soon, later]))
+    const others = this.boxes.filter((box) => !videos.some((video) => sharedShare(video, box) > 0.92))
+    this.boxes = [...others, ...videos.map((video) => ({ ...video, kind: 'video' as const }))]
   }
 
   async saveInputFor(): Promise<null> {

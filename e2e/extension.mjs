@@ -368,6 +368,28 @@ try {
     await recordStream()
   })
 
+  await step('a streamed video is saved as its original file when its page knows it', async () => {
+    await page.reload()
+    await page.evaluate(() => window.ready)
+    await page.evaluate(() => {
+      const variants = [
+        { content_type: 'application/x-mpegURL', url: `${location.origin}/list.m3u8` },
+        { bitrate: 256_000, content_type: 'video/webm', url: `${location.origin}/stream.webm?/1460323737035677698/` },
+        { bitrate: 2_176_000, content_type: 'video/webm', url: `${location.origin}/clip.webm?/1460323737035677698/` },
+        { bitrate: 9_000_000, content_type: 'video/webm', url: `${location.origin}/other.webm?/1999999999999999999/` }
+      ]
+      document.getElementById('stream').poster = '/poster.png?/1460323737035677698/'
+      document.getElementById('stream').__reactFiber$test = { memoizedProps: { loop: true }, return: { memoizedProps: { media: { video_info: { variants } } } } }
+    })
+    await sleep(500)
+    const before = await countOf()
+    await pressMark('#stream')
+    const item = await savedAfter(before)
+    assert.deepEqual([item.type, item.mime, item.sizeBytes, item.url], ['video', 'video/webm', (await stat(join(import.meta.dirname, 'site/clip.webm'))).size, `${origin}/media.html`])
+    assert.equal(await page.evaluate(() => document.querySelectorAll('[data-crumbs-looking]').length), 0)
+    await sleep(6500)
+  })
+
   await step('a protected video keeps its link, title and poster, and says so', async () => {
     const before = await countOf()
     await pressMark('#locked')

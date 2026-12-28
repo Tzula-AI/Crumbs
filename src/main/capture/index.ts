@@ -32,6 +32,7 @@ const FRONT_PAGE_DEADLINE_MS = 1500
 const FOCUS_SETTLE_MS = 150
 const MENU_CLOSED_MS = 260
 const STILL_CLOSED_MS = 110
+const LOOK_FOR_VIDEO_MS = 350
 const READ_MEDIA_DEADLINE_MS = 30_000
 const DRAG_ANSWER_MS = 40
 const HOLD_AGAIN_MS = 60_000
@@ -224,6 +225,21 @@ export class Capture {
     memory.change({ openings: openings + 1 })
     this.findExtras(pointer)
     void this.keepWhatVanished(opening).catch(() => {})
+    void this.findVideos().catch(() => {})
+  }
+
+  private async findVideos(): Promise<void> {
+    const { openingPicture, display } = this
+    const isStillChoosing = () => this.stage === 'choosing' && this.openingPicture === openingPicture && !this.isFrozen
+    await sleep(LOOK_FOR_VIDEO_MS)
+    if (!isStillChoosing()) return
+    const soon = await shootDisplay(display)
+    await sleep(LOOK_FOR_VIDEO_MS)
+    if (!isStillChoosing()) return
+    const later = await shootDisplay(display)
+    if (!isStillChoosing()) return
+    this.detectedParts.compareWith(soon, later)
+    this.overlay.send('overlay:parts-ready')
   }
 
   private async keepWhatVanished({ barCenter, buttonCenter, pageThumbs, size }: OverlayOpening): Promise<void> {
@@ -296,6 +312,10 @@ export class Capture {
         const part = { ...choice.part, bounds: moved(choice.part.bounds, x, y) }
         const isMedia = (part.kind === 'video' || part.kind === 'sound') && choice.mode === 'part' && !this.isFreezeAskedFor && !addsPage
         if (isMedia && await this.takeMedia(part)) return
+        if (isMedia && part.kind === 'video') {
+          this.stage = 'choosing'
+          return this.record(choice.part.bounds)
+        }
         return this.take(part.bounds, addsPage, part, choice.mode)
       }
       case 'area':

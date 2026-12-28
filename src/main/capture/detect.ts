@@ -1,7 +1,7 @@
 import type { PartKind, Rect } from '@shared/capture'
 
 export interface DetectedBox extends Rect {
-  kind: Extract<PartKind, 'card' | 'picture' | 'button' | 'text' | 'section'>
+  kind: Extract<PartKind, 'card' | 'picture' | 'video' | 'button' | 'text' | 'section'>
 }
 
 interface Region extends Rect {

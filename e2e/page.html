@@ -9,10 +9,12 @@
   #button { margin-top: 24px; width: 140px; height: 40px; border: 0; border-radius: 20px; background: #171512; color: #fff; }
   #pattern { left: 400px; top: 40px; }
   #clip { left: 40px; top: 360px; }
+  #waves { left: 420px; top: 360px; }
 </style>
 <div id="card"><div id="swatch"></div><button id="button">Look</button></div>
 <canvas id="pattern" width="256" height="256"></canvas>
 <canvas id="clip" width="320" height="240"></canvas>
+<canvas id="waves" width="480" height="270"></canvas>
 <script>
   const pattern = document.getElementById('pattern').getContext('2d')
   const pixels = pattern.createImageData(256, 256)
@@ -27,6 +29,15 @@
     clip.fillStyle = '#20c040'
     clip.fillRect((turn++ * 4) % 280, 100, 40, 40)
   }, 33)
+
+  const waves = document.getElementById('waves').getContext('2d')
+  const frame = waves.createImageData(480, 270)
+  let time = 0
+  setInterval(() => {
+    time += 0.12
+    for (let y = 0; y < 270; y++) for (let x = 0; x < 480; x++) frame.data.set([128 + 90 * Math.sin(x / 13 + time), 120 + 80 * Math.sin(y / 17 - time), 110 + 90 * Math.sin((x + y) / 23 + time), 255], (y * 480 + x) * 4)
+    waves.putImageData(frame, 0, 0)
+  }, 50)
 
   window.playTone = () => {
     const sound = new AudioContext()

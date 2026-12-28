@@ -75,7 +75,9 @@ declare const chrome: {
     onRemoved: ChromeEvent<() => void>
   }
   scripting: {
-    executeScript<T>(what: { target: ChromeTarget; files: string[] } | { target: ChromeTarget; func: () => T }): Promise<{ result?: T }[]>
+    executeScript<T, A extends unknown[] = []>(
+      what: { target: ChromeTarget; files: string[] } | { target: ChromeTarget; func: () => T } | { target: ChromeTarget; world: 'MAIN'; func: (...args: A) => T; args: A }
+    ): Promise<{ result?: T }[]>
     getRegisteredContentScripts(filter: { ids: string[] }): Promise<ChromeContentScript[]>
     registerContentScripts(scripts: ChromeContentScript[]): Promise<void>
     unregisterContentScripts(filter: { ids: string[] }): Promise<void>

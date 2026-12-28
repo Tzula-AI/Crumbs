@@ -109,6 +109,8 @@ const handlers = {
     const element = elementOf(id)
     return isMedia(element) ? planFor(element) : null
   },
+  'media-tag': ({ id, attribute, tag }: { id: string; attribute: string; tag: string }) => elementOf(id).setAttribute(attribute, tag),
+  'media-untag': ({ id, attribute }: { id: string; attribute: string }) => elementOf(id).removeAttribute(attribute),
   async 'media-prepare'({ id, zoom }: { id: string; zoom: number }) {
     player?.restore()
     mark.setConcealed(true)

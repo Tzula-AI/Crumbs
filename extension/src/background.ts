@@ -3,6 +3,7 @@ import type { PlayingSong, Point, Rect } from '@shared/capture'
 import { Connection, mayReadPages } from './connection'
 import { sendAddress, sendBlob, type AskPage } from './files'
 import { answerWith, isCall, readReply, type PageCall } from './messages'
+import { originalOf } from './original'
 import type { DescribedHere } from './page'
 import type { MediaFacts } from './page/media'
 import { PANEL_PORT, type Thumb } from './panel-messages'
@@ -99,11 +100,19 @@ async function stitchPage(line: Line, { tabId, id }: Target): Promise<Described>
   return { as: 'picture', picture: await sendBlob(line, picture, 'page.jpg'), page }
 }
 
+async function planOf(target: Target, frameId = 0): Promise<(MediaFacts & { mayRecord?: boolean }) | null> {
+  const ask = pageIn(target.tabId, frameId)
+  const facts = await ask<MediaFacts | null>('media', { id: target.id })
+  if (facts?.how !== 'record' || facts.kind !== 'video') return facts
+  const address = await originalOf(target.tabId, frameId, target.id, ask)
+  return address ? { ...facts, how: 'file', address, mayRecord: true } : facts
+}
+
 async function saveMedia(line: Line, target: Target, frameId = 0): Promise<MediaOutcome> {
   const ask = pageIn(target.tabId, frameId)
   const page = await factsOf(target.tabId)
   const save = (wanted: PageSave) => line.ask<string>('save', wanted, SAVE_DEADLINE_MS)
-  const facts = await ask<MediaFacts | null>('media', { id: target.id })
+  const facts = await planOf(target, frameId)
   if (!facts) {
     const address = await ask<string>('picture', { id: target.id })
     const picture = await sendAddress(line, address, 'picture', ask)
@@ -111,7 +120,8 @@ async function saveMedia(line: Line, target: Target, frameId = 0): Promise<Media
     return { itemId: await save({ as: 'file', ...picture, page }), message: '' }
   }
   if (facts.how === 'protected') return saveProtected(line, facts, page, ask, save)
-  const file = facts.how === 'file' ? await sendAddress(line, facts.address, facts.kind, ask) : null
+  const sending = facts.how === 'file' ? sendAddress(line, facts.address, facts.kind, ask) : null
+  const file = await (facts.mayRecord ? sending?.catch(() => null) : sending)
   if (file) return { itemId: await save({ as: 'file', ...file, page }), message: '' }
   return recordMedia(line, target, facts, page, ask)
 }
@@ -141,7 +151,7 @@ const connection = new Connection({
   scrolling: ({ tabId, ...pointed }: Pointed) => pageIn(tabId)<WebPart | null>('scrolling', { ...pointed, zoom: zooms.get(tabId) ?? 1 }),
   describe: async (target: Target & { wantsText: boolean }) => describePart(await connection.ready(), target),
   stitch: async (target: Target) => stitchPage(await connection.ready(), target),
-  'media-plan': async ({ tabId, id }: Target) => (await pageIn(tabId)<MediaFacts | null>('media', { id }))?.how ?? null,
+  'media-plan': async (target: Target) => (await planOf(target))?.how ?? null,
   'save-media': async (target: Target) => saveMedia(await connection.ready(), target),
   song: songPlaying
 })
