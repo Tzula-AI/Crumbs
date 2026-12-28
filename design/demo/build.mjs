@@ -10,8 +10,8 @@ import { createServer } from 'vite'
 import { CARRY_BRAND_MARKS, LIBRARY_PAGE } from './staging.mjs'
 
 const FPS = 30
-const GIF_FPS = 12
-const GIF_WIDTH = 960
+const GIF_FPS = 10
+const GIF_WIDTH = 880
 const SIZE = { width: 1200, height: 675 }
 const SHARPNESS = 1.6
 const FIRST_PORT = 5299

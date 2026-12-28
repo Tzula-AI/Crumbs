@@ -54,7 +54,7 @@ drift({ x: 640, y: 300, z: 1.24 }, 1.9)
 wait(1.9)
 
 act('search')
-caption('Find any of them by what is in it.')
+caption("Find any of them by what's in it.")
 cut({ x: 660, y: 170, z: 1.7 })
 drift({ x: 650, y: 186, z: 1.62 }, 3.4)
 wait(0.3)
