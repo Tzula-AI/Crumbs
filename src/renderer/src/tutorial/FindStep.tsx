@@ -19,7 +19,7 @@ function useFound(text: string): { items: Item[]; problem: string } | null {
     if (!text) return
     let current = true
     const search = () => void window.crumbs.query({ text, limit: SHOWN }).then(
-      result => { if (current) setFound({ text, items: result.items, problem: '' }) },
+      result => { if (current && (result.items.length > 0 || !result.isPending)) setFound({ text, items: result.items, problem: '' }) },
       error => { if (current) setFound({ text, items: [], problem: problemText(error) }) }
     )
     const timer = setTimeout(search, TYPING_REST_MS)
