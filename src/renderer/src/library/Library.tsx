@@ -11,11 +11,11 @@ import SegmentedControl from '@/components/arc/segmented-control/segmented-contr
 import { useBin, useBoardPicker, useStylePicker } from '@/app/actions'
 import { useAppData, useItems } from '@/app/data'
 import { itemSequence, morph } from '@/app/morph'
-import { navigate } from '@/app/route'
+import { chatRoute, navigate } from '@/app/route'
+import { chatDraft } from '@/chat/store'
 import type { Route } from '@/app/route'
 import { selection } from '@/app/selection'
 import { useMenu } from '@/ui/menu'
-import { AnswerPanel, useAnswer } from './Answer'
 import { ColorFilter } from './ColorFilter'
 import { FILTERS, typesOf } from './filters'
 import { FirstRun } from './FirstRun'
@@ -26,7 +26,7 @@ import { TileActionsContext } from './Tile'
 import type { TileActions } from './Tile'
 import styles from './Library.module.css'
 
-const NO_FILTERS = { q: '', kind: '', color: '', tag: '', ask: false } as const
+const NO_FILTERS = { q: '', kind: '', color: '', tag: '' } as const
 
 export function useTileActions(extra?: (item: Item) => { label: string; onSelect(): void }[]): TileActions {
   const showMenu = useMenu()
@@ -78,7 +78,7 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
     const timer = setTimeout(() => {
       if (sent.current === draft) return
       sent.current = draft
-      navigate({ q: draft, ask: false }, 'replace')
+      navigate({ q: draft }, 'replace')
     }, 160)
     return () => clearTimeout(timer)
   }, [draft])
@@ -89,28 +89,27 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
     text: route.q || undefined, nearColor: route.color || undefined, tag: route.tag || undefined
   }), [route.q, route.color, route.tag])
   const types = useMemo(() => typesOf(route.kind), [route.kind])
-  const found = useItems(route.ask ? null : query, types)
-  const { state: answer, retry } = useAnswer(route.q, route.ask)
-  const items = route.ask ? (answer.status === 'done' ? answer.answer.items : []) : found.items
+  const found = useItems(query, types)
+  const items = found.items
   const filtered = !!(route.q || route.kind || route.color || route.tag)
 
   const [asked, setAsked] = useState(suggestion)
   const latestSuggestion = useRef(suggestion)
   latestSuggestion.current = suggestion
   useEffect(() => { if (!suggestion || !found.ready || suggestion.id === broughtBackId) setAsked(suggestion) }, [suggestion, found.ready, broughtBackId])
-  useEffect(() => { setAsked(latestSuggestion.current) }, [filtered, route.ask])
-  const asking = asked && !filtered && !route.ask && found.items.length > 0 ? asked : null
+  useEffect(() => { setAsked(latestSuggestion.current) }, [filtered])
+  const asking = asked && !filtered && found.items.length > 0 ? asked : null
 
   useEffect(() => { itemSequence.set(items.map(item => item.id)) }, [items])
-  useEffect(() => { viewport?.scrollTo({ top: 0 }) }, [viewport, query, types, route.ask])
+  useEffect(() => { viewport?.scrollTo({ top: 0 }) }, [viewport, query, types])
 
   function ask() {
     if (!draft.trim()) return
-    sent.current = draft
-    navigate({ q: draft, ask: true })
+    chatDraft.ask(draft.trim())
+    navigate(chatRoute())
   }
 
-  const firstRun = !route.ask && !filtered && found.ready && found.total === 0
+  const firstRun = !filtered && found.ready && found.total === 0
   const returnKey = window.crumbs.platform === 'darwin' ? 'Return' : 'Enter'
 
   return <TileActionsContext.Provider value={actions}>
@@ -122,19 +121,18 @@ export function Library({ route, searchRef }: { route: Route; searchRef: RefObje
             if (event.key === 'Escape') { event.preventDefault(); if (draft) setDraft(''); else event.currentTarget.blur() }
           }} />
       </div>
-      <SegmentedControl label="Kind" options={FILTERS} value={route.kind} onValueChange={kind => navigate({ kind, ask: false }, 'replace')} />
-      <ColorFilter value={route.color} onChange={color => navigate({ color, ask: false }, 'replace')} />
+      <SegmentedControl label="Kind" options={FILTERS} value={route.kind} onValueChange={kind => navigate({ kind }, 'replace')} />
+      <ColorFilter value={route.color} onChange={color => navigate({ color }, 'replace')} />
     </header>}
     {!firstRun && tags.length > 0 && <div className={styles.tags} role="group" aria-label="Tags">
-      {tags.map(tag => <button key={tag} type="button" className={styles.tag} aria-pressed={route.tag === tag} onClick={() => navigate({ tag: route.tag === tag ? '' : tag, ask: false }, 'replace')}>{tag}</button>)}
+      {tags.map(tag => <button key={tag} type="button" className={styles.tag} aria-pressed={route.tag === tag} onClick={() => navigate({ tag: route.tag === tag ? '' : tag }, 'replace')}>{tag}</button>)}
     </div>}
     <ScrollArea className={styles.scroll} viewportClassName={styles.viewport} viewportRef={setViewport} fade={0} label="Saved items">
-      {route.ask && <AnswerPanel state={answer} onRetry={retry} />}
-      {!route.ask && !found.ready && <MasonrySkeleton />}
+      {!found.ready && <MasonrySkeleton />}
       {firstRun && <FirstRun />}
-      {!route.ask && found.ready && found.total === 0 && filtered && <EmptyState className={styles.none} icon={<Icon icon={Search01Icon} size={20} />} title="Nothing matches" description="Try fewer words or remove a filter."
+      {found.ready && found.total === 0 && filtered && <EmptyState className={styles.none} icon={<Icon icon={Search01Icon} size={20} />} title="Nothing matches" description="Try fewer words or remove a filter."
           action={<Button variant="secondary" onClick={() => navigate(NO_FILTERS)}>Show everything</Button>} />}
-      {items.length > 0 && <Masonry items={items} viewport={viewport} label="Saved items" onEndReached={route.ask ? undefined : found.loadMore} onRemove={bin}
+      {items.length > 0 && <Masonry items={items} viewport={viewport} label="Saved items" onEndReached={found.loadMore} onRemove={bin}
         reserved={asking ? ASK_SLOT : undefined} slot={asking && <StyleAskCard suggestion={asking} />} />}
     </ScrollArea>
     <SelectionBar items={items} />

@@ -7,6 +7,11 @@ import type { LocalSearch } from './local'
 import { normalizeTag } from './text'
 import type { Scored, Vectors } from './vectors'
 
+export interface ChatSearch extends Pick<Query, 'text' | 'type' | 'nearColor' | 'boardId' | 'styleId'> {
+  savedAfter?: number
+  savedBefore?: number
+}
+
 interface Filter {
   scope: string
   where: string
@@ -19,6 +24,7 @@ const queryVectorWaitMs = 1200
 const relatedWordsWaitMs = 1500
 const localVectorWaitMs = 1500
 const questionVectorWaitMs = 5000
+const chatVectorWaitMs = 2500
 const rankFusionOffset = 60
 const minMeaningScore = 0.24
 const minAlikeScore = 0.4
@@ -103,6 +109,31 @@ export class Search {
     const words = this.matchingWords(question, 'any', everythingForAi)
     const related = this.relatedMatches(relatedWords ?? [], everythingForAi)
     return this.library.itemsInOrder(fuse([meaning.map(({ seq }) => seq), words, related, looks ?? []]).slice(0, limit))
+  }
+
+  async forChat(wanted: ChatSearch, limit: number): Promise<QueryResult> {
+    const { scope, where, values } = filterFor(wanted)
+    const filter: Filter = {
+      scope,
+      where: `${where} AND ${mayLeave} AND created_at >= CAST(? AS INTEGER) AND created_at < CAST(? AS INTEGER)`,
+      values: [...values, String(wanted.savedAfter ?? 0), String(wanted.savedBefore ?? Number.MAX_SAFE_INTEGER)]
+    }
+    const color = wanted.nearColor ? hexToLab(wanted.nearColor) : null
+    const allowed = color ? this.closestInColor(color, filter) : this.newest(filter)
+    const text = (wanted.text ?? '').trim().slice(0, 500)
+    let ranked = allowed
+    if (text) {
+      const [vector, looks] = await Promise.all([
+        this.enricher.queryVector(text, chatVectorWaitMs),
+        this.matchingLooks(text, localVectorWaitMs, filter)
+      ])
+      const closest = vector ? this.vectors.closest(vector.space, vector.vector, allowed).slice(0, limit) : []
+      const isAllowed = new Set(allowed)
+      const rankings = [closest.map(({ seq }) => seq), this.matchingWords(text, 'any', filter), looks ?? []]
+      ranked = fuse(rankings).filter((seq) => isAllowed.has(seq))
+    }
+    const items = this.library.itemsInOrder(ranked.slice(0, limit)).filter((item) => this.library.mayAllLeave([item.id]))
+    return { items, total: ranked.length }
   }
 
   newestItems(limit: number): Item[] {

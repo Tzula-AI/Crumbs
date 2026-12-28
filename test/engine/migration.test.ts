@@ -144,6 +144,9 @@ test('a library from before styles remembered their words keeps its thumbnails a
     ALTER TABLE items DROP COLUMN thumb_ext;
     ALTER TABLE pages DROP COLUMN thumb_ext;
     DROP TABLE file_texts;
+    DROP TABLE chat_items;
+    DROP TABLE chat_messages;
+    DROP TABLE chats;
     UPDATE items SET is_private = 1 WHERE id = '${letter.id}';
     PRAGMA user_version = 5;
   `)

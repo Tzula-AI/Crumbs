@@ -113,6 +113,37 @@ export interface QueryResult {
   total: number
 }
 
+export interface Chat {
+  id: string
+  title: string
+  updatedAt: number
+}
+
+export interface ChatMessage {
+  id: string
+  from: 'person' | 'crumbs'
+  text: string
+  items: Item[]
+  attachedItems: Item[]
+  about: ChatSubject | null
+  state: 'searching' | 'writing' | 'done' | 'stopped' | 'failed'
+  error: string
+  createdAt: number
+}
+
+export type ChatSubject = { kind: 'board' | 'style'; id: string; name: string }
+
+export interface ChatDetail extends Chat {
+  messages: ChatMessage[]
+}
+
+export interface ChatQuestion {
+  chatId?: string
+  text: string
+  itemIds?: string[]
+  about?: { kind: 'board' | 'style'; id: string }
+}
+
 export interface Answer {
   text: string
   items: Item[]
@@ -196,6 +227,13 @@ export interface CrumbsApi {
   get(id: string): Promise<Item | null>
   similar(id: string, limit?: number): Promise<Item[]>
   ask(question: string): Promise<Answer>
+  chats(): Promise<Chat[]>
+  chat(id: string): Promise<ChatDetail | null>
+  sendToChat(question: ChatQuestion): Promise<ChatDetail>
+  retryChat(chatId: string): Promise<ChatDetail>
+  stopChat(chatId: string): Promise<void>
+  renameChat(id: string, title: string): Promise<void>
+  deleteChat(id: string): Promise<void>
   mostUsedTags(limit?: number): Promise<{ tag: string; count: number }[]>
 
   save(input: SaveInput): Promise<Item>
@@ -265,6 +303,7 @@ export interface CrumbsApi {
   setRecordingShortcut(isRecording: boolean): Promise<void>
 
   onLibraryChange(cb: () => void): () => void
+  onChatMessage(cb: (change: { chatId: string; message: ChatMessage }) => void): () => void
   onLeaving(cb: () => Promise<void>): () => void
   onNavigateRequest(cb: (to: { view: 'search' | 'settings' } | { view: 'item'; id: string }) => void): () => void
 

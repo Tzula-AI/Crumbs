@@ -155,6 +155,35 @@ const migrations = [
     item_seq INTEGER PRIMARY KEY REFERENCES items (seq) ON DELETE CASCADE,
     text TEXT NOT NULL
   );
+  `,
+  `
+  CREATE TABLE chats (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE chat_messages (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    chat_id TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+    sender TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL,
+    error TEXT NOT NULL DEFAULT '',
+    about TEXT NOT NULL DEFAULT 'null',
+    attached_ids TEXT NOT NULL DEFAULT '[]',
+    item_ids TEXT NOT NULL DEFAULT '[]',
+    given_ids TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX chat_messages_by_chat ON chat_messages (chat_id, seq);
+  CREATE TABLE chat_items (
+    chat_id TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
+    PRIMARY KEY (chat_id, number),
+    UNIQUE (chat_id, item_id)
+  );
   `
 ]
 

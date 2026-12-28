@@ -7,6 +7,7 @@ import { ask } from './ai/ask'
 import { checkConnection } from './ai/check'
 import { Enricher } from './ai/enricher'
 import { Boards } from './boards'
+import { Chats } from './chat/chats'
 import type { Engine, EngineOptions } from './contract'
 import { openDatabase } from './database'
 import { mimeSafeToServe } from './filetypes'
@@ -43,6 +44,7 @@ const maxPagesAtOnce = 50
 const localRestShare = 1.5
 const holdLimitMs = 2 * 60 * 1000
 const signInLimitMs = 10 * 60 * 1000
+const chatRetryMs = 1500
 const limitRetryMs = 30 * 60 * 1000
 const aiSettingNames = ['aiEnabled', 'aiProvider', 'aiAccess', 'aiBaseUrl', 'aiModel', 'embedModel'] as const
 
@@ -107,6 +109,19 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   const files = new FileTexts(library, media, changes.report)
   const search = new Search(db, library, vectors, enricher, local)
   const styles = new Styles({ db, library, media, vectors, privacy, enricher, local, changed: changes.report })
+  const chats = new Chats({
+    db,
+    library,
+    media,
+    boards,
+    styles,
+    search,
+    privacy,
+    enricher,
+    settings,
+    retryMs: internals.aiBackoffMs?.[0] ?? chatRetryMs,
+    changed: options.onChatMessage
+  })
   const workInProgress = new Set<Promise<unknown>>()
 
   const removeFiles = async (removed: StoredFiles[]) => {
@@ -165,7 +180,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     clearInterval(lookingForStyles)
     signIn.cancel()
     privacy.close()
-    await Promise.all([pages.stop(), enricher.stop(), local.stop(), files.stop(), Promise.allSettled(workInProgress)])
+    await Promise.all([chats.close(), pages.stop(), enricher.stop(), local.stop(), files.stop(), Promise.allSettled(workInProgress)])
     await chatGptSession.idle()
     changes.stop()
     db.close()
@@ -204,6 +219,14 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       if (!question.trim()) throw new Error('Type a question first.')
       return ask(enricher.client()!, search, privacy, question.trim().slice(0, 1000))
     },
+
+    chats: async () => chats.list(),
+    chat: async (id) => chats.detail(id),
+    sendToChat: (question) => untilClosed(async () => chats.send(question)),
+    retryChat: (chatId) => untilClosed(async () => chats.retry(chatId)),
+    stopChat: (chatId) => chats.stop(chatId),
+    renameChat: async (id, title) => chats.rename(id, title),
+    deleteChat: (id) => untilClosed(() => chats.delete(id)),
 
     save: (input) => untilClosed(() => save(input, false)),
     saveHeld: (input) => untilClosed(() => save(input, true)),

@@ -3,19 +3,19 @@ import type { HexColor } from '@shared/types'
 import { FILTERS } from '@/library/filters'
 
 export interface Route {
-  view: 'library' | 'styles' | 'style' | 'review' | 'boards' | 'board' | 'bin'
+  view: 'library' | 'chat' | 'styles' | 'style' | 'review' | 'boards' | 'board' | 'bin'
   boardId: string
+  chatId: string
   styleId: string
   q: string
   kind: string
   color: HexColor | ''
   tag: string
-  ask: boolean
   item: string
   settings: boolean
 }
 
-const PLAIN_VIEWS: readonly string[] = ['styles', 'review', 'boards', 'bin']
+const PLAIN_VIEWS: readonly string[] = ['chat', 'styles', 'review', 'boards', 'bin']
 
 export function parseRoute(hash: string): Route {
   const [path = '', search = ''] = hash.replace(/^#\/?/, '').split('?')
@@ -27,11 +27,11 @@ export function parseRoute(hash: string): Route {
     view: (head === 'board' || head === 'style') && id ? head : PLAIN_VIEWS.includes(head) ? head as Route['view'] : 'library',
     boardId: head === 'board' ? decodeURIComponent(id) : '',
     styleId: head === 'style' ? decodeURIComponent(id) : '',
+    chatId: head === 'chat' ? decodeURIComponent(id) : '',
     q: params.get('q') ?? '',
     kind: FILTERS.some(filter => filter.value === kind) ? kind : '',
     color: /^[0-9a-f]{6}$/i.test(color) ? `#${color.toLowerCase()}` : '',
     tag: params.get('tag') ?? '',
-    ask: params.has('ask'),
     item: params.get('item') ?? '',
     settings: params.has('settings')
   }
@@ -44,11 +44,10 @@ export function formatRoute(route: Route): string {
     if (route.kind) params.set('kind', route.kind)
     if (route.color) params.set('color', route.color.slice(1))
     if (route.tag) params.set('tag', route.tag)
-    if (route.ask && route.q) params.set('ask', '1')
   }
   if (route.item) params.set('item', route.item)
   if (route.settings) params.set('settings', '1')
-  const path = route.view === 'board' ? `board/${encodeURIComponent(route.boardId)}` : route.view === 'style' ? `style/${encodeURIComponent(route.styleId)}` : route.view === 'library' ? '' : route.view
+  const path = route.view === 'board' ? `board/${encodeURIComponent(route.boardId)}` : route.view === 'style' ? `style/${encodeURIComponent(route.styleId)}` : route.view === 'chat' && route.chatId ? `chat/${encodeURIComponent(route.chatId)}` : route.view === 'library' ? '' : route.view
   const search = params.toString()
   return `#/${path}${search ? `?${search}` : ''}`
 }
@@ -80,10 +79,14 @@ export function navigate(patch: Partial<Route>, mode: 'push' | 'replace' = 'push
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
-export const LIBRARY_HOME: Partial<Route> = { view: 'library', boardId: '', styleId: '', q: '', kind: '', color: '', tag: '', ask: false, item: '' }
+export const LIBRARY_HOME: Partial<Route> = { view: 'library', boardId: '', styleId: '', chatId: '', q: '', kind: '', color: '', tag: '', item: '' }
 
 export function placeRoute(view: 'styles' | 'review' | 'boards' | 'bin'): Partial<Route> {
   return { view, boardId: '', styleId: '', item: '' }
+}
+
+export function chatRoute(chatId = ''): Partial<Route> {
+  return { view: 'chat', chatId, boardId: '', styleId: '', item: '' }
 }
 
 export function boardRoute(boardId: string): Partial<Route> {

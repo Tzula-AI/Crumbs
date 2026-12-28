@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import type { BoardDetail, Item, Placement } from '@shared/types'
 import { Add01Icon, MinusSignIcon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
@@ -21,6 +21,7 @@ import { drawBoard } from './export'
 import { boundsOf, defaultSize, fitCamera, intersects, nearestInView, placeBeside, snapMove, tidy, zoomAt } from './geometry'
 import { Piece } from './Piece'
 import type { Camera, Rect } from './geometry'
+import { askAbout } from '@/chat/ask'
 import styles from './BoardCanvas.module.css'
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
@@ -373,12 +374,15 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
 
   const empty = loaded === 'ready' && placements.length === 0
 
+  const onBoard = useMemo(() => new Set(placements.map(placement => placement.itemId)), [placements])
+
   return <>
     <header className={styles.bar} data-drag>
       <InlineEdit as="h1" variant="title" label="Board name" value={name} className={styles.title} validate={next => next.trim() ? null : 'Give the board a name'}
         onSave={next => window.crumbs.renameBoard(boardId, next.trim()).then(() => setName(next.trim()))} />
       <span className={styles.tools}>
-        <AddFromLibrary placements={placements} onToggle={toggleFromLibrary} />
+        <AddFromLibrary chosen={onBoard} onToggle={toggleFromLibrary} />
+        <Button variant="secondary" size="sm" disabled={empty} onClick={() => askAbout({ about: { kind: 'board', id: boardId, name } })}>Ask about this</Button>
         <Button variant="secondary" size="sm" disabled={placements.length < 2} onClick={tidyUp}>Tidy up</Button>
         <Button variant="secondary" size="sm" disabled={empty} loading={exporting} onClick={() => void exportPicture()}>Export picture</Button>
         <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { ToastStack, ToastStackProvider } from '@/components/arc/toast-stack/toast-stack'
 import { MenuProvider } from '@/ui/menu'
+import { ChatPage } from '@/chat/ChatPage'
 import { Library } from '@/library/Library'
 import { ItemView } from '@/item/ItemView'
 import { BoardsPage } from '@/boards/BoardsPage'
@@ -37,7 +38,7 @@ function Shell() {
   const board = route.view === 'board' ? boards.find(entry => entry.id === route.boardId) : undefined
   const dragging = useIncoming(route.view === 'board' ? route.boardId : '')
   useTheme()
-  useEffect(() => sound.stop(), [route.view, route.boardId, route.styleId])
+  useEffect(() => sound.stop(), [route.view, route.boardId, route.styleId, route.chatId])
 
   useEffect(() => {
     const focusSearch = () => {
@@ -68,6 +69,7 @@ function Shell() {
     <Sidebar route={route} />
     <main className={styles.main} inert={!!route.item}>
       {route.view === 'library' && <Library route={route} searchRef={search} />}
+      {route.view === 'chat' && <ChatPage chatId={route.chatId} />}
       {route.view === 'styles' && <StylesPage />}
       {route.view === 'style' && <StylePage key={route.styleId} styleId={route.styleId} />}
       {route.view === 'review' && <StyleReview />}

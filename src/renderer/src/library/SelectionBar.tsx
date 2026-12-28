@@ -7,6 +7,7 @@ import { Button } from '@/components/arc/button/button'
 import { motionTokensV2 as motionTokens } from '@/components/arc/lib/motion-tokens'
 import { useBin, useBoardPicker, useStylePicker } from '@/app/actions'
 import { selection, useSelectedCount } from '@/app/selection'
+import { askAbout } from '@/chat/ask'
 import styles from './SelectionBar.module.css'
 
 export function SelectionBar({ items, styleId }: { items: Item[]; styleId?: string }) {
@@ -33,6 +34,7 @@ export function SelectionBar({ items, styleId }: { items: Item[]; styleId?: stri
       {styleId
         ? <Button variant="ghost" size="sm" onClick={() => { const ids = selection.ids(); selection.clear(); void window.crumbs.removeFromStyle(styleId, ids) }}>Remove from style</Button>
         : <Button variant="ghost" size="sm" onClick={event => pickStyle(chosen(), event.currentTarget)}>Add to style</Button>}
+      <Button variant="ghost" size="sm" onClick={() => askAbout({ items: chosen() })}>Ask about this</Button>
       <Button variant="ghost" size="sm" onClick={() => bin(selection.ids())}>Move to bin</Button>
       <Button variant="ghost" size="sm" iconOnly aria-label="Clear selection" onClick={() => selection.clear()}><Icon icon={Cancel01Icon} /></Button>
     </motion.div>}

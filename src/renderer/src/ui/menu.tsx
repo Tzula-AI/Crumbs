@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import * as DropdownPrimitive from '@radix-ui/react-dropdown-menu'
 import type { IconSvgElement } from '@hugeicons/react'
@@ -12,13 +12,14 @@ import { close, show } from './menuState'
 import type { Shown } from './menuState'
 import styles from './menu.module.css'
 
-export interface NameRequest {
+interface NameRequest {
   label: string
+  value?: string
   action: string
   onSubmit(name: string): void
 }
 
-export interface MenuEntry {
+interface MenuEntry {
   label: string
   onSelect?(): void
   askName?: NameRequest
@@ -33,21 +34,30 @@ type Anchor = { x: number; y: number } | Element
 interface Place { x: number; y: number; height: number }
 type Content = Place & ({ entries: MenuEntry[]; asking?: undefined } | { asking: NameRequest; entries?: undefined })
 
-const MenuContext = createContext<(anchor: Anchor, entries: MenuEntry[]) => void>(() => undefined)
+interface Menus {
+  showMenu(anchor: Anchor, entries: MenuEntry[]): void
+  askName(anchor: Anchor, request: NameRequest): void
+}
+
+const MenuContext = createContext<Menus>({ showMenu: () => undefined, askName: () => undefined })
 
 export function useMenu() {
-  return useContext(MenuContext)
+  return useContext(MenuContext).showMenu
+}
+
+export function useAskName() {
+  return useContext(MenuContext).askName
 }
 
 function NamePrompt({ request, onDone }: { request: NameRequest; onDone(): void }) {
-  const [name, setName] = useState('')
+  const [name, setName] = useState(request.value ?? '')
   return <form className={styles.prompt} onSubmit={event => {
     event.preventDefault()
     if (!name.trim()) return
     onDone()
     request.onSubmit(name.trim())
   }}>
-    <Input label={request.label} value={name} autoFocus autoComplete="off" className={styles.promptField} onChange={event => setName(event.target.value)} />
+    <Input label={request.label} value={name} autoFocus autoComplete="off" onFocus={event => event.currentTarget.select()} className={styles.promptField} onChange={event => setName(event.target.value)} />
     <Button type="submit" size="sm" disabled={!name.trim()}>{request.action}</Button>
   </form>
 }
@@ -56,12 +66,18 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState<Shown<Content> | null>(null)
   const returnTo = useRef<HTMLElement | null>(null)
 
-  const showMenu = useCallback((anchor: Anchor, entries: MenuEntry[]) => {
-    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const rect = anchor instanceof Element ? anchor.getBoundingClientRect() : null
-    const bar = anchor instanceof Element ? anchor.closest('[role="toolbar"]')?.getBoundingClientRect() : undefined
-    const place = rect ? { x: rect.left, y: (bar ?? rect).top, height: (bar ?? rect).height } : { ...(anchor as { x: number; y: number }), height: 0 }
-    setShown(previous => show(previous, { ...place, entries }))
+  const menus = useMemo<Menus>(() => {
+    const placeOf = (anchor: Anchor): Place => {
+      returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      if (!(anchor instanceof Element)) return { ...anchor, height: 0 }
+      const rect = anchor.getBoundingClientRect()
+      const bar = anchor.closest('[role="toolbar"]')?.getBoundingClientRect() ?? rect
+      return { x: rect.left, y: bar.top, height: bar.height }
+    }
+    return {
+      showMenu: (anchor, entries) => { const place = placeOf(anchor); setShown(previous => show(previous, { ...place, entries })) },
+      askName: (anchor, asking) => { const place = placeOf(anchor); setShown(previous => show(previous, { ...place, asking })) }
+    }
   }, [])
 
   const menu = shown?.content
@@ -73,7 +89,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
 
   const anyChecked = useMemo(() => !!menu?.entries?.some(entry => entry.checked !== undefined), [menu])
 
-  return <MenuContext.Provider value={showMenu}>
+  return <MenuContext.Provider value={menus}>
     {children}
     {menu?.entries && <DropdownPrimitive.Root key={key} open={!!shown?.open} onOpenChange={onOpenChange}>
       <DropdownPrimitive.Trigger asChild>{anchor}</DropdownPrimitive.Trigger>

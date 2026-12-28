@@ -102,6 +102,7 @@ const api = {
   },
   startDrag: tell('drag'),
   onLibraryChange: listen('library:changed'),
+  onChatMessage: listen('library:chat'),
   onShortcutProblemsChange: listen('shortcuts:problems'),
   onLeaving(save: () => Promise<void>) {
     const handler = () => void save().finally(() => ipcRenderer.send('library:left'))

@@ -141,6 +141,22 @@ export class Library {
     return count === wanted.size
   }
 
+  shareable(ids: readonly string[]): string[] {
+    const rows = this.db
+      .prepare(`SELECT id FROM items WHERE id IN (SELECT value FROM json_each(?)) AND ${mayLeave}`)
+      .all(JSON.stringify(ids)) as { id: string }[]
+    const allowed = new Set(rows.map(({ id }) => id))
+    return [...new Set(ids)].filter((id) => allowed.has(id))
+  }
+
+  visibleItems(ids: readonly string[]): Item[] {
+    const rows = this.db
+      .prepare('SELECT seq, id FROM items WHERE id IN (SELECT value FROM json_each(?)) AND binned_at IS NULL')
+      .all(JSON.stringify(ids)) as { seq: number; id: string }[]
+    const seqById = new Map(rows.map(({ seq, id }) => [id, seq]))
+    return this.itemsInOrder(ids.flatMap((id) => seqById.get(id) ?? []))
+  }
+
   itemsInOrder(seqs: readonly number[]): Item[] {
     if (!seqs.length) return []
     const wanted = JSON.stringify(seqs)

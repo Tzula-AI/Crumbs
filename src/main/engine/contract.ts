@@ -1,7 +1,7 @@
-import type { CrumbsApi, Item, SaveInput, Style } from '@shared/types'
+import type { ChatMessage, CrumbsApi, Item, SaveInput, Style } from '@shared/types'
 
 type DataMethods =
-  | 'query' | 'get' | 'similar' | 'ask' | 'mostUsedTags'
+  | 'query' | 'get' | 'similar' | 'ask' | 'chats' | 'chat' | 'sendToChat' | 'retryChat' | 'stopChat' | 'renameChat' | 'deleteChat' | 'mostUsedTags'
   | 'save' | 'update' | 'moveToBin' | 'restoreFromBin' | 'retryAi'
   | 'deleteForever' | 'emptyBin' | 'addPages' | 'styles' | 'style' | 'createStyle' | 'updateStyle' | 'deleteStyleKeepingItems'
   | 'addToStyle' | 'removeFromStyle' | 'styleSuggestion' | 'acceptStyle' | 'declineStyle' | 'reopenStyle' | 'storage'
@@ -50,6 +50,7 @@ export interface EngineOptions {
   decodeImage(bytes: Uint8Array): Promise<DecodedImage>
   secrets: { encrypt(plain: string): Uint8Array; decrypt(sealed: Uint8Array): string }
   onLibraryChange(): void
+  onChatMessage(change: { chatId: string; message: ChatMessage }): void
   openInBrowser(url: string): void
   privateAi?: PrivateAi
   localReader?: LocalReader

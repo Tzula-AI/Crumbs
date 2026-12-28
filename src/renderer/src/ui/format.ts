@@ -34,3 +34,11 @@ export function secondsAt(fraction: number, mediaSeconds: number, savedMs: numbe
   const total = Number.isFinite(mediaSeconds) && mediaSeconds > 0 ? mediaSeconds : savedMs / 1000
   return Math.min(1, Math.max(0, fraction)) * total
 }
+
+export function dayText(at: number, now = Date.now()): string {
+  const day = (ms: number) => { const date = new Date(ms); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() }
+  const days = Math.round((day(now) - day(at)) / 86_400_000)
+  if (days <= 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  return new Date(at).toLocaleDateString(undefined, new Date(at).getFullYear() === new Date(now).getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
+}

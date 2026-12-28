@@ -356,6 +356,9 @@ async function start(): Promise<void> {
     ),
     openInBrowser,
     secrets: { encrypt: sealKey, decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed)) },
+    onChatMessage: (change) => {
+      if (!quitting && library && !library.isDestroyed()) library.webContents.send('library:chat', change)
+    },
     onLibraryChange: () => {
       if (!quitting && library && !library.isDestroyed()) library.webContents.send('library:changed')
     }

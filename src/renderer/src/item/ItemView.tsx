@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties } from 'react'
 import type { Item, Page } from '@shared/types'
 import { animate, useReducedMotion } from 'motion/react'
-import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, Copy01Icon, Delete02Icon, FolderAddIcon, LinkSquare02Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, Copy01Icon, Delete02Icon, FolderAddIcon, LinkSquare02Icon, Message01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
 import { InlineEdit } from '@/components/arc/inline-edit/inline-edit'
@@ -28,6 +28,7 @@ import { ComponentDetail } from './ComponentDetail'
 import { Palette } from './Palette'
 import { SoundPlayer, VideoPlayer } from './Players'
 import { Tags } from './Tags'
+import { askAbout } from '@/chat/ask'
 import styles from './ItemView.module.css'
 
 function useItem(id: string) {
@@ -216,6 +217,7 @@ export function ItemView({ id }: { id: string }) {
             {service ? <ServiceLogo service={service} /> : <Icon icon={LinkSquare02Icon} />}{item.source ? `Open ${service ? 'in' : 'on'} ${item.source}` : 'Open original page'}
           </Button>}
           <Button variant="secondary" size="sm" onClick={event => pickBoard([item], event.currentTarget)}><Icon icon={FolderAddIcon} />Add to board</Button>
+          {!item.isPrivate && <Button variant="secondary" size="sm" onClick={() => askAbout({ items: [item] })}><Icon icon={Message01Icon} />Ask about this</Button>}
           {item.type === 'file' && item.mime.startsWith('text/') && item.media && <Button variant="secondary" size="sm"
             onClick={() => void fetch(item.media).then(reply => reply.text()).then(text => navigator.clipboard.writeText(text)).then(() => toast({ title: 'Copied' }), error => toast({ type: 'error', title: 'Could not copy this file', description: problemText(error) }))}>
             <Icon icon={Copy01Icon} />Copy text

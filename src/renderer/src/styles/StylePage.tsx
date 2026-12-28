@@ -22,6 +22,7 @@ import { SelectionBar } from '@/library/SelectionBar'
 import { TileActionsContext } from '@/library/Tile'
 import { useMenu } from '@/ui/menu'
 import { itemIdsIn, useDeleteStyle } from './styleActions'
+import { askAbout } from '@/chat/ask'
 import styles from './StylePage.module.css'
 
 export function StylePage({ styleId }: { styleId: string }) {
@@ -66,6 +67,7 @@ export function StylePage({ styleId }: { styleId: string }) {
       {style && <InlineEdit as="h1" variant="title" label="Style name" value={style.name} className={board.title} validate={next => next.trim() ? null : 'Give the style a name'}
         onSave={next => window.crumbs.updateStyle(styleId, { name: next.trim() }).then(setStyle, failed)} />}
       {style && <span className={board.tools}>
+        <Button variant="secondary" size="sm" disabled={!found.items.length} onClick={() => askAbout({ about: { kind: 'style', id: style.id, name: style.name } })}>Ask about this</Button>
         <Button variant="secondary" size="sm" disabled={!found.items.length} onClick={() => void makeBoard(style)}>Make a board</Button>
         <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [
           { label: 'Delete style', destructive: true, onSelect: () => void deleteStyle(style, true) }

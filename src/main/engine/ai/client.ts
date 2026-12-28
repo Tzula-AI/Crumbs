@@ -1,6 +1,8 @@
 import type { Settings } from '@shared/types'
 import { TemporaryError } from '../worker'
 import { failureFor, fieldRefused, refusalOf } from './failure'
+import { lifetimeOf, readBody, sendToAi } from './request'
+import { readStreamedTurn, turnOf } from './stream'
 
 export interface AiSettings {
   provider: Settings['aiProvider']
@@ -14,6 +16,7 @@ export interface AiClient {
   readonly settings: AiSettings
   readonly lifetime: AbortSignal
   chat(request: ChatRequest): Promise<string>
+  converse(request: Conversation): Promise<Turn>
   embed(text: string, stopped?: AbortSignal): Promise<Float32Array>
 }
 
@@ -30,13 +33,50 @@ export interface ChatRequest {
   stopped?: AbortSignal
 }
 
+export interface ToolCall {
+  id: string
+  name: string
+  input: string
+}
+
+export interface Tool {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+}
+
+export type Exchange =
+  | { from: 'person'; content: ChatPart[] }
+  | { from: 'model'; text: string; calls: ToolCall[] }
+  | { from: 'tool'; callId: string; text: string }
+
+export interface Conversation {
+  system: string
+  exchanges: readonly Exchange[]
+  tools: readonly Tool[]
+  mayCallTools: boolean
+  maxAnswerTokens: number
+  stopped: AbortSignal
+  onText(added: string): void
+}
+
+export interface Turn {
+  text: string
+  calls: ToolCall[]
+}
+
+export const converseTimeoutMs = 180_000
 const chatTimeoutMs = 90_000
 const embedTimeoutMs = 20_000
 const maxThinkingTokens = 4000
 
+type RequestBody = { model: string; [field: string]: unknown }
+
 export class KeyClient implements AiClient {
   private limitField: 'max_tokens' | 'max_completion_tokens'
   private sendsEffort: boolean
+  private sendsTools = true
+  private streams = true
 
   constructor(
     private readonly fetcher: typeof fetch,
@@ -68,6 +108,33 @@ export class KeyClient implements AiClient {
     return typeof text === 'string' ? text : ''
   }
 
+  async converse({ system, exchanges, tools, mayCallTools, maxAnswerTokens, stopped, onText }: Conversation): Promise<Turn> {
+    const lifetime = lifetimeOf(this, stopped)
+    const response = await this.send(
+      '/chat/completions',
+      () => {
+        const usesTools = this.sendsTools && tools.length > 0
+        return {
+          model: this.settings.model,
+          [this.limitField]: maxAnswerTokens + maxThinkingTokens,
+          reasoning_effort: this.sendsEffort ? 'low' : undefined,
+          stream: this.streams || undefined,
+          tools: usesTools ? tools.map((tool) => ({ type: 'function', function: tool })) : undefined,
+          tool_choice: usesTools && !mayCallTools ? 'none' : undefined,
+          messages: [{ role: 'system', content: system }, ...exchanges.map(toChatMessage)]
+        }
+      },
+      converseTimeoutMs,
+      stopped
+    )
+    if (response.headers.get('content-type')?.includes('text/event-stream')) {
+      return readStreamedTurn(response, lifetime, this.settings, onText)
+    }
+    const turn = turnOf(parseReply(await readBody(response, lifetime)))
+    if (turn.text) onText(turn.text)
+    return turn
+  }
+
   async embed(text: string, stopped?: AbortSignal): Promise<Float32Array> {
     const reply = await this.post(
       '/embeddings',
@@ -81,80 +148,54 @@ export class KeyClient implements AiClient {
     return vector
   }
 
-  private async post(
-    path: string,
-    bodyFor: () => { model: string; [field: string]: unknown },
-    timeoutMs: number,
-    stopped?: AbortSignal
-  ): Promise<unknown> {
+  private async post(path: string, bodyFor: () => RequestBody, timeoutMs: number, stopped?: AbortSignal): Promise<unknown> {
+    const response = await this.send(path, bodyFor, timeoutMs, stopped)
+    return parseReply(await readBody(response, lifetimeOf(this, stopped)))
+  }
+
+  private async send(path: string, bodyFor: () => RequestBody, timeoutMs: number, stopped?: AbortSignal): Promise<Response> {
     const body = bodyFor()
     const lifetime = lifetimeOf(this, stopped)
     const response = await sendToAi(this.fetcher, this.settings.baseUrl + path, this.key, body, lifetime, timeoutMs)
-    const text = await readBody(response, lifetime)
-    if (!response.ok) {
-      const refusal = refusalOf(response, text)
-      if (this.adaptTo(fieldRefused(refusal), body)) return this.post(path, bodyFor, timeoutMs, stopped)
-      throw failureFor(refusal, { ...this.settings, model: body.model })
-    }
-    try {
-      return JSON.parse(text)
-    } catch {
-      throw new TemporaryError('The AI service sent an answer that could not be read.')
-    }
+    if (response.ok) return response
+    const refusal = refusalOf(response, await readBody(response, lifetime))
+    if (this.adaptTo(fieldRefused(refusal), body)) return this.send(path, bodyFor, timeoutMs, stopped)
+    throw failureFor(refusal, { ...this.settings, model: body.model })
   }
 
   private adaptTo(refused: string, body: Record<string, unknown>): boolean {
     if (body[refused] === undefined) return false
     if (refused === 'max_tokens') this.limitField = 'max_completion_tokens'
+    else if (refused === 'tools') this.sendsTools = false
+    else if (refused === 'stream') this.streams = false
     else this.sendsEffort = false
     return true
   }
 }
 
-export function lifetimeOf(client: Pick<AiClient, 'lifetime'>, stopped: AbortSignal | undefined): AbortSignal {
-  return stopped ? AbortSignal.any([client.lifetime, stopped]) : client.lifetime
-}
-
-export async function sendToAi(
-  fetcher: typeof fetch,
-  url: string,
-  key: string,
-  body: unknown,
-  lifetime: AbortSignal,
-  timeoutMs: number
-): Promise<Response> {
-  requireAlive(lifetime)
-  try {
-    return await fetcher(url, {
-      method: 'POST',
-      headers: {
-        ...(key && { authorization: `Bearer ${key}` }),
-        'content-type': 'application/json',
-        'user-agent': 'crumbs/0.1'
-      },
-      body: JSON.stringify(body),
-      redirect: 'manual',
-      signal: AbortSignal.any([lifetime, AbortSignal.timeout(timeoutMs)])
-    })
-  } catch {
-    requireAlive(lifetime)
-    throw unreachable()
+function toChatMessage(exchange: Exchange): Record<string, unknown> {
+  switch (exchange.from) {
+    case 'person':
+      return { role: 'user', content: exchange.content.length === 1 && exchange.content[0].type === 'text' ? exchange.content[0].text : exchange.content }
+    case 'model':
+      return {
+        role: 'assistant',
+        content: exchange.text || (exchange.calls.length ? null : ''),
+        ...(exchange.calls.length && {
+          tool_calls: exchange.calls.map(({ id, name, input }) => ({ id, type: 'function', function: { name, arguments: input } }))
+        })
+      }
+    case 'tool':
+      return { role: 'tool', tool_call_id: exchange.callId, content: exchange.text }
   }
 }
 
-export async function readBody(response: Response, lifetime: AbortSignal): Promise<string> {
-  const text = await response.text().catch(() => null)
-  requireAlive(lifetime)
-  if (text === null) throw unreachable()
-  return text
-}
-
-export function requireAlive(lifetime: AbortSignal): void {
-  if (lifetime.aborted) throw new Error('The AI settings changed. Try again.')
-}
-
-export function unreachable(): TemporaryError {
-  return new TemporaryError('The AI service could not be reached.')
+function parseReply(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new TemporaryError('The AI service sent an answer that could not be read.')
+  }
 }
 
 function unitVector(numbers: unknown[]): Float32Array | null {

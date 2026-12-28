@@ -29,6 +29,7 @@ export async function* eventsOf(response: Response): AsyncGenerator<StreamEvent>
 }
 
 function parseEvent(data: string): StreamEvent | null {
+  if (data.trim() === '[DONE]') return { type: 'finished' }
   try {
     const event: unknown = JSON.parse(data)
     return typeof event === 'object' ? (event as StreamEvent | null) : null

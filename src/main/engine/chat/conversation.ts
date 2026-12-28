@@ -1,0 +1,264 @@
+import { readFile } from 'node:fs/promises'
+import type { HexColor, Item, ItemType } from '@shared/types'
+import type { ChatPart, Exchange, ToolCall } from '../ai/client'
+import { parseJsonObject } from '../ai/json'
+import { colorName } from '../colornames'
+import type { Library } from '../library'
+import type { MediaStore } from '../media'
+import type { ChatSearch, Search } from '../search'
+import { shorten } from '../text'
+import type { Group, Overview } from './overview'
+import { tools } from './prompt'
+import type { ChatStore, MessageRow } from './store'
+import { numbersMentioned } from './text'
+
+export interface ConversationParts {
+  library: Library
+  media: MediaStore
+  search: Search
+  overview: Overview
+  store: ChatStore
+}
+
+const maxEarlierMessages = 16
+const maxEarlierLength = 12_000
+const maxMessageLength = 3_000
+const maxSubjectItems = 30
+const maxCandidates = 12
+const fewCandidates = 6
+const maxFoundItems = 16
+const maxLookedAt = 8
+const maxFollowedItems = 6
+const maxFirstPictures = 12
+const maxCandidatePictures = 6
+const maxPicturesPerSearch = 6
+const maxPictures = 28
+const maxPictureHeight = 4000
+const thumbWidth = 640
+const picturedTypes = new Set<ItemType>(['image', 'component', 'video', 'link', 'file'])
+const leftOut = '(This answer is not available any more.)'
+const noAnswer = '(No answer was given.)'
+
+export class LibraryConversation {
+  readonly exchanges: Exchange[] = []
+  readonly given = new Set<string>()
+  private readonly described = new Set<string>()
+  private readonly pictured = new Set<string>()
+
+  private constructor(
+    private readonly chatId: string,
+    private readonly parts: ConversationParts
+  ) {}
+
+  static async start(chatId: string, question: MessageRow, earlier: readonly MessageRow[], parts: ConversationParts): Promise<LibraryConversation> {
+    const conversation = new LibraryConversation(chatId, parts)
+    await conversation.open(question, earlier)
+    return conversation
+  }
+
+  itemsMentionedIn(written: string): string[] {
+    const ids = this.parts.store.itemIdsFor(this.chatId, numbersMentioned(written))
+    return this.parts.library.shareable(ids.filter((id) => this.given.has(id)))
+  }
+
+  async runTools(text: string, calls: readonly ToolCall[]): Promise<void> {
+    this.exchanges.push({ from: 'model', text, calls: [...calls] })
+    const pictures: ChatPart[] = []
+    for (const call of calls) {
+      const { facts, items } = await this.run(call)
+      const shown = items.map((item) => (this.described.has(item.id) ? { id: this.nameOf(item), title: item.title } : this.factsAbout(item)))
+      this.exchanges.push({ from: 'tool', callId: call.id, text: JSON.stringify({ ...facts, items: shown }) })
+      pictures.push(...(await this.picturesOf(items, maxPicturesPerSearch)))
+    }
+    if (pictures.length) this.exchanges.push({ from: 'person', content: [{ type: 'text', text: 'Pictures of the items found:' }, ...pictures] })
+  }
+
+  private async open(question: MessageRow, earlier: readonly MessageRow[]): Promise<void> {
+    const { library, search, overview } = this.parts
+    const earlierIds = this.addEarlier(earlier)
+    const lastReply = earlier.findLast((message) => message.sender === 'crumbs' && message.item_ids.length)
+    const lastIds = library.shareable(lastReply?.item_ids ?? [])
+    const attached = library.visibleItems(library.shareable(question.attached_ids))
+    const subject = question.about && (question.about.kind === 'board' ? overview.boards() : overview.styles()).find(({ id }) => id === question.about!.id)
+    const ofSubject = subject
+      ? await search.forChat(question.about!.kind === 'board' ? { boardId: subject.id } : { styleId: subject.id }, maxSubjectItems)
+      : { items: [], total: 0 }
+    const followed = library.visibleItems(lastIds)
+
+    const found = await search.forChat({ text: question.text }, maxCandidates)
+    const previous = earlier.findLast(({ sender }) => sender === 'person')
+    const foundBefore = previous ? await search.forChat({ text: previous.text }, maxCandidates / 2) : { items: [] }
+    const startingPoints = attached.length ? attached : followed
+    const alike = startingPoints
+      .slice(0, maxFollowedItems)
+      .flatMap((item) => search.similar(item.id, startingPoints.length === 1 ? maxCandidates : 3))
+    const fitting = this.sharedOnly([...found.items, ...alike, ...foundBefore.items])
+    const candidates = fitting.length < fewCandidates ? uniqueItems([...fitting, ...search.newestItems(fewCandidates)]) : fitting
+
+    const items = uniqueItems([...attached, ...ofSubject.items, ...followed, ...candidates])
+    const data = {
+      now: new Date().toString().slice(0, 21),
+      library: overview.facts(),
+      ...(attached.length && { attached_to_this_question: attached.map((item) => this.nameOf(item)) }),
+      ...(subject && {
+        this_question_is_about: { [question.about!.kind]: subject.name, holds: ofSubject.total, items: ofSubject.items.map((item) => this.nameOf(item)) }
+      }),
+      ...(followed.length && { items_of_your_last_answer_in_order: followed.map((item) => this.nameOf(item)) }),
+      items: items.map((item) => this.factsAbout(item)),
+      earlier_items: library
+        .visibleItems(library.shareable(earlierIds))
+        .filter((item) => !this.described.has(item.id))
+        .map((item) => ({ id: this.nameOf(item), type: item.type, title: item.title }))
+    }
+    const important = await this.picturesOf(uniqueItems([...attached, ...ofSubject.items, ...followed]), maxFirstPictures)
+    const others = await this.picturesOf(candidates, Math.min(maxCandidatePictures, maxFirstPictures - important.length / 2))
+    this.exchanges.push({
+      from: 'person',
+      content: [{ type: 'text', text: `Data:\n${JSON.stringify(data)}` }, ...important, ...others, { type: 'text', text: `Question:\n${question.text}` }]
+    })
+  }
+
+  private addEarlier(earlier: readonly MessageRow[]): string[] {
+    const { library, store } = this.parts
+    const kept: Exchange[] = []
+    const ids: string[] = []
+    let length = 0
+    for (const message of earlier.slice(-maxEarlierMessages).reverse()) {
+      let text = message.text.slice(0, maxMessageLength)
+      if (message.sender === 'crumbs') {
+        if (!library.mayAllLeave(message.given_ids)) text = leftOut
+        else for (const id of message.given_ids) this.given.add(id)
+        text ||= noAnswer
+      }
+      length += text.length
+      if (length > maxEarlierLength) break
+      const attached = library.shareable(message.attached_ids)
+      ids.push(...attached, ...store.itemIdsFor(this.chatId, message.sender === 'crumbs' ? numbersMentioned(text) : []))
+      const names = attached.map((id) => `[[item-${store.numberFor(this.chatId, id)}]]`)
+      kept.unshift(
+        message.sender === 'crumbs'
+          ? { from: 'model', text, calls: [] }
+          : { from: 'person', content: [{ type: 'text', text: names.length ? `${text}\n(Attached: ${names.join(' ')})` : text }] }
+      )
+    }
+    while (kept[0]?.from === 'model') kept.shift()
+    this.exchanges.push(...kept)
+    return ids
+  }
+
+  private async run({ name, input }: ToolCall): Promise<{ facts: Record<string, unknown>; items: Item[] }> {
+    const { library, search } = this.parts
+    const fields = parseJsonObject(input || '{}')
+    if (!fields) return { facts: { problem: 'The input was not valid JSON.' }, items: [] }
+    if (name === 'search_library') {
+      const { wanted, problem } = this.searchFrom(fields)
+      if (problem) return { facts: { problem }, items: [] }
+      const { items, total } = await search.forChat(wanted, maxFoundItems)
+      return { facts: { matches: total, shown: items.length }, items }
+    }
+    if (name === 'find_similar') {
+      const [id] = this.knownIds([fields.item])
+      return id
+        ? { facts: {}, items: this.sharedOnly(search.similar(id, maxFoundItems)) }
+        : { facts: { problem: 'You do not know an item with this name.' }, items: [] }
+    }
+    if (name === 'look_at') {
+      const ids = this.knownIds(Array.isArray(fields.items) ? fields.items : []).slice(0, maxLookedAt)
+      return { facts: ids.length ? {} : { problem: 'You do not know items with these names.' }, items: library.visibleItems(ids) }
+    }
+    return { facts: { problem: `There is no tool called ${shorten(name, 40)}. Use ${tools.map((tool) => tool.name).join(', ')}.` }, items: [] }
+  }
+
+  private searchFrom(fields: Record<string, unknown>): { wanted: ChatSearch; problem: string } {
+    const text = (field: string) => (typeof fields[field] === 'string' ? fields[field].trim() : '')
+    const wanted: ChatSearch = { text: text('words') }
+    const problem = (message: string) => ({ wanted, problem: message })
+    const { overview } = this.parts
+    if (text('type')) wanted.type = text('type') as ItemType
+    if (text('colour')) {
+      if (!/^#[0-9a-f]{6}$/i.test(text('colour'))) return problem('Give the colour as hex, for example #c65d3b.')
+      wanted.nearColor = text('colour') as HexColor
+    }
+    if (text('style')) {
+      wanted.styleId = groupNamed(overview.styles(), text('style'))
+      if (!wanted.styleId) return problem('There is no style with this name.')
+    }
+    if (text('board')) {
+      wanted.boardId = groupNamed(overview.boards(), text('board'))
+      if (!wanted.boardId) return problem('There is no board with this name.')
+    }
+    for (const [field, side] of [['saved_after', 'savedAfter'], ['saved_before', 'savedBefore']] as const) {
+      if (!text(field)) continue
+      const time = Date.parse(`${text(field)}T00:00:00`)
+      if (Number.isNaN(time)) return problem('Give dates as YYYY-MM-DD.')
+      wanted[side] = time
+    }
+    return problem('')
+  }
+
+  private knownIds(names: readonly unknown[]): string[] {
+    const { store, library } = this.parts
+    const ids = store.itemIdsFor(this.chatId, names.flatMap((name) => numbersMentioned(String(name))))
+    return library.shareable(ids.filter((id) => this.given.has(id)))
+  }
+
+  private sharedOnly(items: readonly Item[]): Item[] {
+    const allowed = new Set(this.parts.library.shareable(items.map(({ id }) => id)))
+    return uniqueItems(items.filter(({ id }) => allowed.has(id)))
+  }
+
+  private nameOf(item: Item): string {
+    this.given.add(item.id)
+    return `item-${this.parts.store.numberFor(this.chatId, item.id)}`
+  }
+
+  private factsAbout(item: Item): Record<string, unknown> {
+    this.described.add(item.id)
+    return {
+      id: this.nameOf(item),
+      type: item.type,
+      title: item.title,
+      artist: item.artist || undefined,
+      summary: item.aiSummary || undefined,
+      tags: item.tags.length ? item.tags : undefined,
+      colours: item.colorsByDominance.length ? item.colorsByDominance.slice(0, 4).map((hex) => `${hex} ${colorName(hex)}`) : undefined,
+      note: item.note ? shorten(item.note, 500) : undefined,
+      text: item.type !== 'file' && item.readableText ? shorten(item.readableText, 300) : undefined,
+      fonts: item.component?.fonts.map(({ family, weight, sizePx }) => `${family} ${weight} ${sizePx}px`).slice(0, 4),
+      seconds: item.durationMs ? Math.round(item.durationMs / 1000) : undefined,
+      from: item.source || undefined,
+      saved: new Date(item.createdAt).toString().slice(0, 15)
+    }
+  }
+
+  private async picturesOf(items: readonly Item[], limit: number): Promise<ChatPart[]> {
+    const { library, media } = this.parts
+    const parts: ChatPart[] = []
+    for (const item of items) {
+      if (parts.length / 2 >= limit || this.pictured.size >= maxPictures) break
+      const row = library.row(item.id)
+      const picture = row && library.pictureOf(row, 0)
+      const height = item.height * Math.min(1, thumbWidth / item.width)
+      if (!picture || !picturedTypes.has(item.type) || height > maxPictureHeight || this.pictured.has(item.id)) continue
+      const { path, mime } = media.thumbFile(item.id, picture)
+      const bytes = await readFile(path).catch(() => null)
+      if (!bytes) continue
+      this.pictured.add(item.id)
+      parts.push(
+        { type: 'text', text: `${this.nameOf(item)}:` },
+        { type: 'image_url', image_url: { url: `data:${mime};base64,${bytes.toString('base64')}` } }
+      )
+    }
+    return parts
+  }
+}
+
+function uniqueItems(items: readonly Item[]): Item[] {
+  return [...new Map(items.map((item) => [item.id, item])).values()]
+}
+
+function groupNamed(groups: readonly Pick<Group, 'id' | 'name'>[], wanted: string): string | undefined {
+  const name = wanted.toLowerCase()
+  const exact = groups.find((group) => group.name.toLowerCase() === name)
+  return (exact ?? groups.find((group) => group.name.toLowerCase().includes(name)))?.id
+}

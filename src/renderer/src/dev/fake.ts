@@ -4,6 +4,7 @@ import { providerPresets, type SignInProvider } from '@shared/providers'
 import { readSound, readVideo } from '@/capture/media-details'
 import { finishWebm } from '@/capture/webm'
 import * as art from './art'
+import { makeFakeChat } from './fakeChat'
 
 type Seed = Partial<Item> & { id: string; title: string; type?: ItemType; picture?: art.Art | art.Clip; bars?: number[]; seconds?: number; morePages?: art.Art[] }
 
@@ -350,6 +351,12 @@ function add(partial: Omit<Seed, 'id' | 'title'> & { type: ItemType; title?: str
 
 const blobOf = (bytes: Uint8Array, type = '') => new Blob([bytes as BlobPart], { type })
 
+const fakeChat = makeFakeChat({
+  scenario, aiReady, changed, matches,
+  items: () => items,
+  nameOf: about => (about.kind === 'board' ? boardRecords : styleRecords).find(entry => entry.id === about.id)?.name
+})
+
 const api: CrumbsApi = {
   platform,
 
@@ -381,6 +388,7 @@ const api: CrumbsApi = {
     if (!based.length) return { text: 'Nothing you have saved covers that yet.', items: [] }
     return { text: 'Rust, ochre and sage. The rust sofa and the terracotta vases carry the warm side, and the sage bedroom is the calm one you keep pairing with them.', items: based }
   },
+  ...fakeChat,
   async mostUsedTags(limit = 12) {
     const counts = new Map<string, number>()
     for (const item of items) for (const tag of item.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)

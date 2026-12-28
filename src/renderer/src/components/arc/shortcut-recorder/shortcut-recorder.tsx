@@ -348,7 +348,6 @@ export function ShortcutRecorder({
   function onKeyUp(event: ReactKeyboardEvent<HTMLButtonElement>) {
     if (!recording) return;
     const held = liveMods(event);
-    // A shortcut another app has claimed never reaches the page: only its modifiers do, so letting go of them with nothing recorded is the one sign of it.
     if (live.length > 0 && held.length === 0) {
       const hint = "No key arrived with those. If you pressed one, another app is using that shortcut, so try a different one.";
       setNudge(hint); setAnnouncement(hint);

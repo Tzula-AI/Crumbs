@@ -3,6 +3,7 @@ import { TemporaryError } from '../worker'
 import type { AiSettings } from './client'
 
 const maxRetryAfterMs = 60_000
+export const refusedByService = 'The AI service could not read this item.'
 
 export interface Refusal {
   status: number
@@ -30,9 +31,11 @@ export function refusalOf(response: Response, body: string): Refusal {
 }
 
 export function fieldRefused({ status, param, message }: Refusal): string {
-  if (status !== 400 && status !== 422) return ''
+  if (status !== 400 && status !== 404 && status !== 422) return ''
   if (param === 'max_tokens' || /\bmax_completion_tokens\b/.test(message)) return 'max_tokens'
-  return /^reasoning/.test(param) || /\breasoning[._]effort\b/.test(message) ? 'reasoning_effort' : ''
+  if (/^reasoning/.test(param) || /\breasoning[._]effort\b/.test(message)) return 'reasoning_effort'
+  if (/^tool/.test(param) || /\btools?\b|\bfunction[ _-]call/i.test(message)) return 'tools'
+  return param === 'stream' || /\bstream(ing)?\b/i.test(message) ? 'stream' : ''
 }
 
 export function failureFor(
@@ -67,7 +70,7 @@ export function failureFor(
   if (status === 404 || status === 405 || status < 400) {
     return new Error('No AI service was found at this address. Check it in Settings.')
   }
-  return new Error('The AI service could not read this item.')
+  return new Error(refusedByService)
 }
 
 export function noPictures(model: string): string {

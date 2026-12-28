@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
-import { Add01Icon, AllBookmarkIcon, DashboardSquare01Icon, Delete02Icon, Layers01Icon, Settings01Icon } from '@hugeicons/core-free-icons'
+import { Add01Icon, AllBookmarkIcon, Message01Icon, DashboardSquare01Icon, Delete02Icon, Layers01Icon, Settings01Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
@@ -8,7 +8,7 @@ import { ScrollArea } from '@/components/arc/scroll-area/scroll-area'
 import { ITEM_DRAG_TYPE } from '@/library/Tile'
 import { problemText } from './actions'
 import { useAppData } from './data'
-import { LIBRARY_HOME, boardRoute, navigate, placeRoute, styleRoute } from './route'
+import { LIBRARY_HOME, boardRoute, chatRoute, navigate, placeRoute, styleRoute } from './route'
 import type { Route } from './route'
 import { selection } from './selection'
 import styles from './Sidebar.module.css'
@@ -53,6 +53,7 @@ export function Sidebar({ route }: { route: Route }) {
   return <nav className={styles.side} aria-label="Crumbs" inert={!!route.item}>
     <div className={styles.top} data-drag />
     {place(route.view === 'library', LIBRARY_HOME, <><Icon icon={AllBookmarkIcon} />Library</>)}
+    {place(route.view === 'chat', chatRoute(), <><Icon icon={Message01Icon} />Chat</>)}
     <ScrollArea className={styles.lists} fade={16}>
       {(looks.length > 0 || suggestion) && <div className={styles.group}>
         {place(route.view === 'styles' || route.view === 'review', placeRoute('styles'), <><Icon icon={Layers01Icon} />Styles</>)}
