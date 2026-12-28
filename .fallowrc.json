@@ -11,6 +11,7 @@
   "supportEntry": [
     "scripts/*.mjs",
     "e2e/*.mjs",
+    "design/demo/*.mjs",
     "src/renderer/vite.dev.config.ts"
   ],
   "ignorePatterns": [
