@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import * as DropdownPrimitive from '@radix-ui/react-dropdown-menu'
 import type { IconSvgElement } from '@hugeicons/react'
@@ -22,7 +22,6 @@ interface NameRequest {
 interface MenuEntry {
   label: string
   onSelect?(): void
-  askName?: NameRequest
   icon?: IconSvgElement
   destructive?: boolean
   separatorBefore?: boolean
@@ -30,23 +29,29 @@ interface MenuEntry {
   disabled?: boolean
 }
 
-type Anchor = { x: number; y: number } | Element
+export type Anchor = { x: number; y: number } | Element
 interface Place { x: number; y: number; height: number }
-type Content = Place & ({ entries: MenuEntry[]; asking?: undefined } | { asking: NameRequest; entries?: undefined })
+type Panel = (close: () => void) => ReactNode
+type Content = Place & ({ entries: MenuEntry[]; panel?: undefined } | { panel: Panel; entries?: undefined })
 
 interface Menus {
   showMenu(anchor: Anchor, entries: MenuEntry[]): void
-  askName(anchor: Anchor, request: NameRequest): void
+  showPanel(anchor: Anchor, panel: Panel): void
 }
 
-const MenuContext = createContext<Menus>({ showMenu: () => undefined, askName: () => undefined })
+const MenuContext = createContext<Menus>({ showMenu: () => undefined, showPanel: () => undefined })
 
 export function useMenu() {
   return useContext(MenuContext).showMenu
 }
 
+export function usePanel() {
+  return useContext(MenuContext).showPanel
+}
+
 export function useAskName() {
-  return useContext(MenuContext).askName
+  const showPanel = usePanel()
+  return useCallback((anchor: Anchor, request: NameRequest) => showPanel(anchor, close => <NamePrompt request={request} onDone={close} />), [showPanel])
 }
 
 function NamePrompt({ request, onDone }: { request: NameRequest; onDone(): void }) {
@@ -65,10 +70,13 @@ function NamePrompt({ request, onDone }: { request: NameRequest; onDone(): void 
 export function MenuProvider({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState<Shown<Content> | null>(null)
   const returnTo = useRef<HTMLElement | null>(null)
+  const isAnyOpen = useRef(false)
+  isAnyOpen.current = !!shown?.open
 
   const menus = useMemo<Menus>(() => {
     const placeOf = (anchor: Anchor): Place => {
-      returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const focused = document.activeElement
+      if (!focused?.closest('[role="menu"]')) returnTo.current = focused instanceof HTMLElement ? focused : null
       if (!(anchor instanceof Element)) return { ...anchor, height: 0 }
       const rect = anchor.getBoundingClientRect()
       const bar = anchor.closest('[role="toolbar"]')?.getBoundingClientRect() ?? rect
@@ -76,14 +84,15 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     }
     return {
       showMenu: (anchor, entries) => { const place = placeOf(anchor); setShown(previous => show(previous, { ...place, entries })) },
-      askName: (anchor, asking) => { const place = placeOf(anchor); setShown(previous => show(previous, { ...place, asking })) }
+      showPanel: (anchor, panel) => { const place = placeOf(anchor); setShown(previous => show(previous, { ...place, panel })) }
     }
   }, [])
 
   const menu = shown?.content
   const key = shown?.key ?? 0
   const onOpenChange = (open: boolean) => { if (!open) setShown(current => close(current, key)) }
-  const giveFocusBack = (event: Event) => { event.preventDefault(); if (returnTo.current?.isConnected) returnTo.current.focus({ preventScroll: true }) }
+  const onEscape = (event: KeyboardEvent) => { event.preventDefault(); onOpenChange(false) }
+  const giveFocusBack = (event: Event) => { event.preventDefault(); if (!isAnyOpen.current && returnTo.current?.isConnected) returnTo.current.focus({ preventScroll: true }) }
   const anchor = menu && <span className={styles.anchor} style={{ left: menu.x, top: menu.y, height: menu.height }} aria-hidden="true" tabIndex={-1} />
   const offset = menu?.height ? 4 : 0
 
@@ -94,15 +103,11 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     {menu?.entries && <DropdownPrimitive.Root key={key} open={!!shown?.open} onOpenChange={onOpenChange}>
       <DropdownPrimitive.Trigger asChild>{anchor}</DropdownPrimitive.Trigger>
       <DropdownPrimitive.Portal>
-        <DropdownPrimitive.Content className={`${arc.menu} ${styles.menu}`} align="start" sideOffset={offset} collisionPadding={12} loop onCloseAutoFocus={giveFocusBack}>
+        <DropdownPrimitive.Content className={`${arc.menu} ${styles.menu}`} align="start" sideOffset={offset} collisionPadding={12} loop onEscapeKeyDown={onEscape} onCloseAutoFocus={giveFocusBack}>
           {menu.entries.map(entry => <div key={entry.label} role="none">
             {entry.separatorBefore && <DropdownPrimitive.Separator className={arc.separator} />}
             <DropdownPrimitive.Item className={[arc.item, styles.item, entry.destructive ? arc.destructive : ''].join(' ')} data-tone={entry.destructive ? 'danger' : undefined} data-checked={entry.checked || undefined} disabled={entry.disabled}
-              onSelect={() => {
-                const asking = entry.askName
-                if (asking) setShown(previous => show(previous, { x: menu.x, y: menu.y, height: menu.height, asking }))
-                else entry.onSelect?.()
-              }}>
+              onSelect={() => entry.onSelect?.()}>
               {entry.icon && <span className={arc.icon} aria-hidden="true"><Icon icon={entry.icon} /></span>}
               <span className={styles.label}>{entry.label}</span>
               {anyChecked && <span className={styles.check}>{entry.checked && <Icon icon={Tick02Icon} />}</span>}
@@ -111,10 +116,10 @@ export function MenuProvider({ children }: { children: ReactNode }) {
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
     </DropdownPrimitive.Root>}
-    {menu?.asking && <Popover key={key} open={!!shown?.open} onOpenChange={onOpenChange}>
+    {menu?.panel && <Popover key={key} open={!!shown?.open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{anchor}</PopoverTrigger>
-      <PopoverContent align="start" sideOffset={offset} collisionPadding={12} onCloseAutoFocus={giveFocusBack}>
-        <NamePrompt request={menu.asking} onDone={() => setShown(current => close(current, key))} />
+      <PopoverContent align="start" sideOffset={offset} collisionPadding={12} onEscapeKeyDown={onEscape} onCloseAutoFocus={giveFocusBack}>
+        {menu.panel(() => setShown(current => close(current, key)))}
       </PopoverContent>
     </Popover>}
   </MenuContext.Provider>

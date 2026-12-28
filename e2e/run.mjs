@@ -610,6 +610,39 @@ try {
     await session.library.evaluate((ids) => window.crumbs.moveToBin(ids), [first.id, second.id])
   })
 
+  await step('a selection goes into a new board and a new style, and into the ones there are', async () => {
+    const { library } = session
+    await library.evaluate(() => { location.hash = '#/' })
+    const saved = await library.evaluate(() => Promise.all(['One', 'Two', 'Three'].map((text) => window.crumbs.save({ kind: 'text', text: `${text} to group` }))))
+    const choose = async (count) => {
+      for (const { id } of saved.slice(0, count)) await library.locator(`[data-id="${id}"] button[data-check]`).click({ force: true })
+      return library.getByRole('toolbar', { name: 'Selected items' })
+    }
+    const inside = async (field, name) => {
+      const found = await library.evaluate((wanted) => window.crumbs[wanted](), field)
+      return found.find((each) => each.name === name)?.count
+    }
+    for (const [word, field] of [['board', 'boards'], ['style', 'styles']]) {
+      const name = `Grouped ${word}`
+      await (await choose(2)).getByRole('button', { name: `Add to ${word}` }).click()
+      const isFirst = !(await library.evaluate((wanted) => window.crumbs[wanted](), field)).length
+      const naming = library.getByRole('textbox', { name: `Name the new ${word}` })
+      const finding = library.getByRole('combobox', { name: `Find a ${word}` })
+      await (isFirst ? naming : finding).fill(name)
+      await library.keyboard.press('Enter')
+      await until(`a ${word} with two`, async () => (await inside(field, name)) === 2)
+      await (await choose(3)).getByRole('button', { name: `Add to ${word}` }).click()
+      await library.getByRole('option', { name }).filter({ hasText: '2 of 3' }).click()
+      await until(`a ${word} with three`, async () => (await inside(field, name)) === 3)
+      await library.getByRole('toolbar', { name: 'Selected items' }).waitFor({ state: 'detached' })
+    }
+    await library.evaluate(async (ids) => {
+      const board = (await window.crumbs.boards()).find(({ name }) => name === 'Grouped board')
+      await window.crumbs.deleteBoardKeepingItems(board.id)
+      await window.crumbs.moveToBin(ids)
+    }, saved.map(({ id }) => id))
+  })
+
   await captureStep('quitting while recording keeps the clip', async () => {
     const before = await countOf()
     await openOverlay()
