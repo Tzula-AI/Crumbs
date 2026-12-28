@@ -2,9 +2,9 @@ import { useEffect, useRef } from 'react'
 import type { UpdateStatus } from '@shared/updates'
 import { useToastStack, type ToastOptions } from '@/components/arc/toast-stack/toast-stack'
 import { sizeText } from '@/ui/format'
+import { useRoute } from '@/app/route'
 import { useUpdate } from './useUpdate'
 
-const ID = 'update'
 const OFFERED = 'crumbs.updateOffered'
 const STEP_PERCENT = 10
 
@@ -33,21 +33,26 @@ function wasOfferedToday(version: string): boolean {
 
 export function UpdateNotice() {
   const status = useUpdate()
+  const { settings: isInSettings } = useRoute()
   const { toast, update, dismiss } = useToastStack()
-  const shown = useRef('')
+  const shown = useRef({ stage: '', count: 0 })
 
   useEffect(() => {
     if (!status) return
     const { state, newVersion, problem } = status
     if (state === 'checking') return
-    const notice = noticeFor(status)
+    const notice = isInSettings ? null : noticeFor(status)
     const stage = notice ? `${state} ${newVersion} ${problem}` : ''
-    if (!notice) dismiss(ID)
-    else if (stage === shown.current) update(ID, { ...notice, duration: Infinity })
-    else if (state === 'available' && !problem && wasOfferedToday(newVersion)) dismiss(ID)
-    else toast({ id: ID, ...notice, duration: Infinity })
-    shown.current = stage
-  }, [status, toast, update, dismiss])
+    const { current } = shown
+    if (stage === current.stage) {
+      if (notice) update(`update-${current.count}`, { ...notice, duration: Infinity })
+      return
+    }
+    dismiss(`update-${current.count}`)
+    shown.current = { stage, count: current.count + 1 }
+    if (!notice || (state === 'available' && !problem && wasOfferedToday(newVersion))) return
+    toast({ id: `update-${shown.current.count}`, ...notice, duration: Infinity })
+  }, [status, isInSettings, toast, update, dismiss])
 
   return null
 }
