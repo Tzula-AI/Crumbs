@@ -5,13 +5,11 @@ import { describeComponent } from './describe'
 import { Mark } from './mark'
 import { isMedia, LoopPlayer, planFor, watchForProtection, type MediaFacts } from './media'
 import { frameDocument, isElement, partsAt, pictureAddress } from './parts'
+import type { PanelNews } from '../panel-messages'
 import { ScreenMap } from './screen'
 import { ScrollingPicture, scrollerAt, type StitchPlan } from './scroll'
 
 export type DescribedHere = Exclude<Described, { as: 'picture' }> | { as: 'picture'; address: string; page: PageFacts }
-export interface MarkedElement {
-  id: string
-}
 
 const PIECE_BYTES = 384 * 1024
 const NOT_HERE = 'This part of the page is gone.'
@@ -26,7 +24,7 @@ let count = 0
 
 const mark = new Mark({
   howToSave: async (element) => (isMedia(element) ? (await planFor(element)).how : 'file'),
-  save: (element) => askBackground('save-here', { id: idOf(element) })
+  save: (element, thumb) => askBackground('start-save', { id: idOf(element), thumb })
 })
 const isOwn = (element: Element) => element === mark.host
 
@@ -73,6 +71,7 @@ function describe(id: string, wantsText: boolean): DescribedHere {
 const names = new WeakMap<Element, string>()
 
 const handlers = {
+  'panel-news': (news: PanelNews) => mark.followPanel(news),
   facts: pageFacts,
   parts({ point, zoom, frame }: { point: Point; zoom: number; frame?: Rect }): WebPart[] | null {
     const found = partsAt(map.toPage(point, zoom, frame), isOwn)

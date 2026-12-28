@@ -47,6 +47,13 @@ export function cleanComponent(details: ComponentDetails): ComponentDetails {
   }
 }
 
+const maxOwnWords = 80
+
+export function ownWords(component: ComponentDetails): string {
+  const text = decodeEntities(component.html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
+  return shorten(text, maxOwnWords)
+}
+
 export function cleanMarkup(markup: string): string {
   const html = markup.slice(0, maxMarkup)
   const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase())

@@ -17,11 +17,13 @@ import { problemText, useBin, useBoardPicker } from '@/app/actions'
 import { itemSequence, morph } from '@/app/morph'
 import { useAppData } from '@/app/data'
 import { navigate, styleRoute } from '@/app/route'
+import { DelayedSave } from '@/app/unsaved'
 import { ServiceLogo, musicServiceOf } from '@/ui/brand'
 import { fileKind, sizeText } from '@/ui/format'
 import { isEditable, overlayOpen } from '@/ui/keys'
 import { Waveform } from '@/ui/Waveform'
 import { useMenu } from '@/ui/menu'
+import { fadesInto } from '@/library/layout'
 import { ComponentDetail } from './ComponentDetail'
 import { Palette } from './Palette'
 import { SoundPlayer, VideoPlayer } from './Players'
@@ -60,6 +62,7 @@ export function ItemView({ id }: { id: string }) {
   const entered = useRef(false)
   const [similar, setSimilar] = useState<Item[]>([])
   const [note, setNote] = useState<{ id: string; text: string } | null>(null)
+  const [noteSave] = useState(() => new DelayedSave(500))
   const previous = itemSequence.neighbour(id, -1), next = itemSequence.neighbour(id, 1)
   const failed = useCallback((error: unknown) => toast({ type: 'error', title: 'Could not save your change', description: problemText(error) }), [toast])
 
@@ -76,11 +79,12 @@ export function ItemView({ id }: { id: string }) {
     if (item && note?.id !== item.id) setNote({ id: item.id, text: item.note })
   }, [item, note])
 
-  useEffect(() => {
-    if (!note || !item || note.id !== item.id || note.text === item.note) return
-    const timer = setTimeout(() => void window.crumbs.update(note.id, { note: note.text }).catch(failed), 500)
-    return () => clearTimeout(timer)
-  }, [note, item, failed])
+  useEffect(() => () => void noteSave.now(), [id, noteSave])
+
+  const writeNote = (text: string) => {
+    setNote({ id, text })
+    noteSave.later(() => window.crumbs.update(id, { note: text }).catch(failed))
+  }
 
   useLayoutEffect(() => {
     const node = picture.current
@@ -119,10 +123,11 @@ export function ItemView({ id }: { id: string }) {
   const go = useCallback((to: string | null) => { if (to) navigate({ item: to }, 'replace') }, [])
 
   const moveToBin = useCallback(() => {
+    void noteSave.now()
     bin([id])
     if (next ?? previous) go(next ?? previous)
     else navigate({ item: '' })
-  }, [bin, go, id, next, previous])
+  }, [bin, go, id, next, noteSave, previous])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -170,11 +175,12 @@ export function ItemView({ id }: { id: string }) {
           : item.type === 'sound'
             ? <SoundPlayer ref={picture as React.RefObject<HTMLDivElement>} key={item.id} item={item} />
             : item.image
-              ? <img ref={picture as React.RefObject<HTMLImageElement>} key={item.id} className={styles.picture} src={page?.image ?? item.image} alt={item.title} style={{ '--ratio': ratio, backgroundColor: item.colorsByDominance[0] } as CSSProperties}
+              ? <img ref={picture as React.RefObject<HTMLImageElement>} key={item.id} className={styles.picture} src={page?.image ?? item.image} alt={item.title} data-fades={fadesInto(item.colorsByDominance[0])}
+                style={{ '--ratio': ratio, '--widest': `${(page?.width ?? item.width) * 2}px`, backgroundColor: item.colorsByDominance[0] } as CSSProperties}
                 draggable onDragStart={event => { event.preventDefault(); dragPictureOut(item.id) }} onContextMenu={copyPicture(item)} />
               : item.type === 'note'
                 ? <textarea ref={picture as React.RefObject<HTMLTextAreaElement>} key={item.id} className={styles.words} aria-label="Note" value={note?.id === item.id ? note.text : item.note}
-                  onChange={event => setNote({ id: item.id, text: event.target.value })} />
+                  onChange={event => writeNote(event.target.value)} />
                 : item.type === 'file'
                   ? <div ref={picture as React.RefObject<HTMLDivElement>} key={item.id} className={styles.file} draggable={!!item.media}
                     onDragStart={event => { event.dataTransfer.setData('DownloadURL', `${item.mime || 'application/octet-stream'}:${item.fileName}:${item.media}`); event.dataTransfer.effectAllowed = 'copy' }}>
@@ -219,7 +225,7 @@ export function ItemView({ id }: { id: string }) {
         {item.aiSummary && <p className={styles.summary}>{item.aiSummary}</p>}
 
         {(item.type !== 'note' || !!item.image) && <Textarea label="Note" rows={3} className={styles.note} value={note?.id === item.id ? note.text : item.note} placeholder="Why did you save this?"
-          onChange={event => setNote({ id: item.id, text: event.target.value })} />}
+          onChange={event => writeNote(event.target.value)} />}
 
         <Tags tags={item.tags} onChange={tags => void window.crumbs.update(item.id, { tags }).catch(failed)} />
 

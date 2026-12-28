@@ -6,6 +6,7 @@ directories:
 files:
   - out/**
   - resources/tray*.png
+  - resources/icon.png
   - resources/onnxruntime/**
   - package.json
   - '!node_modules/**'
@@ -20,3 +21,11 @@ mac:
   extendInfo:
     NSAppleEventsUsageDescription: Crumbs saves the page or song you are looking at along with your picture.
     NSScreenCaptureUsageDescription: Crumbs saves what is on your screen when you ask it to.
+    NSAudioCaptureUsageDescription: Crumbs records what your Mac is playing when you ask it to record a video or a sound.
+linux:
+  target:
+    - target: dir
+      arch: [x64]
+  executableName: crumbs
+  category: Graphics
+  icon: resources/icon.png

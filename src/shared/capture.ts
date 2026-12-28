@@ -79,6 +79,8 @@ export type DockView =
   | { view: 'problem'; problem: 'permission' }
   | { view: 'problem'; problem: 'failed'; message: string }
 
+export type ReadWords = { state: 'off' | 'downloading' | 'reading' | 'none' | 'failed' } | { state: 'read'; words: string }
+
 export interface RecordingPlan {
   isSoundOnly: boolean
   screen: Size
@@ -100,13 +102,14 @@ export interface OverlayApi {
   onOpen: Listen<OverlayOpening>
   onExtras: Listen<OverlayExtras>
   onPartsReady: Listen<void>
+  onFreeze: Listen<void>
   onRemoved: Listen<void>
   onFlight: Listen<Flight>
   onRecording: Listen<Rect>
   onClear: Listen<void>
   partsAt(point: Point, mode: PickMode): Promise<Part[]>
   picture(): Promise<RawPicture>
-  setFrozen(isFrozen: boolean): void
+  setFrozen(isFrozen: boolean, isAskedFor: boolean): void
   save(choice: OverlayChoice, addsPage: boolean): void
   saveDropped(inputs: SaveInput[]): void
   saveFiles(files: File[]): Promise<void>
@@ -120,6 +123,7 @@ export interface OverlayApi {
 
 export interface DockApi {
   onView: Listen<DockView>
+  onWords: Listen<ReadWords>
   onRecord: Listen<RecordingPlan>
   onStopRecording: Listen<void>
   setSolidAreas(areas: Rect[]): void
@@ -133,6 +137,7 @@ export interface DockApi {
   closeNote(): void
   undoSave(): void
   openSavedItem(): void
+  openTextSettings(): void
   finishPages(): void
   dismiss(): void
 }

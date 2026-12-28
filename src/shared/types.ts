@@ -182,7 +182,7 @@ export interface AgentConnection {
   claudeCommand: string
   codexCommand: string
   config: string
-  http: { isOn: boolean; address: string; hasToken: boolean }
+  http: { isOn: boolean; address: string; hasToken: boolean; problem: string }
 }
 
 export type PermissionState = 'granted' | 'denied' | 'unknown' | 'not-needed'
@@ -214,7 +214,7 @@ export interface CrumbsApi {
   addToStyle(styleId: string, itemIds: string[]): Promise<void>
   removeFromStyle(styleId: string, itemIds: string[]): Promise<void>
   styleSuggestion(): Promise<StyleSuggestion | null>
-  acceptStyle(suggestionId: string, choice: { name: string; itemIds: string[] }): Promise<Style>
+  acceptStyle(suggestionId: string, choice: { name: string; description: string; itemIds: string[] }): Promise<Style>
   declineStyle(suggestionId: string, how: 'later' | 'never'): Promise<void>
   reopenStyle(suggestionId: string): Promise<void>
 
@@ -257,6 +257,7 @@ export interface CrumbsApi {
   startDrag(id: string): void
 
   onLibraryChange(cb: () => void): () => void
+  onLeaving(cb: () => Promise<void>): () => void
   onNavigateRequest(cb: (to: { view: 'search' | 'settings' } | { view: 'item'; id: string }) => void): () => void
 
   capture: CaptureApi

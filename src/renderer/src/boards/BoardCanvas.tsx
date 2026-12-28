@@ -5,6 +5,7 @@ import { Add01Icon, MinusSignIcon, MoreHorizontalIcon } from '@hugeicons/core-fr
 import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
 import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { DelayedSave } from '@/app/unsaved'
 import { InlineEdit } from '@/components/arc/inline-edit/inline-edit'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
@@ -47,7 +48,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const redo = useRef<Placement[][]>([])
   const adding = useRef(new Set<string>())
   const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const saveTimer = useRef(0)
+  const [layoutSave] = useState(() => new DelayedSave(400))
   const spaceHeld = useRef(false)
   const fitted = useRef(false)
   const lastPress = useRef({ id: '', at: 0 })
@@ -134,19 +135,14 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   useEffect(() => { itemSequence.set(placements.map(p => p.itemId)); chooseLive() }, [placements, chooseLive])
 
   const scheduleSave = useCallback(() => {
-    window.clearTimeout(saveTimer.current)
-    saveTimer.current = window.setTimeout(() => {
-      saveTimer.current = 0
+    layoutSave.later(() => {
       const snapshot = latest.current.placements
       queue.current = queue.current.then(() => window.crumbs.setPlacements(boardId, snapshot)).catch(error => toast({ type: 'error', title: 'Could not save the board', description: problemText(error) }))
-    }, 400)
-  }, [boardId, toast])
+      return queue.current
+    })
+  }, [boardId, layoutSave, toast])
 
-  useEffect(() => () => {
-    if (!saveTimer.current) return
-    window.clearTimeout(saveTimer.current)
-    void window.crumbs.setPlacements(boardId, latest.current.placements)
-  }, [boardId])
+  useEffect(() => () => void layoutSave.now(), [layoutSave])
 
   const replace = useCallback((next: Placement[]) => {
     const before = latest.current.placements

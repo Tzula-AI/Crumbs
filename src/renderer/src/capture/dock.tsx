@@ -7,7 +7,7 @@ import { acceleratorToShortcut } from '@/app/shortcuts'
 import { Button } from '@/components/arc/button/button'
 import { Icon } from '@/components/arc/lib/icons'
 import { formatShortcut } from '@/components/arc/shortcut-recorder/shortcut-recorder'
-import type { DockView, Recorded, RecordingPlan, SavedLook } from '@shared/capture'
+import type { DockView, ReadWords, Recorded, RecordingPlan, SavedLook } from '@shared/capture'
 import type { Board } from '@shared/types'
 import { startRecording, type Recorder } from './recorder'
 import { Waveform } from './waveform'
@@ -16,6 +16,7 @@ const { crumbs } = window
 const { dock } = crumbs.capture
 
 const IDLE_MS = 4000
+const READING_IDLE_MS = 12_000
 const TICK_MS = 1400
 const PROBLEM_MS = 6000
 const SHADOW_ROOM = 18
@@ -41,7 +42,7 @@ export function Dock() {
 
   return (
     <MotionConfig reducedMotion="user">
-      {showing && <View key={showing.view === 'recording' ? 'recording' : showing.count} showing={showing} recording={lastRecording} onRecorded={setLastRecording} />}
+      {showing && <View key={showing.count} showing={showing} recording={lastRecording} onRecorded={setLastRecording} />}
     </MotionConfig>
   )
 }
@@ -149,6 +150,7 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
   const [board, setBoard] = useState<Board | null>(null)
   const [isPicking, setPicking] = useState(false)
   const [activity, setActivity] = useState(0)
+  const [words, setWords] = useState<ReadWords | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const stay = () => setActivity((count) => count + 1)
 
@@ -160,12 +162,13 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
     window.addEventListener('focus', focus)
     return () => window.removeEventListener('focus', focus)
   }, [isPicking])
+  useEffect(() => dock.onWords(setWords), [])
   useEffect(() => { dock.changeDraft({ note, boardId: board?.id ?? '' }) }, [note, board])
   useEffect(() => {
     if (isPicking) return
-    const timer = setTimeout(() => dock.closeNote(), IDLE_MS)
+    const timer = setTimeout(() => dock.closeNote(), words?.state === 'reading' || words?.state === 'read' ? READING_IDLE_MS : IDLE_MS)
     return () => clearTimeout(timer)
-  }, [note, board, isPicking, activity])
+  }, [note, board, isPicking, activity, words])
 
   const onKey = (event: KeyboardEvent) => {
     stay()
@@ -180,16 +183,41 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
   return (
     <div className="dock" onPointerMove={stay}>
       {isPicking && <BoardPicker chosen={board} onChoose={(choice) => { setBoard(choice); setPicking(false) }} onClose={() => setPicking(false)} />}
+      {words && !isPicking && <Words words={words} />}
       {message && !isPicking && <p className="pill message" data-solid="" role="status">{message}</p>}
       <motion.div className="pill field" data-solid="" initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring}>
         <Thumb saved={saved} recording={recording} />
         <input ref={input} value={note} maxLength={4000} aria-label="Note" placeholder="Add a note" onChange={(event) => setNote(event.target.value)} onKeyDown={onKey} />
-        <button type="button" className="pin" aria-label={board ? `On ${board.name}` : 'Add to a board'} title={board?.name ?? 'Add to a board'} aria-expanded={isPicking} onClick={() => setPicking(!isPicking)}>
-          {board ? <BoardCover board={board} /> : <Icon icon={DashboardSquare01Icon} size={18} />}
+        <button type="button" className="pin" data-chosen={board ? '' : undefined} aria-label={board ? `On ${board.name}` : 'Add to a board'} title={board?.name ?? 'Add to a board'} aria-expanded={isPicking} onClick={() => setPicking(!isPicking)}>
+          {board ? <><BoardCover board={board} /><span>{board.name}</span></> : <Icon icon={DashboardSquare01Icon} size={18} />}
         </button>
       </motion.div>
     </div>
   )
+}
+
+function Words({ words }: { words: ReadWords }) {
+  const [isCopied, setCopied] = useState(false)
+  switch (words.state) {
+    case 'off': return (
+      <p className="pill message offer" data-solid="">
+        Find by meaning can read this text.
+        <Button size="sm" onClick={() => dock.openTextSettings()}>Turn on</Button>
+      </p>
+    )
+    case 'downloading': return <p className="pill message" data-solid="" role="status">Find by meaning is still downloading</p>
+    case 'reading': return <p className="pill message" data-solid="" role="status">Reading the text</p>
+    case 'none': return <p className="pill message" data-solid="" role="status">No text found</p>
+    case 'failed': return <p className="pill message" data-solid="" role="status">The text could not be read</p>
+    case 'read': return (
+      <section className="read-words" data-solid="" aria-label="Text in the picture">
+        <p>{words.words}</p>
+        <div onMouseDown={(event) => event.preventDefault()}>
+          <Button size="sm" variant="secondary" onClick={() => void navigator.clipboard.writeText(words.words).then(() => setCopied(true))}>{isCopied ? 'Copied' : 'Copy'}</Button>
+        </div>
+      </section>
+    )
+  }
 }
 
 function BoardCover({ board }: { board: Board }) {
@@ -371,6 +399,8 @@ function RecorderControl({ isSoundOnly, isInsideRegion, onRecorded }: { isSoundO
       if (shortcutCapture) setStopKeys(formatShortcut(acceleratorToShortcut(shortcutCapture, crumbs.platform), crumbs.platform === 'darwin' ? 'mac' : 'other').text)
     }, () => {})
     return () => {
+      if (!isDone.current) void starting.current?.then((recorder) => recorder.cancel(), () => {})
+      isDone.current = true
       clearInterval(watching)
       stopListening()
       stopStopping()

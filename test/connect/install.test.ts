@@ -40,7 +40,10 @@ test('nothing reaches a browser until the extension is turned on, and turning it
   expect(readFileSync(written.path, 'utf8')).toContain("o'\\''home")
   expect(made.browsersFound()).toEqual(['Chromium'])
   expect(readFileSync(join(home, 'browser-extension/manifest.json'), 'utf8')).toBe('extension/manifest.json')
+  const place = () => JSON.parse(readFileSync(join(home, 'data/place.json'), 'utf8'))
+  expect(place().isExtensionOn).toBe(true)
   made.removeExtension()
+  expect(place().isExtensionOn).toBe(false)
   expect(existsSync(host)).toBe(false)
 })
 

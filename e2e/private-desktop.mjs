@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -25,7 +25,10 @@ export async function openPrivateDesktop() {
   const devices = ['alsa', 'alsa-midi', 'bluez', 'bluez-midi', 'v4l2', 'libcamera'].map((name) => `monitor.${name} = disabled`).join(', ')
   await writeFile(join(home, 'config/wireplumber/wireplumber.conf.d/no-devices.conf'), `wireplumber.profiles = { main = { ${devices} } }\n`)
 
-  const display = `:${90 + Math.floor(Math.random() * 100)}`
+  const taken = new Set(await readdir('/tmp/.X11-unix').catch(() => []))
+  const free = Array.from({ length: 100 }, (_, index) => 90 + index).filter((number) => !taken.has(`X${number}`))
+  if (!free.length) throw new Error('No free display for the private test desktop')
+  const display = `:${free[Math.floor(Math.random() * free.length)]}`
   const { WAYLAND_DISPLAY: _wayland, ...inherited } = process.env
   const env = {
     ...inherited, DISPLAY: display, XDG_SESSION_TYPE: 'x11', XAUTHORITY: join(home, 'none'), XDG_RUNTIME_DIR: join(home, 'run'), XDG_CONFIG_HOME: join(home, 'config'),

@@ -8,6 +8,7 @@ import type { SeenWindow } from '../capture/window-source'
 import type { FrontPage } from '../desktop-context'
 import { pageInWindow, pageWithoutWindows, type OpenPage } from './pages'
 import type { Guest } from './server'
+import { SharedLibrary, type LibraryReader } from './shared-library'
 import { Uploads } from './uploads'
 
 export interface PageRecording {
@@ -21,13 +22,13 @@ export interface BrowserActions {
   addToBoard(id: string, boardId: string): Promise<void>
   createBoard(name: string): Promise<Board>
   moveToBin(id: string): Promise<void>
-  boards(): Promise<Board[]>
-  coverOf(address: string): string
+  coverOf(id: string): string
   record(wanted: { region: Rect | null; limitMs: number; page: FrontPage }): Promise<PageRecording>
   openItem(id: string): void
   chooseArea(): void
   asSaveInput(bytes: Uint8Array, mime: string, name: string): Promise<SaveInput>
   item(id: string): Promise<Item | null>
+  library: LibraryReader
 }
 
 interface Browser {
@@ -44,19 +45,23 @@ const DESCRIBE_DEADLINE_MS = 5000
 const PICTURE_DEADLINE_MS = 20_000
 const SCROLL_DEADLINE_MS = 60_000
 const MOST_BOARDS = 60
+const COVERS_LOOKED_AT = 20
 const LONGEST_RECORDING_MS = 60_000
 const SCROLLING = 'scroll'
 
-const facts = ({ url, title, siteName }: PageFacts): FrontPage => ({ pageUrl: url, pageTitle: title, source: siteName })
+const words = (value: unknown, longest: number) => (typeof value === 'string' ? value.slice(0, longest) : '')
+const facts = ({ url, title, siteName }: PageFacts): FrontPage => ({ pageUrl: words(url, 8000), pageTitle: words(title, 500), source: words(siteName, 80) })
 
 export class Browsers implements BrowserLink {
   readonly parts: PartSource
+  private readonly library: SharedLibrary
   private readonly browsers = new Set<Browser>()
   private looking: Promise<OpenPage[]> = Promise.resolve([])
   private givenParts = new Map<string, { page: OpenPage; webId: string }>()
   private windowAt: (point: Point) => Promise<SeenWindow | null | undefined> = async () => undefined
 
   constructor(private readonly actions: BrowserActions, private readonly incoming: string, private readonly changed: () => void) {
+    this.library = new SharedLibrary(actions.library)
     this.parts = {
       begin: () => this.begin(),
       partsAt: (point) => this.partsAt(point),
@@ -108,7 +113,10 @@ export class Browsers implements BrowserLink {
 
   async song(): Promise<PlayingSong | null> {
     const songs = await Promise.all([...this.browsers].map(({ line }) => line.ask<PlayingSong | null>('song', undefined, PLAN_DEADLINE_MS).catch(() => null)))
-    return songs.find((song) => song?.title) ?? null
+    const song = songs.find((found) => found && words(found.title, 1))
+    if (!song) return null
+    const artworkUrl = words(song.artworkUrl, 8000)
+    return { title: words(song.title, 300), artist: words(song.artist, 300), url: words(song.url, 8000), artworkUrl: /^https?:/i.test(artworkUrl) ? artworkUrl : '' }
   }
 
   async mediaOf(part: Part): Promise<PageMedia | null> {
@@ -222,13 +230,16 @@ export class Browsers implements BrowserLink {
       'file-add': (piece: { file: string; data: string }) => uploads.add(piece),
       'file-drop': ({ file }: { file: string }) => uploads.drop(file),
       boards: async (): Promise<BoardChoice[]> =>
-        (await actions.boards()).slice(0, MOST_BOARDS).map(({ id, name, covers }) => ({ id, name, cover: covers[0] ? actions.coverOf(covers[0]) : '' })),
+        Promise.all((await this.library.boards()).slice(0, MOST_BOARDS).map(async ({ id, name }) => {
+          const withPicture = (await this.library.find({ boardId: id }, COVERS_LOOKED_AT)).find(({ image }) => image)
+          return { id, name, cover: withPicture ? actions.coverOf(withPicture.id) : '' }
+        })),
       'create-board': async ({ name }: { name: string }): Promise<BoardChoice> => {
         const board = await actions.createBoard(name)
         return { id: board.id, name: board.name, cover: '' }
       },
       save: async (wanted: PageSave) => {
-        const page = { ...facts(wanted.page), ...(wanted.title ? { pageTitle: wanted.title } : {}) }
+        const page = { ...facts(wanted.page), ...(wanted.title ? { pageTitle: words(wanted.title, 500) } : {}) }
         if (wanted.as === 'file') return keep(await actions.save({ ...(await this.readUpload(uploads, wanted)), ...page }))
         const poster = wanted.picture && await this.readUpload(uploads, wanted.picture).catch(() => null)
         return keep(await actions.save(poster?.kind === 'image' ? { ...poster, ...page } : { kind: 'url', url: wanted.page.url, ...page }))

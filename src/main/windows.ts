@@ -1,9 +1,10 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BrowserWindow, nativeTheme, shell } from 'electron'
+import { BrowserWindow, nativeImage, nativeTheme, shell } from 'electron'
 
 export const securePreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } as const
 
+const ICON_EDGE = 256
 const devServer = process.env['ELECTRON_RENDERER_URL']
 const rendererRoot = pathToFileURL(join(import.meta.dirname, '../renderer/')).href
 
@@ -31,7 +32,9 @@ export function loadPage(window: BrowserWindow, page: 'library' | 'capture', has
 
 export function createLibraryWindow(): BrowserWindow {
   const mac = process.platform === 'darwin'
+  const icon = process.platform === 'linux' ? { icon: nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')).resize({ width: ICON_EDGE, quality: 'best' }) } : {}
   const window = new BrowserWindow({
+    ...icon,
     width: 1280, height: 820, minWidth: 760, minHeight: 520, show: false, title: 'Crumbs',
     ...(mac
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 }, vibrancy: 'sidebar', visualEffectState: 'followWindow', backgroundColor: '#00000000' }

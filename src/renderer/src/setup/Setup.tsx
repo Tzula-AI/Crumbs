@@ -59,7 +59,7 @@ function SignIn({ provider, onDone, onUseKey }: { provider: SignInProvider; onDo
   const signIn = useSignIn(provider, onDone)
   const words = ACCOUNT_WORDS[provider]
   if (signIn.waiting) return <>
-    <h1>Finish signing in in your browser</h1>
+    <h1>Finish in your browser</h1>
     <p>Crumbs carries on by itself once you are signed in.</p>
     <div className={styles.actions}>
       <Button variant="secondary" onClick={signIn.again}>Open the browser again</Button>

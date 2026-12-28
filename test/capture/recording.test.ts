@@ -34,10 +34,10 @@ test('a recording with nothing in it is refused', () => {
 
 test('the waveform follows the loudness and stays between 0 and 1', () => {
   const samples = Float32Array.from({ length: 7200 }, (_, index) => (index < 3600 ? 0.1 : -0.4))
-  const bars = loudnessBars(samples)
+  const bars = loudnessBars([samples, new Float32Array(7200)])
   expect(bars).toHaveLength(72)
   expect([bars[0], bars[71]]).toEqual([0.25, 1])
-  expect(loudnessBars(new Float32Array(7200)).every((bar) => bar === 0)).toBe(true)
+  expect(loudnessBars([new Float32Array(7200)]).every((bar) => bar === 0)).toBe(true)
 })
 
 test('byte ranges follow the request and never leave the file', () => {

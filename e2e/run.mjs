@@ -43,7 +43,11 @@ const launch = async () => {
     window.on('console', (message) => message.type() === 'error' && errors.push(`${part}: ${message.text()}`))
     return window
   }
-  return { app, library: await page('library.html'), button: await page('#button'), overlay: await page('#overlay'), dock: await page('#dock') }
+  await page('#dock')
+  return {
+    app, library: await page('library.html'), button: await page('#button'), overlay: await page('#overlay'),
+    get dock() { return app.windows().find((window) => window.url().includes('#dock')) }
+  }
 }
 
 let session = await launch()
@@ -283,6 +287,37 @@ try {
     await until('note kept', async () => (await newest()).note === 'left alone')
   })
 
+  await captureStep('a save that fails while the overlay is open is reported afterwards', async () => {
+    await session.app.evaluate(() => {
+      const files = process.getBuiltinModule('node:fs/promises')
+      const { syncBuiltinESMExports } = process.getBuiltinModule('node:module')
+      const { open } = files
+      files.open = async () => {
+        await new Promise((done) => setTimeout(done, 2500))
+        throw new Error('The disk is full.')
+      }
+      syncBuiltinESMExports()
+      globalThis.repairDisk = () => {
+        files.open = open
+        syncBuiltinESMExports()
+      }
+    })
+    const before = await countOf()
+    await openOverlay()
+    await click(160, 120)
+    await closeNote()
+    await openOverlay()
+    await sleep(3500)
+    assert.equal(await isShown('#overlay'), true)
+    assert.equal(await session.dock.getByRole('alert').count(), 0)
+    press('Escape')
+    await session.dock.getByRole('alert').filter({ hasText: 'The disk is full.' }).waitFor()
+    assert.equal(await isShown('#dock'), true)
+    assert.equal(await countOf(), before)
+    await session.app.evaluate(() => globalThis.repairDisk())
+    await until('message gone', async () => !(await isShown('#dock')))
+  })
+
   await captureStep('a region is recorded with sound', async () => {
     await inTestPage('window.playTone()')
     await openOverlay()
@@ -344,6 +379,24 @@ try {
     assert.ok(Math.max(...item.waveform) === 1 && item.waveform.filter((bar) => bar > 0.8).length > 50)
   })
 
+  await captureStep('a cancelled recording leaves the next one working', async () => {
+    const before = await countOf()
+    await openOverlay()
+    press('v')
+    await drag([40, 360], [360, 600])
+    await until('recording', async () => (await session.dock.locator('time').textContent().catch(() => '')) === '0:01')
+    await session.dock.getByRole('button', { name: 'Cancel' }).click()
+    await session.overlay.locator('.bar').waitFor()
+    await sleep(400)
+    press('v')
+    await drag([40, 360], [360, 600])
+    await until('recording again', async () => (await session.dock.locator('time').textContent().catch(() => '')) === '0:01')
+    if (desktop) press('Return')
+    else await session.dock.keyboard.press('Enter')
+    await closeNote()
+    await until('clip saved', async () => (await countOf()) === before + 1)
+  })
+
   await step('files, text and links dropped on the button become the right kinds', async () => {
     const before = await countOf()
     const drop = (what) => session.button.evaluate(async (wanted) => {
@@ -386,6 +439,72 @@ try {
     assert.ok(rgba[(width * 2 + 2) * 4] > 245)
     await session.library.evaluate((item) => window.crumbs.copyImage(item), id)
     await session.library.evaluate((item) => window.crumbs.moveToBin([item]), id)
+  })
+
+  await step('a three hour sound keeps its player without filling the memory', async () => {
+    const saved = await session.library.evaluate(async () => {
+      const rate = 8000
+      const length = rate * 3 * 60 * 60
+      const head = new DataView(new ArrayBuffer(44))
+      const text = (at, letters) => [...letters].forEach((letter, index) => head.setUint8(at + index, letter.charCodeAt(0)))
+      text(0, 'RIFF'); text(8, 'WAVEfmt '); text(36, 'data')
+      head.setUint32(4, 36 + length, true); head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, 1, true); head.setUint32(24, rate, true)
+      head.setUint32(28, rate, true); head.setUint16(32, 1, true); head.setUint16(34, 8, true); head.setUint32(40, length, true)
+      const [item] = await window.crumbs.saveFiles([new File([head.buffer, new Uint8Array(length).fill(128)], 'talk.wav', { type: 'audio/wav' })])
+      return { type: item.type, durationMs: item.durationMs, media: item.media }
+    })
+    assert.deepEqual([saved.type, saved.durationMs, Boolean(saved.media)], ['sound', 3 * 60 * 60 * 1000, true])
+    const largest = await session.app.evaluate(({ app }) => Math.max(...app.getAppMetrics().filter(({ type }) => type === 'Tab').map(({ memory }) => memory.peakWorkingSetSize / 1024)))
+    assert.ok(largest < 1500, `${Math.round(largest)} MB`)
+  })
+
+  await step('words typed just before Next, Back, closing or quitting are kept', async () => {
+    await session.library.evaluate(() => window.crumbs.updateSettings({ hasFinishedSetup: true }))
+    await session.library.reload()
+    await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).show())
+    const save = (text) => session.library.evaluate((words) => window.crumbs.save({ kind: 'text', text: words }), text)
+    const [first, second] = [await save('First words'), await save('Second words')]
+    const read = (id) => session.library.evaluate((wanted) => window.crumbs.get(wanted), id)
+    const words = () => session.library.getByRole('dialog').getByRole('textbox', { name: 'Note' })
+    const type = async (id, text) => {
+      await session.library.locator(`[data-id="${id}"]`).getByRole('button').first().click()
+      await until('the note', async () => (await words().inputValue().catch(() => '')) !== '')
+      await words().fill(text)
+    }
+    const back = async () => {
+      await session.library.getByRole('button', { name: 'Back', exact: true }).click()
+      await until('the library', async () => !(await session.library.getByRole('dialog').count()))
+    }
+
+    await type(second.id, 'Second, then Next')
+    await session.library.getByRole('button', { name: 'Next', exact: true }).click()
+    assert.equal((await read(second.id)).note, 'Second, then Next')
+    await back()
+    await type(first.id, 'First, then Back')
+    await back()
+    assert.equal((await read(first.id)).note, 'First, then Back')
+
+    await type(first.id, 'First, then quit')
+    await session.app.close()
+    session = await launch()
+    assert.equal((await read(first.id)).note, 'First, then quit')
+
+    await session.library.locator(`[data-id="${first.id}"]`).getByRole('button').first().click()
+    const panel = session.library.getByRole('dialog')
+    await panel.getByRole('textbox', { name: 'Add tag' }).fill('unfinished')
+    await session.app.close()
+    session = await launch()
+    assert.deepEqual((await read(first.id)).tags, ['unfinished'])
+
+    await session.library.locator(`[data-id="${first.id}"]`).getByRole('button').first().click()
+    await session.library.getByRole('dialog').getByRole('button', { name: /^Title:/ }).click()
+    await session.library.getByRole('textbox', { name: 'Title' }).fill('A title still open')
+    await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).close())
+    await until('the window to close', () => session.library.isClosed())
+    await session.app.close()
+    session = await launch()
+    assert.equal((await read(first.id)).title, 'A title still open')
+    await session.library.evaluate((ids) => window.crumbs.moveToBin(ids), [first.id, second.id])
   })
 
   await captureStep('quitting while recording keeps the clip', async () => {

@@ -9,6 +9,7 @@ const SAMPLE_EDGE = 96
 const MAX_PIXELS = 100_000_000
 const MAX_SVG_HEIGHT = 2000
 const DECODE_LIMIT_MS = 20_000
+const SVG_LIMIT_MS = 5_000
 
 interface ChromiumDecode {
   width: number
@@ -18,12 +19,14 @@ interface ChromiumDecode {
 }
 
 let decoder: Promise<BrowserWindow> | null = null
+let previousDecode: Promise<unknown> = Promise.resolve()
 
 function decoderWindow(): Promise<BrowserWindow> {
   decoder ??= (async () => {
     const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })
     window.webContents.on('will-navigate', (event) => event.preventDefault())
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    window.webContents.on('render-process-gone', () => window.destroy())
     window.on('closed', () => (decoder = null))
     await window.loadURL('data:text/html,<title>decoder</title>')
     return window
@@ -31,7 +34,13 @@ function decoderWindow(): Promise<BrowserWindow> {
   return decoder
 }
 
-async function runInDecoder<T>(bytes: Uint8Array, body: string): Promise<T> {
+function runInDecoder<T>(bytes: Uint8Array, body: string): Promise<T> {
+  const decoding = previousDecode.then(() => decodeAlone<T>(bytes, body))
+  previousDecode = decoding.catch(() => undefined)
+  return decoding
+}
+
+async function decodeAlone<T>(bytes: Uint8Array, body: string): Promise<T> {
   const window = await decoderWindow()
   const base64 = JSON.stringify(Buffer.from(bytes).toString('base64'))
   const drawing: Promise<T> = window.webContents.executeJavaScript(`(async () => {
@@ -74,8 +83,13 @@ async function runInDecoder<T>(bytes: Uint8Array, body: string): Promise<T> {
   const limit = setTimeout(() => {
     reject(new Error('This picture took too long to open.'))
     window.destroy()
-  }, DECODE_LIMIT_MS)
-  return Promise.race([drawing, tooSlow]).finally(() => clearTimeout(limit))
+  }, isSvg(bytes) ? SVG_LIMIT_MS : DECODE_LIMIT_MS)
+  const stopped = () => reject(new Error('The picture reader stopped.'))
+  window.once('closed', stopped)
+  return Promise.race([drawing, tooSlow]).finally(() => {
+    clearTimeout(limit)
+    if (!window.isDestroyed()) window.off('closed', stopped)
+  })
 }
 
 export async function decodeImage(bytes: Uint8Array): Promise<DecodedImage> {

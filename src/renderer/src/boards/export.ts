@@ -87,7 +87,11 @@ export async function drawBoard(placements: Placement[], items: Map<string, Item
       context.beginPath()
       context.roundRect(place.x, place.y, place.w, place.h, 14)
       context.clip()
-      if (item.image) {
+      if (item.image && item.width > 0 && item.width < place.w && item.height <= place.h) {
+        context.fillStyle = muted
+        context.fillRect(place.x, place.y, place.w, place.h)
+        context.drawImage(await bitmapOf(item.image), place.x + (place.w - item.width) / 2, place.y + (place.h - item.height) / 2, item.width, item.height)
+      } else if (item.image) {
         context.drawImage(await bitmapOf(item.image), place.x, place.y, place.w, place.h)
       } else {
         context.fillStyle = muted

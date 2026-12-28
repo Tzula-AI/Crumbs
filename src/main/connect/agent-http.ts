@@ -18,6 +18,12 @@ export interface AgentHttpOptions {
   tokenHash(): string
 }
 
+export class AddressTaken extends Error {
+  constructor() {
+    super('Another program is using this address, so agents can not connect here. Close that program, or remove the token to get a new address.')
+  }
+}
+
 export class AgentHttp {
   private server: Server | null = null
   private port = 0
@@ -25,9 +31,9 @@ export class AgentHttp {
 
   constructor(private readonly options: AgentHttpOptions) {}
 
-  async start(wantedPort: number): Promise<number> {
+  async start(wantedPort: number, mayMove: boolean): Promise<number> {
     if (this.server) return this.port
-    for (let port = wantedPort; port < wantedPort + PORTS_TRIED; port++) {
+    for (let port = wantedPort; port < wantedPort + (mayMove ? PORTS_TRIED : 1); port++) {
       const server = createServer((request, response) => void this.serve(request, response).catch(() => response.destroy()))
       const isListening = await new Promise<boolean>((done, fail) => {
         server.once('error', (error: NodeJS.ErrnoException) => (error.code === 'EADDRINUSE' ? done(false) : fail(error)))
@@ -38,7 +44,7 @@ export class AgentHttp {
       this.port = port
       return port
     }
-    throw new Error('No free address was found for agents.')
+    throw new AddressTaken()
   }
 
   stop(): void {

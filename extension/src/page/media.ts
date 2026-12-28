@@ -17,7 +17,7 @@ const encrypted = new WeakSet<Element>()
 export const isMedia = (element: Element | undefined): element is MediaElement => element?.localName === 'video' || element?.localName === 'audio'
 
 export function watchForProtection(): void {
-  addEventListener('encrypted', ({ target }) => { if (target instanceof Element) encrypted.add(target) }, true)
+  addEventListener('encrypted', ({ target, isTrusted }) => { if (isTrusted && target instanceof Element) encrypted.add(target) }, true)
 }
 
 function factsOf(media: MediaElement): MediaFacts {

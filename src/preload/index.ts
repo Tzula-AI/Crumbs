@@ -30,6 +30,7 @@ const capture: CaptureApi = {
   overlay: {
     onOpen: listen('overlay:open'),
     onExtras: listen('overlay:extras'),
+    onFreeze: listen('overlay:freeze'),
     onPartsReady: listen('overlay:parts-ready'),
     onRemoved: listen('overlay:removed'),
     onFlight: listen('overlay:flight'),
@@ -50,6 +51,7 @@ const capture: CaptureApi = {
   },
   dock: {
     onView: listen('dock:view'),
+    onWords: listen('dock:words'),
     onRecord: listen('dock:record'),
     onStopRecording: listen('dock:stop-recording'),
     setSolidAreas: tell('dock:solid'),
@@ -62,6 +64,7 @@ const capture: CaptureApi = {
     changeDraft: tell('dock:draft'),
     closeNote: tell('dock:close-note'),
     undoSave: tell('dock:undo'),
+    openTextSettings: tell('dock:text-settings'),
     openSavedItem: tell('dock:open-item'),
     finishPages: tell('capture:finish-pages'),
     dismiss: tell('dock:dismiss')
@@ -84,6 +87,11 @@ const api = {
   },
   startDrag: tell('drag'),
   onLibraryChange: listen('library:changed'),
+  onLeaving(save: () => Promise<void>) {
+    const handler = () => void save().finally(() => ipcRenderer.send('library:left'))
+    ipcRenderer.on('library:leaving', handler)
+    return () => void ipcRenderer.off('library:leaving', handler)
+  },
   onNavigateRequest: listen('library:navigate'),
   onExtensionChange: listen('extension:changed'),
   capture

@@ -33,11 +33,47 @@ export function textLines(item: Item, width: number): number {
   return Math.min(kind === 'note' ? 8 : 3, Math.max(kind === 'note' ? 2 : 1, Math.ceil(text.length / perLine)))
 }
 
+const PICTURE_PAD = 24
+const SMALL_PICTURE = 0.75
+const TALLEST = 2.4
+const SHORTEST_TILE = 64
+
+export interface PictureFit { h: number; pictureW: number; pictureH: number; fills: boolean }
+
+export function fitPicture(item: Pick<Item, 'width' | 'height'>, width: number): PictureFit {
+  const tallest = Math.round(width * TALLEST)
+  if (item.width < width * SMALL_PICTURE) {
+    const scale = Math.min(1, (tallest - PICTURE_PAD * 2) / item.height)
+    const pictureW = Math.round(item.width * scale), pictureH = Math.round(item.height * scale)
+    return { h: Math.max(SHORTEST_TILE, pictureH + PICTURE_PAD * 2), pictureW, pictureH, fills: false }
+  }
+  const natural = Math.round(width * item.height / item.width)
+  if (natural > tallest) return { h: tallest, pictureW: Math.round(tallest * item.width / item.height), pictureH: tallest, fills: false }
+  if (natural < SHORTEST_TILE) return { h: SHORTEST_TILE, pictureW: width, pictureH: natural, fills: false }
+  return { h: natural, pictureW: width, pictureH: natural, fills: true }
+}
+
+export function repeatedTitles(items: Pick<Item, 'title'>[]): ReadonlySet<string> {
+  const seen = new Set<string>(), repeated = new Set<string>()
+  for (const { title } of items) {
+    if (seen.has(title)) repeated.add(title)
+    else seen.add(title)
+  }
+  return repeated
+}
+
+export function fadesInto(color: string | undefined): 'light' | 'dark' | undefined {
+  if (!color) return undefined
+  const value = parseInt(color.slice(1), 16)
+  const light = (0.2126 * (value >> 16 & 255) + 0.7152 * (value >> 8 & 255) + 0.0722 * (value & 255)) / 255
+  return light > 0.93 ? 'light' : light < 0.14 ? 'dark' : undefined
+}
+
 function tileHeight(item: Item, width: number): number {
   const kind = tileKind(item)
-  if (kind === 'picture') return Math.round(width * Math.min(2.4, Math.max(0.42, item.height / item.width)))
+  if (kind === 'picture') return fitPicture(item, width).h
   if (kind === 'video') return Math.round(width * (item.width > 0 ? Math.min(2.4, Math.max(0.42, item.height / item.width)) : WIDE_SCREEN))
-  if (kind === 'music') return width + MUSIC_CAPTION
+  if (kind === 'music') return (item.thumb ? width : SOUND_WAVE) + MUSIC_CAPTION
   if (kind === 'sound') return SOUND_WAVE + MUSIC_CAPTION
   if (kind === 'note') return TEXT_PAD + textLines(item, width) * LINE
   return TEXT_PAD + textLines(item, width) * LINE + 28

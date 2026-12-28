@@ -199,6 +199,15 @@ test('css can not leave its style element or import other sheets', () => {
   expect(cleanCss('@media (width > 1px) { a { background: url(https://x.example/a@2x.png) } }')).toContain('a@2x.png')
 })
 
+test('a component is named by its own words, not by the page it was on', async () => {
+  const engine = await space.open()
+  const component = { ...button, html: '<a class="buy">Buy&nbsp;now <span>today</span></a>' }
+  const saved = await engine.save({ kind: 'component', bytes: fakePng(120, 40), component, pageTitle: 'Fern & Oak - furniture' })
+  expect(saved.title).toBe('Buy now today')
+  const wordless = await engine.save({ kind: 'component', bytes: fakePng(120, 40), component: { ...button, html: '<svg></svg>' }, pageTitle: 'Fern & Oak - furniture' })
+  expect(wordless.title).toBe(button.name)
+})
+
 test('markup is cleaned before it is stored', async () => {
   const engine = await space.open()
   const component = { ...button, html: '<b onclick="x()">Buy</b>', svg: '<svg onload="x()"></svg>' }

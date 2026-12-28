@@ -16,7 +16,7 @@ img { -webkit-user-drag: none; }
 .pill.removed { height: 32px; padding: 0 14px; }
 .pill.pages { gap: 6px; padding: 0 6px 0 7px; }
 .pill.pages .thumb { border-radius: 7px; }
-.thumb { display: block; flex: none; width: 44px; height: 30px; border-radius: 15px 7px 7px 15px; overflow: hidden; object-fit: cover; }
+.thumb { display: block; flex: none; width: 44px; height: 30px; border-radius: 15px 7px 7px 15px; overflow: hidden; object-fit: cover; outline: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent); outline-offset: -1px; }
 
 .overlay { position: fixed; inset: 0; overflow: hidden; touch-action: none; }
 .overlay[data-mode='colour'] { cursor: crosshair; }
@@ -62,7 +62,12 @@ kbd { font: 500 10px/1 var(--font-body); opacity: .7; }
 .thumb.sound { display: grid; place-items: center; background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 .thumb.sound svg { width: 26px; height: 16px; }
 .words { flex: none; max-width: 92px; padding-left: 9px; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
+.read-words { position: absolute; left: 50%; bottom: 82px; width: 320px; margin-left: -160px; box-sizing: border-box; padding: 12px; border-radius: 18px; background: var(--surface-raised); box-shadow: var(--lift); display: grid; gap: 10px; justify-items: end; }
+.read-words p { justify-self: stretch; margin: 0; max-height: 200px; overflow-y: auto; scrollbar-width: none; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
 .pin { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; color: var(--text-secondary); }
+.pin[data-chosen] { display: flex; gap: 6px; width: auto; max-width: 112px; padding: 0 10px 0 4px; border-radius: 15px; color: var(--foreground); background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+.pin[data-chosen] span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dock .pill.message.offer { height: 40px; gap: 10px; padding: 0 5px 0 14px; }
 .pin:is(:hover, [aria-expanded='true']) { color: var(--foreground); background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 .pin :is(img, i), .board-row :is(img, i) { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 7px; object-fit: cover; color: var(--text-secondary); }
 

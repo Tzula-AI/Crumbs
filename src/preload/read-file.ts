@@ -10,7 +10,7 @@ export async function readFile(file: File): Promise<SaveInput> {
   if (PICTURES.has(mime)) return { kind: 'image', bytes, pageTitle }
   try {
     if (mime.startsWith('video/')) return { kind: 'video', bytes, mime, pageTitle, ...(await readVideo(file)) }
-    if (mime.startsWith('audio/')) return { kind: 'sound', bytes, mime, pageTitle, ...(await readSound(bytes)) }
+    if (mime.startsWith('audio/')) return { kind: 'sound', bytes, mime, pageTitle, ...(await readSound(file)) }
   } catch {
     return { kind: 'file', bytes, name: file.name, mime }
   }

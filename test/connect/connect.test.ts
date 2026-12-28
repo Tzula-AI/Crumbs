@@ -1,0 +1,77 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { connect as dial } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+import { Line, type BoardChoice } from '@shared/bridge'
+import { frame, FrameReader } from '../../src/bridge/framing'
+import { Connect } from '../../src/main/connect'
+import type { BrowserActions } from '../../src/main/connect/browsers'
+import type { Engine } from '../../src/main/engine/contract'
+import { fakePng, testSpace, type TestSpace } from '../engine/helpers'
+
+let space: TestSpace
+let engine: Engine
+let home: string
+let connect: Connect
+
+beforeEach(async () => {
+  space = testSpace()
+  engine = await space.open()
+  home = mkdtempSync(join(tmpdir(), 'crumbs-connect-'))
+  for (const folder of ['bridge', 'extension']) mkdirSync(join(home, folder))
+  for (const file of ['bridge/host.cjs', 'bridge/agent.cjs', 'extension/manifest.json']) writeFileSync(join(home, file), '')
+  connect = new Connect({
+    userData: join(home, 'data'), engine, builtBridge: join(home, 'bridge'), builtExtension: join(home, 'extension'), version: '1', runtime: '/bin/true', configHome: join(home, 'config'),
+    open: { command: '/bin/true', args: [], env: {} }, saveForAgent: (input) => engine.save(input), smallPicture: async () => null, extensionChanged: () => {},
+    actions: { library: engine, coverOf: (id: string) => `cover of ${id}` } as unknown as BrowserActions
+  })
+})
+afterEach(async () => {
+  connect.stop()
+  await space.cleanUp()
+  rmSync(home, { recursive: true, force: true })
+})
+
+async function occupied(port: number) {
+  const other = createServer((_, response) => response.end('mine')).listen(port, '127.0.0.1')
+  await new Promise((done) => other.once('listening', done))
+  return () => new Promise((done) => other.close(done))
+}
+
+test('the browser never gets a private cover or the name of a board with only private items', async () => {
+  const save = (isPrivate: boolean) => engine.save({ kind: 'image', bytes: fakePng(40, 30), isPrivate })
+  const [open, secret] = [await save(false), await save(true)]
+  await engine.createBoard('Mixed', [open.id, secret.id])
+  await engine.createBoard('Hidden', [secret.id])
+  await engine.createBoard('Empty')
+  await connect.start()
+  await connect.setExtensionOn(true)
+  const socket = dial(join(home, 'data/bridge/app.sock'))
+  const line = new Line({ send: (message) => void socket.write(frame(message)) }, {})
+  const reader = new FrameReader((body) => line.receive(JSON.parse(body.toString())))
+  socket.on('data', (bytes: Buffer) => reader.push(bytes))
+  await line.ask('hello', { role: 'extension', browser: 'Chromium', canReadPages: true })
+  const boards = await line.ask<BoardChoice[]>('boards')
+  expect(boards.map(({ name, cover }) => [name, cover])).toEqual([['Mixed', `cover of ${open.id}`], ['Empty', '']])
+  socket.destroy()
+})
+
+test('an address agents already use is never swapped for another', async () => {
+  await engine.updateSettings({ agentAccess: 'read' })
+  await connect.start()
+  const { http: { address } } = await connect.setAgentHttpOn(true)
+  await connect.makeAgentToken()
+  await connect.setAgentHttpOn(false)
+  const release = await occupied(Number(new URL(address).port))
+  try {
+    const { http } = await connect.setAgentHttpOn(true)
+    expect(http).toMatchObject({ isOn: true, address, hasToken: true, problem: expect.stringContaining('Another program') })
+    const moved = (await connect.revokeAgentToken()).http
+    expect(moved.problem).toBe('')
+    expect(moved.address).not.toBe(address)
+  } finally {
+    await release()
+  }
+})

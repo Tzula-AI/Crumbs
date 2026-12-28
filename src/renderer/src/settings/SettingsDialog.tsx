@@ -50,7 +50,7 @@ function Account({ provider, name, onUseKey }: { provider: SignInProvider; name:
   }, [name, provider])
 
   if (signIn.waiting) return <>
-    <p>Finish signing in in your browser.</p>
+    <p>Finish in your browser.</p>
     <div className={styles.actions}>
       <Button variant="secondary" size="sm" onClick={signIn.again}>Open the browser again</Button>
       <Button variant="ghost" size="sm" onClick={signIn.cancel}>Cancel</Button>

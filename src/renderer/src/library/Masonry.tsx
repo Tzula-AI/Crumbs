@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { KeyboardEvent, ReactNode } from 'react'
 import type { Item } from '@shared/types'
 import { selection } from '@/app/selection'
-import { GAP, columnWidth, layoutMasonry } from './layout'
+import { GAP, columnWidth, layoutMasonry, repeatedTitles } from './layout'
 import type { Reserved } from './layout'
 import { Tile } from './Tile'
 import styles from './Masonry.module.css'
@@ -36,6 +36,7 @@ export function Masonry({ items, viewport, label, onEndReached, onRemove, reserv
   }, [])
 
   const layout = useMemo(() => layoutMasonry(items, width, reserved), [items, width, reserved])
+  const repeated = useMemo(() => repeatedTitles(items), [items])
   const slotColumns = reserved ? Math.min(reserved.columns, layout.columns) : 0
 
   const measure = useCallback(() => {
@@ -122,7 +123,7 @@ export function Masonry({ items, viewport, label, onEndReached, onRemove, reserv
 
   return <div ref={grid} className={styles.grid} role="group" aria-label={label} style={{ height: Math.max(layout.height, reserved?.height ?? 0) }} onKeyDown={onKeyDown}>
     {width > 0 && reserved && <div className={styles.slot} style={{ width: slotColumns * columnWidth(width, layout.columns) + (slotColumns - 1) * GAP, height: reserved.height }}>{slot}</div>}
-    {width > 0 && visible.map(index => <Tile key={items[index].id} item={items[index]} box={layout.boxes[index]} index={index} />)}
+    {width > 0 && visible.map(index => <Tile key={items[index].id} item={items[index]} box={layout.boxes[index]} index={index} named={!repeated.has(items[index].title)} />)}
   </div>
 }
 

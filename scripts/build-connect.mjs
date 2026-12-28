@@ -23,6 +23,7 @@ await bundle('src/bridge/host.ts', 'bridge', 'host.cjs', 'cjs')
 await bundle('src/bridge/agent.ts', 'bridge', 'agent.cjs', 'cjs')
 await bundle('extension/src/background.ts', 'extension', 'background.js', 'iife')
 await bundle('extension/src/page/index.ts', 'extension', 'page.js', 'iife')
+await bundle('extension/src/panel.ts', 'extension', 'panel.js', 'iife')
 await bundle('extension/src/popup.ts', 'extension', 'popup.js', 'iife')
 
 const from = join(root, 'extension/public')

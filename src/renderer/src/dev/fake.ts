@@ -224,7 +224,7 @@ let extension: ExtensionStatus = {
 let agents: AgentConnection = {
   claudeCommand: 'claude mcp add crumbs -- crumbs-agent', codexCommand: 'codex mcp add crumbs -- crumbs-agent',
   config: JSON.stringify({ mcpServers: { crumbs: { command: 'crumbs-agent' } } }, null, 2),
-  http: { isOn: false, address: 'http://192.168.1.24:4317/mcp', hasToken: false }
+  http: { isOn: false, address: 'http://192.168.1.24:4317/mcp', hasToken: false, problem: '' }
 }
 
 function wait(ms: number) {
@@ -408,7 +408,7 @@ const api: CrumbsApi = {
       const pageTitle = file.name.replace(/\.[^.]+$/, '')
       if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) saved.push(await api.save({ kind: 'image', bytes, pageTitle, ...opts }))
       else if (file.type.startsWith('video/')) saved.push(await api.save({ kind: 'video', bytes, mime: file.type, pageTitle, ...(await readVideo(file)), ...opts }))
-      else if (file.type.startsWith('audio/')) saved.push(await api.save({ kind: 'sound', bytes, mime: file.type, pageTitle, ...(await readSound(bytes)), ...opts }))
+      else if (file.type.startsWith('audio/')) saved.push(await api.save({ kind: 'sound', bytes, mime: file.type, pageTitle, ...(await readSound(file)), ...opts }))
       else saved.push(await api.save({ kind: 'file', bytes, name: file.name, mime: file.type, ...opts }))
     }
     return saved
@@ -483,7 +483,7 @@ const api: CrumbsApi = {
   },
   async acceptStyle(suggestionId, choice) {
     if (openSuggestion?.id !== suggestionId) throw new Error('This suggestion is no longer open.')
-    const record: StyleRecord = { id: `s${++counter}`, name: choice.name, description: openSuggestion.description, colors: openSuggestion.colors }
+    const record: StyleRecord = { id: `s${++counter}`, name: choice.name, description: choice.description, colors: openSuggestion.colors }
     openSuggestion = null
     styleRecords = [record, ...styleRecords]
     setStyle(record.id, choice.itemIds, true)
@@ -650,6 +650,7 @@ const api: CrumbsApi = {
   async copyImage() {},
   startDrag() {},
 
+  onLeaving() { return () => {} },
   onLibraryChange(cb) { listeners.add(cb); return () => { listeners.delete(cb) } },
   onNavigateRequest(cb) { navigateListeners.add(cb); return () => { navigateListeners.delete(cb) } },
 

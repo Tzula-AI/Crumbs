@@ -1,10 +1,12 @@
-import { type BoardChoice, type BrowserPage, type Described, type Line, type MediaOutcome, type PageFacts, type PageSave, type SentFile, type WebPart } from '@shared/bridge'
+import { NOT_OPEN, type BoardChoice, type BrowserPage, type Described, type Line, type MediaOutcome, type PageFacts, type PageSave, type SentFile, type WebPart } from '@shared/bridge'
 import type { PlayingSong, Point, Rect } from '@shared/capture'
 import { Connection, mayReadPages } from './connection'
 import { sendAddress, sendBlob, type AskPage } from './files'
 import { answerWith, isCall, readReply, type PageCall } from './messages'
 import type { DescribedHere } from './page'
 import type { MediaFacts } from './page/media'
+import { PANEL_PORT, type Thumb } from './panel-messages'
+import { Problem, Saves } from './saves'
 import { stitch } from './stitch'
 
 interface Pointed {
@@ -23,6 +25,7 @@ const FACTS_DEADLINE_MS = 250
 const RECORD_DEADLINE_MS = 20_000
 const SAVE_DEADLINE_MS = 120_000
 const JUST_LEFT_MS = 2000
+const OWN_ORIGIN = `chrome-extension://${chrome.runtime.id}`
 
 const zooms = new Map<number, number>()
 let lastFocus = { windowId: -1, leftAt: 0 }
@@ -40,6 +43,11 @@ async function addToPage(tabId: number): Promise<AskPage> {
 async function readFacts(tabId: number): Promise<PageFacts | null> {
   const ask = pageIn(tabId)
   return within(FACTS_DEADLINE_MS, ask<PageFacts>('facts').catch(async () => (await addToPage(tabId))<PageFacts>('facts'))).catch(() => null)
+}
+
+async function factsOf(tabId: number): Promise<PageFacts> {
+  const [{ url = '', title = '' }, facts] = await Promise.all([chrome.tabs.get(tabId), pageIn(tabId)<PageFacts>('facts').catch(() => null)])
+  return { url, title, siteName: typeof facts?.siteName === 'string' ? facts.siteName : '' }
 }
 
 async function openPages(): Promise<BrowserPage[]> {
@@ -62,13 +70,13 @@ async function songPlaying(): Promise<PlayingSong | null> {
   for (const { id: tabId, url = '' } of tabs) {
     if (tabId === undefined) continue
     const found = await chrome.scripting.executeScript({
-      target: { tabId, allFrames: true }, world: 'MAIN',
+      target: { tabId, allFrames: true },
       func: () => {
         const metadata = navigator.mediaSession?.metadata
         if (!metadata?.title) return null
         const area = ({ sizes = '' }: { sizes?: string }) => (Number.parseInt(sizes, 10) || 1) ** 2
         const [artwork] = metadata.artwork.filter(({ src }) => /^https?:/.test(src)).toSorted((one, other) => area(other) - area(one))
-        return { title: String(metadata.title), artist: String(metadata.artist), artworkUrl: artwork?.src ?? '' }
+        return { title: metadata.title.slice(0, 300), artist: metadata.artist.slice(0, 300), artworkUrl: artwork?.src ?? '' }
       }
     }).catch(() => [])
     const song = found.find(({ result }) => result)?.result
@@ -79,7 +87,7 @@ async function songPlaying(): Promise<PlayingSong | null> {
 
 async function describePart(line: Line, { tabId, id, wantsText }: Target & { wantsText: boolean }): Promise<Described> {
   const ask = pageIn(tabId)
-  const found = await ask<DescribedHere>('describe', { id, wantsText })
+  const found = { ...(await ask<DescribedHere>('describe', { id, wantsText })), page: await factsOf(tabId) }
   if (found.as !== 'picture') return found
   const picture = await sendAddress(line, found.address, 'picture', ask).catch(() => null)
   return picture ? { as: 'picture', picture, page: found.page } : { as: 'page', page: found.page }
@@ -87,13 +95,13 @@ async function describePart(line: Line, { tabId, id, wantsText }: Target & { wan
 
 async function stitchPage(line: Line, { tabId, id }: Target): Promise<Described> {
   const ask = pageIn(tabId)
-  const [picture, page] = [await stitch(tabId, id, ask), await ask<PageFacts>('facts')]
+  const [picture, page] = [await stitch(tabId, id, ask), await factsOf(tabId)]
   return { as: 'picture', picture: await sendBlob(line, picture, 'page.jpg'), page }
 }
 
 async function saveMedia(line: Line, target: Target, frameId = 0): Promise<MediaOutcome> {
   const ask = pageIn(target.tabId, frameId)
-  const page = await pageIn(target.tabId)<PageFacts>('facts').catch(() => ask<PageFacts>('facts'))
+  const page = await factsOf(target.tabId)
   const save = (wanted: PageSave) => line.ask<string>('save', wanted, SAVE_DEADLINE_MS)
   const facts = await ask<MediaFacts | null>('media', { id: target.id })
   if (!facts) {
@@ -144,33 +152,71 @@ async function savePage(): Promise<MediaOutcome> {
   if (tab?.id === undefined || !/^https?:/.test(tab.url ?? '')) throw new Error('This page can not be saved.')
   const ask = await addToPage(tab.id)
   const picture = await stitch(tab.id, '', ask)
-  const page = await ask<PageFacts>('facts')
+  const page = await factsOf(tab.id)
   return { itemId: await line.ask<string>('save', { as: 'file', ...(await sendBlob(line, picture, 'page.jpg')), page } satisfies PageSave, SAVE_DEADLINE_MS), message: '' }
 }
 
-const passOn = (name: string) => async (value: unknown) => (await connection.ready()).ask(name, value)
+const saves = new Saves({
+  note: async (id, draft) => (await connection.ready()).ask('note', { id, ...draft }),
+  undo: async (id) => (await connection.ready()).ask('undo', { id }),
+  open: async (id) => (await connection.ready()).ask('open', { id }),
+  openApp: () => connection.openApp(),
+  tellPage: (tabId, frameId, news) => void pageIn(tabId, frameId)('panel-news', news).catch(() => {})
+})
 
-const calls: Record<string, (value: never, sender: ChromeSender) => unknown> = {
+async function saveWhenReady(target: Target, frameId: number): Promise<MediaOutcome> {
+  const state = await connection.currentState()
+  if (state === 'closed') throw new Problem(NOT_OPEN, true)
+  if (state !== 'ready') throw new Problem('Turn on the browser extension in Crumbs, under Settings.', false)
+  return saveMedia(await connection.ready(), target, frameId)
+}
+
+async function thumbFrom({ address, rect, viewWidth }: Thumb, windowId: number): Promise<string> {
+  if (address || !rect) return address
+  const shot = await createImageBitmap(await (await fetch(await chrome.tabs.captureVisibleTab(windowId, { format: 'png' }))).blob())
+  const scale = shot.width / viewWidth
+  const { x, y, width, height } = { x: Math.max(0, rect.x) * scale, y: Math.max(0, rect.y) * scale, width: rect.width * scale, height: rect.height * scale }
+  const fit = Math.min(width / 120, height / 80)
+  const canvas = new OffscreenCanvas(120, 80)
+  canvas.getContext('2d')!.drawImage(shot, x + (width - 120 * fit) / 2, y + (height - 80 * fit) / 2, 120 * fit, 80 * fit, 0, 0, 120, 80)
+  shot.close()
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer())
+  return `data:image/jpeg;base64,${btoa(String.fromCharCode(...bytes))}`
+}
+
+type Calls = Record<string, (value: never, sender: ChromeSender) => unknown>
+
+const fromPages: Calls = {
+  'may-show-mark': mayReadPages,
+  'start-save': async ({ id, thumb }: { id: string; thumb: Thumb }, { tab, frameId = 0 }) => {
+    const { id: tabId, windowId } = tab!
+    const picture = await thumbFrom(thumb, windowId).catch(() => '')
+    return saves.start(tabId!, frameId, saveWhenReady({ tabId: tabId!, id }, frameId), picture)
+  },
+  'save-ended': ({ token }: { token: string }, { tab }) => saves.ended(token, tab!.id!),
+  'open-saved': ({ token }: { token: string }, { tab }) => saves.open(token, tab!.id!)
+}
+
+const fromOwnPages: Calls = {
   status: async () => ({ state: await connection.currentState(), canReadPages: await mayReadPages() }),
   'open-app': () => connection.openApp(),
-  'may-show-mark': mayReadPages,
-  'save-here': async ({ id }: { id: string }, { tab, frameId }) => {
-    if (tab?.id === undefined) throw new Error('This page can not be read.')
-    return saveMedia(await connection.ready(), { tabId: tab.id, id }, frameId)
-  },
   'save-page': savePage,
   boards: async () => (await connection.ready()).ask<BoardChoice[]>('boards'),
-  'create-board': passOn('create-board'),
-  note: passOn('note'),
-  undo: passOn('undo'),
-  open: passOn('open'),
-  'choose-area': passOn('choose-area')
+  'create-board': async (value: unknown) => (await connection.ready()).ask<BoardChoice>('create-board', value),
+  'choose-area': async () => (await connection.ready()).ask('choose-area')
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || !isCall(message) || !Object.hasOwn(calls, message.crumbs)) return
+  if (sender.id !== chrome.runtime.id || !isCall(message)) return
+  const isOwnPage = sender.origin === OWN_ORIGIN
+  const calls = isOwnPage ? fromOwnPages : fromPages
+  if (!Object.hasOwn(calls, message.crumbs) || (!isOwnPage && sender.tab?.id === undefined)) return
   answerWith(() => calls[message.crumbs](message.with as never, sender), reply)
   return true
+})
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === PANEL_PORT && port.sender?.origin === OWN_ORIGIN) saves.meet(port)
+  else port.disconnect()
 })
 
 async function followAccess(): Promise<void> {

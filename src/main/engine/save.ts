@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { HexColor, SaveInput } from '@shared/types'
 import { hexToLab } from './colors'
-import { cleanComponent } from './component'
+import { cleanComponent, ownWords } from './component'
 import type { EngineOptions } from './contract'
 import { droppedFileType, recordingType } from './filetypes'
 import type { ItemRow, Library, NewItem } from './library'
@@ -76,7 +76,7 @@ async function basicsFor(input: SaveInput, decodeImage: EngineOptions['decodeIma
     case 'component': {
       const picture = await readPicture(input.bytes, decodeImage)
       const component = cleanComponent(input.component)
-      const title = component.name || pageTitle || firstLine(note) || 'Component'
+      const title = ownWords(component) || component.name || pageTitle || firstLine(note) || 'Component'
       return { ...plain, type: 'component', title, picture, component: JSON.stringify(component) }
     }
     case 'video': {

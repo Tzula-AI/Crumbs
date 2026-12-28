@@ -87,6 +87,29 @@ test('a board or style that only holds private things is not named', async () =>
   expect((await call('describe_style', { style: 'Hush' })).text).not.toContain('Known')
 })
 
+test('a style suggested from private and shared things tells agents nothing about the private ones', async () => {
+  await engine.close()
+  let now = Date.UTC(2026, 0, 5)
+  engine = await space.open({}, { now: () => now })
+  desk = new LibraryDesk({ engine, save: (input) => engine.save(input), smallPicture: async () => picture })
+  server = new McpServer(desk, { version: '1', announcesChanges: false })
+  for (let index = 0; index < 9; index++) {
+    const isPrivate = index > 0
+    const { id } = await engine.save({ kind: 'image', title: `Letter ${index}`, isPrivate, bytes: fakePng(40, 30, isPrivate ? [[200, 90, 40], [250, 0, 250]] : [[200, 90, 40]]) })
+    await engine.update(id, { tags: isPrivate ? ['custody', 'paper', 'divorce lawyer'] : ['custody', 'paper'] })
+    now += 12 * 60 * 60 * 1000
+  }
+  await engine.styleSuggestion()
+  now += 24 * 60 * 60 * 1000
+  const { id, name, description, items } = (await engine.styleSuggestion())!
+  await engine.acceptStyle(id, { name, description, itemIds: items.map((item) => item.id) })
+  const [listed, described] = [await call('describe_style'), await call('describe_style', { style: name })]
+  expect(listed.facts.styles).toEqual([{ name, description }])
+  for (const { text } of [listed, described]) expect(text).not.toMatch(/divorce|Letter [1-9]/)
+  expect(described.facts).toMatchObject({ itemsLookedAt: 1, palette: [expect.any(String)], examples: [{ title: 'Letter 0' }] })
+  expect(Object.keys(described.facts)).not.toEqual(expect.arrayContaining(['covers', 'count', 'center']))
+})
+
 test('an item made private while it is read is not handed over', async () => {
   desk = new LibraryDesk({ engine, save: (input) => engine.save(input), smallPicture: async (id) => (await engine.update(id, { isPrivate: true }), picture) })
   server = new McpServer(desk, { version: '1', announcesChanges: false })
@@ -122,7 +145,7 @@ test('over http a token is needed, web pages are refused and removal is immediat
   const token = newToken()
   let tokenHash = hashOf(token)
   const http = new AgentHttp({ desk, version: '1', tokenHash: () => tokenHash })
-  const port = await http.start(47990)
+  const port = await http.start(47990, true)
   const address = `http://127.0.0.1:${port}/mcp`
   const post = (body: unknown, headers: Record<string, string> = {}) =>
     fetch(address, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...headers } })

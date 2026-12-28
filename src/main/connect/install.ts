@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { EXTENSION_ID, HOST_NAME, type BridgePlace } from '@shared/bridge'
@@ -27,6 +27,8 @@ const defaultConfigHome = () =>
   process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : process.env['XDG_CONFIG_HOME'] || join(homedir(), '.config')
 
 export class Installation {
+  private isExtensionOn = false
+
   constructor(private readonly options: InstallOptions) {
     mkdirSync(options.dir, { recursive: true, mode: 0o700 })
     chmodSync(options.dir, 0o700)
@@ -45,14 +47,15 @@ export class Installation {
   }
 
   refreshBridge(): void {
-    const { dir, builtBridge, open } = this.options
+    const { dir, builtBridge } = this.options
     for (const script of ['host.cjs', 'agent.cjs']) writeFileSync(join(dir, script), readFileSync(join(builtBridge, script)))
-    writeFileSync(join(dir, 'place.json'), JSON.stringify({ socket: this.socket, open } satisfies BridgePlace), { mode: 0o600 })
+    this.writePlace()
     this.writeLauncher('crumbs-host', 'host.cjs')
     this.writeLauncher('crumbs-agent', 'agent.cjs')
   }
 
   addExtension(): void {
+    this.isExtensionOn = true
     this.refreshBridge()
     const { builtExtension, extensionFolder, dir } = this.options
     copyFolder(builtExtension, extensionFolder)
@@ -67,7 +70,16 @@ export class Installation {
   }
 
   removeExtension(): void {
+    this.isExtensionOn = false
+    this.writePlace()
     for (const { folder } of this.browsers()) rmSync(join(folder, `${HOST_NAME}.json`), { force: true })
+  }
+
+  private writePlace(): void {
+    const { dir, open } = this.options
+    const path = join(dir, 'place.json')
+    writeFileSync(`${path}.new`, JSON.stringify({ socket: this.socket, isExtensionOn: this.isExtensionOn, open } satisfies BridgePlace), { mode: 0o600 })
+    renameSync(`${path}.new`, path)
   }
 
   private browsers(): { name: string; folder: string }[] {

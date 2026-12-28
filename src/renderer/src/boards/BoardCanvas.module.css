@@ -37,3 +37,5 @@
 .wave { display: flex; align-items: center; gap: 4cqw; flex: 1; min-height: 0; padding: 7cqw 5cqw; border-radius: var(--radius-control); background: var(--surface-muted); color: var(--foreground); }
 .wave svg { flex: 1; min-width: 0; height: 100%; }
 .wave .control { position: static; flex: none; background: color-mix(in oklab, var(--foreground) 10%, transparent); color: var(--foreground); backdrop-filter: none; }
+.piece[data-small] img { object-fit: none; }
+:global(html[data-theme='light']) .piece[data-fades='light'], :global(html[data-theme='dark']) .piece[data-fades='dark'] { box-shadow: 0 0 0 calc(1px * var(--inv)) var(--border-strong); }

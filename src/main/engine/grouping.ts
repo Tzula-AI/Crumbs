@@ -14,6 +14,7 @@ export interface Look {
   tags: [tag: string, share: number][]
   colors: HexColor[]
   center?: number[]
+  namedFrom?: string[]
 }
 
 interface Swatch {

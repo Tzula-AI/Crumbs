@@ -2,21 +2,23 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { screen, session, type Display, type NativeImage } from 'electron'
 import type {
-  DockView, NoteDraft, OverlayChoice, OverlayExtras, OverlayOpening, Part, PickMode, PlayingSong, Point, RawPicture, Recorded, RecordingPlan, Rect, SavedLook
+  DockView, NoteDraft, OverlayChoice, OverlayExtras, OverlayOpening, Part, PickMode, PlayingSong, Point, RawPicture, Recorded, ReadWords, RecordingPlan, Rect, SavedLook
 } from '@shared/capture'
 import type { Item, SaveInput } from '@shared/types'
 import type { Engine } from '../engine/contract'
 import { pageOfWindow, readFrontPage, readPlayingSong, type FrontPage } from '../desktop-context'
-import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround } from '../geometry'
+import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround, toPixels } from '../geometry'
 import { askForScreenPermission, mayCaptureScreen, screenSource, shootDisplay } from '../screenshot'
 import { DetectedParts } from './detected-source'
 import { lookOf } from './looks'
 import type { CaptureMemory } from './memory'
 import { Parts, type PartSource } from './parts'
+import { findVanished } from './vanished'
 import { crop, encode, thumbOf, type ScreenPicture } from './picture'
+import { RecentSaves } from './recent-saves'
 import { Surface, type SurfaceName } from './surfaces'
 import { WindowParts } from './window-source'
-import { closeDesktop } from './x11/desktop'
+import { closeDesktop, isX11Session } from './x11/desktop'
 
 const BUTTON = 72
 const DOCK = { width: 520, height: 460 }
@@ -28,10 +30,13 @@ const FLIGHT_MS = 520
 const RECORDING_LIMIT_MS = 60_000
 const FRONT_PAGE_DEADLINE_MS = 1500
 const FOCUS_SETTLE_MS = 150
+const MENU_CLOSED_MS = 260
+const STILL_CLOSED_MS = 110
 const READ_MEDIA_DEADLINE_MS = 30_000
 const NO_PAGE: FrontPage = { pageUrl: '', pageTitle: '', source: '' }
 const NOT_SAVED = 'This could not be saved.'
 
+type Problem = Extract<DockView, { view: 'problem' }>
 type Stage = 'resting' | 'opening' | 'choosing' | 'taking' | 'noting' | 'recording'
 
 export interface PageMedia {
@@ -48,11 +53,12 @@ export interface BrowserLink {
 }
 
 export interface CaptureOptions {
-  engine: Pick<Engine, 'save' | 'addPages' | 'update' | 'addToBoard' | 'moveToBin'>
+  engine: Pick<Engine, 'save' | 'addPages' | 'update' | 'addToBoard' | 'moveToBin' | 'settings' | 'wordsIn'>
   memory: CaptureMemory
   browsers: BrowserLink
   untilDone<T>(work: Promise<T>): Promise<T>
   openItem(id: string): void
+  openSettings(): void
 }
 
 interface Note {
@@ -98,10 +104,12 @@ export class Capture {
   private frontPage: Promise<FrontPage> = Promise.resolve(NO_PAGE)
   private song: Promise<PlayingSong | null> = Promise.resolve(null)
   private isFrozen = false
+  private isFreezeAskedFor = false
   private note: Note | null = null
   private pages: PageSave | null = null
   private recording: Recording | null = null
-  private saves: Promise<Item>[] = []
+  private readonly saves = new RecentSaves()
+  private waitingProblems: Problem[] = []
   private shownItem: Promise<Item> | null = null
   private showsButton = false
   private hasRecorded = false
@@ -144,6 +152,10 @@ export class Capture {
     return this.recording !== null && contents === this.dock.window.webContents
   }
 
+  ownsDock(contents: Electron.WebContents): boolean {
+    return this.dock.owns(contents)
+  }
+
   setButtonVisible(isVisible: boolean): void {
     this.showsButton = isVisible
     if (this.stage === 'resting') this.revealButton()
@@ -157,9 +169,13 @@ export class Capture {
     this.stage = 'opening'
     try {
       if (!mayCaptureScreen()) await askForScreenPermission()
-      if (!mayCaptureScreen()) return this.showProblem({ view: 'problem', problem: 'permission' })
+      if (!mayCaptureScreen()) {
+        this.stage = 'resting'
+        return this.showProblem({ view: 'problem', problem: 'permission' })
+      }
       await this.openOverlay(mode)
     } catch {
+      this.stage = 'resting'
       this.closeOverlay()
       this.showProblem({ view: 'problem', problem: 'failed', message: 'Your screen could not be read.' })
     }
@@ -176,7 +192,7 @@ export class Capture {
     if (isButtonHere) this.button.makeInvisible()
     if (mustClear) await sleep(TWO_FRAMES_MS)
 
-    this.isFrozen = false
+    this.setFrozen(false, false)
     this.openingPicture = shootDisplay(this.display)
     await this.openingPicture
     this.parts.begin(() => this.overlay.send('overlay:parts-ready'))
@@ -200,6 +216,23 @@ export class Capture {
     this.stage = 'choosing'
     memory.change({ openings: openings + 1 })
     this.findExtras(pointer)
+    void this.keepWhatVanished(opening).catch(() => {})
+  }
+
+  private async keepWhatVanished({ barCenter, buttonCenter, pageThumbs, size }: OverlayOpening): Promise<void> {
+    if (!isX11Session()) return
+    const { openingPicture, display } = this
+    const isStillChoosing = () => this.stage === 'choosing' && this.openingPicture === openingPicture && !this.isFrozen
+    const before = await openingPicture
+    await sleep(MENU_CLOSED_MS)
+    if (!isStillChoosing()) return
+    const soon = await shootDisplay(display)
+    await sleep(STILL_CLOSED_MS)
+    if (!isStillChoosing()) return
+    const later = await shootDisplay(display)
+    const bar = { x: 0, y: barCenter.y - (pageThumbs.length ? 90 : 36), width: size.width, height: pageThumbs.length ? 126 : 72 }
+    const covered = [bar, ...(buttonCenter ? [rectAround(buttonCenter, BUTTON, BUTTON)] : [])]
+    if (isStillChoosing() && findVanished(before, soon, later, covered.map((area) => toPixels(area, before.scale, before)))) this.overlay.send('overlay:freeze')
   }
 
   private findExtras(pointer: Point): void {
@@ -239,8 +272,9 @@ export class Capture {
     return { width, height, bgra }
   }
 
-  setFrozen(isFrozen: boolean): void {
+  setFrozen(isFrozen: boolean, isAskedFor: boolean): void {
     this.isFrozen = isFrozen
+    this.isFreezeAskedFor = isFrozen && isAskedFor
   }
 
   setLettersShown(isShown: boolean): void {
@@ -253,13 +287,13 @@ export class Capture {
     switch (choice.what) {
       case 'part': {
         const part = { ...choice.part, bounds: moved(choice.part.bounds, x, y) }
-        const isMedia = (part.kind === 'video' || part.kind === 'sound') && choice.mode === 'part' && !this.isFrozen && !addsPage
+        const isMedia = (part.kind === 'video' || part.kind === 'sound') && choice.mode === 'part' && !this.isFreezeAskedFor && !addsPage
         if (isMedia && await this.takeMedia(part)) return
         return this.take(part.bounds, addsPage, part, choice.mode)
       }
       case 'area':
         this.options.memory.change({ lastArea: { displayId: this.display.id, area: choice.area } })
-        return this.take(moved(choice.area, x, y), addsPage)
+        return this.take(moved(choice.area, x, y), addsPage, undefined, choice.mode)
       case 'screen':
         return this.take({ x, y, width, height }, addsPage)
       case 'song': {
@@ -285,26 +319,20 @@ export class Capture {
     this.revealButton()
     const saves = inputs.map((input) => this.remember(this.options.engine.save(input)))
     this.showTick(saves[saves.length - 1])
-    Promise.all(saves).catch((error: unknown) => this.showFailure(error))
+    for (const saving of saves) saving.catch((error: unknown) => this.showFailure(error))
   }
 
   remember(saving: Promise<Item>): Promise<Item> {
-    this.saves.push(saving)
-    saving.catch(() => this.forget(saving))
+    this.saves.add(saving)
     void this.options.untilDone(saving).catch(() => {})
     return saving
   }
 
-  private forget(saving: Promise<Item>): void {
-    this.saves = this.saves.filter((other) => other !== saving)
-  }
-
   async undoLastSave(): Promise<void> {
-    const saving = this.saves.pop()
+    const saving = this.saves.takeLast()
     if (!saving) return
     if (this.pages?.saving === saving) this.pages = null
-    await this.takeBack(saving)
-    this.overlay.send('overlay:removed')
+    if (await this.takeBack(saving)) this.overlay.send('overlay:removed')
   }
 
   leaveOverlay(): void {
@@ -312,6 +340,7 @@ export class Capture {
     this.stage = 'resting'
     this.closeOverlay()
     this.showPages()
+    this.showWaitingProblem()
     this.revealButton()
   }
 
@@ -330,7 +359,7 @@ export class Capture {
     this.closeOverlay()
     this.revealButton()
     const saving = media.save()
-    const item = this.remember(saving.then((saved) => saved.item))
+    const item = this.options.untilDone(saving.then((saved) => saved.item))
     const look: SavedLook = { look: 'picture', thumb: thumbOf(crop(picture, part.bounds)) }
     if (media.how === 'file') this.openNote(item, look)
     else saving.then(({ message }) => this.openNote(item, look, message), (error: unknown) => this.showFailure(error))
@@ -347,7 +376,9 @@ export class Capture {
       this.fly(thumb, area)
       if (addsPage) return this.addPage(thumb, encoded, () => this.savePicture(encoded, area, part, mode))
       this.openNote(this.remember(this.savePicture(encoded, area, part, mode)), { look: 'picture', thumb })
+      if (mode === 'text' && this.note) void this.readWords(this.note)
     } catch (error) {
+      this.stage = 'resting'
       this.closeOverlay()
       this.showFailure(error)
     }
@@ -378,7 +409,7 @@ export class Capture {
 
   private addPage(thumb: string, encoded: Promise<Uint8Array>, saveFirst: () => Promise<Item>): void {
     const { pages } = this
-    if (pages) this.forget(pages.saving)
+    if (pages) this.saves.forget(pages.saving)
     const saving = this.remember(pages
       ? pages.saving.then(async (item) => this.options.engine.addPages(item.id, [await encoded]))
       : saveFirst())
@@ -396,7 +427,11 @@ export class Capture {
     const { pages } = this
     if (!pages) return
     this.pages = null
-    this.leaveOverlay()
+    if (this.stage === 'choosing') {
+      this.stage = 'resting'
+      this.closeOverlay()
+      this.revealButton()
+    }
     this.showTick(pages.saving)
   }
 
@@ -413,9 +448,27 @@ export class Capture {
     this.showDock({ view: 'note', saved, message }, true)
     this.revealButton()
     saving.catch((error: unknown) => {
-      if (this.note === note) this.note = null
+      if (this.note === note) {
+        this.note = null
+        this.stage = 'resting'
+      }
       this.showFailure(error)
     })
+  }
+
+  private async readWords(note: Note): Promise<void> {
+    const { engine } = this.options
+    const tell = (words: ReadWords) => { if (this.note === note) this.dock.send('dock:words', words) }
+    try {
+      const [{ localSearch }, item] = await Promise.all([engine.settings(), note.saving])
+      if (item.type !== 'image') return
+      if (localSearch !== 'on') return tell({ state: localSearch })
+      tell({ state: 'reading' })
+      const words = (await engine.wordsIn(item.id)).trim()
+      tell(words ? { state: 'read', words } : { state: 'none' })
+    } catch {
+      tell({ state: 'failed' })
+    }
   }
 
   changeDraft(draft: NoteDraft): void {
@@ -450,13 +503,22 @@ export class Capture {
     if (!note) return
     this.note = null
     this.stage = 'resting'
-    this.forget(note.saving)
+    this.saves.forget(note.saving)
     this.showDock({ view: 'removed' }, false)
     void this.takeBack(note.saving)
   }
 
-  private async takeBack(saving: Promise<Item>): Promise<void> {
-    await this.options.untilDone(saving.then((item) => this.options.engine.moveToBin([item.id]))).catch(() => {})
+  private async takeBack(saving: Promise<Item>): Promise<boolean> {
+    const item = await saving.catch(() => null)
+    if (!item) return false
+    try {
+      await this.options.untilDone(this.options.engine.moveToBin([item.id]))
+      this.saves.forgetItem(item.id)
+      return true
+    } catch (error) {
+      this.showFailure(error)
+      return false
+    }
   }
 
   openSavedItem(): void {
@@ -466,8 +528,19 @@ export class Capture {
     }, () => {})
   }
 
+  openTextSettings(): void {
+    this.closeNote()
+    this.options.openSettings()
+  }
+
   dismissDock(): void {
     if (this.stage !== 'resting') return
+    if (this.waitingProblems.length) return this.showWaitingProblem()
+    if (this.pages) return this.showPages(false)
+    this.restDock()
+  }
+
+  private restDock(): void {
     this.dock.hideNow()
     if (!this.hasRecorded) return
     this.hasRecorded = false
@@ -540,7 +613,7 @@ export class Capture {
       isSoundOnly: !region, limitMs, hidesPointer: !!forPage,
       screen: { width: bounds.width, height: bounds.height }, region: region ?? { x: 0, y: 0, width: 1, height: 1 }
     }
-    this.dock.window.webContents.executeJavaScript('undefined', true)
+    this.dock.allowRecording()
       .then(() => this.dock.send('dock:record', plan), () => this.recordingFailed('The recording could not start.'))
   }
 
@@ -565,7 +638,8 @@ export class Capture {
     const saving = this.remember(recording.page.then((page) => this.options.engine.save({ ...result, ...page })))
     this.endRecording()
     if (recording.forPage) {
-      this.dock.hideNow()
+      this.restDock()
+      this.showWaitingProblem()
       saving.then(recording.forPage.saved, recording.forPage.failed)
     } else if (!this.isQuitting) this.openNote(saving, { look: result.kind })
     void saving.then(recording.finish, recording.finish)
@@ -577,7 +651,8 @@ export class Capture {
     recording.finish()
     this.endRecording()
     if (!recording.forPage) return this.showProblem({ view: 'problem', problem: 'failed', message })
-    this.dock.hideNow()
+    this.restDock()
+    this.showWaitingProblem()
     recording.forPage.failed(new Error(message))
   }
 
@@ -586,9 +661,13 @@ export class Capture {
     if (!recording) return
     recording.finish()
     this.endRecording()
-    this.dock.hideNow()
-    if (recording.forPage) recording.forPage.failed(new Error('Recording cancelled.'))
-    else void this.open()
+    if (!recording.forPage) {
+      this.dock.hideNow()
+      return void this.open()
+    }
+    this.restDock()
+    this.showWaitingProblem()
+    recording.forPage.failed(new Error('Recording cancelled.'))
   }
 
   private endRecording(): void {
@@ -643,19 +722,23 @@ export class Capture {
     this.showDock({ view: 'saved' }, false)
   }
 
-  private showPages(): void {
-    if (this.pages) this.showDock({ view: 'pages', thumbs: this.pages.thumbs }, true)
+  private showPages(takesFocus = true): void {
+    if (this.pages) this.showDock({ view: 'pages', thumbs: this.pages.thumbs }, takesFocus)
   }
 
   private showFailure(error: unknown): void {
     this.showProblem({ view: 'problem', problem: 'failed', message: error instanceof Error && error.message ? error.message : NOT_SAVED })
   }
 
-  private showProblem(view: Extract<DockView, { view: 'problem' }>): void {
-    if (this.stage === 'choosing' || this.stage === 'recording') return
-    if (!this.note) this.stage = 'resting'
-    this.showDock(view, false)
+  private showProblem(problem: Problem): void {
+    if (this.stage !== 'resting') return void this.waitingProblems.push(problem)
+    this.showDock(problem, false)
     this.revealButton()
+  }
+
+  private showWaitingProblem(): void {
+    const problem = this.waitingProblems.shift()
+    if (problem) this.showProblem(problem)
   }
 
   private async pageAround(area: Rect): Promise<FrontPage> {

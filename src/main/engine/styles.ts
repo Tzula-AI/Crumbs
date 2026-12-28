@@ -148,10 +148,10 @@ export class Styles {
     }
   }
 
-  accept(suggestionId: string, choice: { name: string; itemIds: readonly string[] }): Style {
-    const { description } = this.requireOpen(suggestionId)
+  accept(suggestionId: string, choice: { name: string; description: string; itemIds: readonly string[] }): Style {
+    this.requireOpen(suggestionId)
     if (!choice.itemIds.length) throw new Error('Choose at least one item.')
-    const style = this.create(choice.name, choice.itemIds, description)
+    const style = this.create(choice.name, choice.itemIds, shorten(choice.description, 500))
     this.close(suggestionId, 'accepted')
     return style
   }
@@ -198,7 +198,9 @@ export class Styles {
       const look = lookOf(items)
       if (!isSpread || !wasSeenBefore || this.isKnown(group, look, now)) continue
 
-      const { name, description } = (await this.nameWithAi(group)) ?? nameFromTags(look)
+      const shared = this.sharedRows(group)
+      const { name, description } = (await this.nameWithAi(shared)) ?? nameFromLook(lookOfRows(shared))
+      look.namedFrom = shared.map(({ id }) => id)
       db.prepare(
         `INSERT INTO style_suggestions (id, name, description, item_seqs, look, state, offered_at) VALUES (?, ?, ?, ?, ?, 'open', ?)`
       ).run(randomUUID(), name, description, JSON.stringify(group), JSON.stringify(look), now)
@@ -253,13 +255,17 @@ export class Styles {
     }))
   }
 
-  private async nameWithAi(group: readonly number[]): Promise<StyleNaming | null> {
-    const { library, media, privacy, enricher } = this.parts
+  private sharedRows(group: readonly number[]): ItemRow[] {
+    const { library } = this.parts
+    return group.flatMap((seq) => library.rowBySeq(seq) ?? []).filter((row) => library.mayAllLeave([row.id]))
+  }
+
+  private async nameWithAi(shared: readonly ItemRow[]): Promise<StyleNaming | null> {
+    const { media, privacy, enricher } = this.parts
     const client = enricher.client()
-    const shared = group.flatMap((seq) => library.rowBySeq(seq) ?? []).filter((row) => row.media_ext && library.mayAllLeave([row.id]))
     if (!client || !shared.length) return null
-    const pictured = shared.slice(0, styleRules.maxNamingPictures)
-    const { tags } = lookOf(shared.map((row) => ({ tags: JSON.parse(row.tags) as string[], colors: [], look: undefined })))
+    const pictured = shared.filter((row) => row.media_ext).slice(0, styleRules.maxNamingPictures)
+    const { tags } = lookOfRows(shared)
     try {
       return await privacy.whileShared(shared.map(({ id }) => id), async (stopped) => {
         const pictures = await Promise.all(
@@ -285,9 +291,28 @@ export class Styles {
          AND seq NOT IN (SELECT item_seq FROM style_items) ORDER BY created_at DESC, seq DESC`
       )
       .all(row.item_seqs) as { seq: number }[]
-    if (available.length >= styleRules.minItems) return { row, seqs: available.map(({ seq }) => seq) }
+    if (available.length >= styleRules.minItems) {
+      const seqs = available.map(({ seq }) => seq)
+      return { row: this.withoutPrivateWords(row, seqs), seqs }
+    }
     this.close(row.id, 'withdrawn')
     return null
+  }
+
+  private withoutPrivateWords(row: SuggestionRow, seqs: readonly number[]): SuggestionRow {
+    const { db, library } = this.parts
+    const look = JSON.parse(row.look) as Look
+    if (look.namedFrom && library.mayAllLeave(look.namedFrom)) return row
+    const shared = this.sharedRows(seqs)
+    const renamed = {
+      ...row,
+      ...nameFromLook(lookOfRows(shared)),
+      look: JSON.stringify({ ...look, namedFrom: shared.map(({ id }) => id) } satisfies Look)
+    }
+    db.prepare('UPDATE style_suggestions SET name = ?, description = ?, look = ? WHERE id = ?').run(
+      renamed.name, renamed.description, renamed.look, row.id
+    )
+    return renamed
   }
 
   private requireOpen(id: string): SuggestionRow {
@@ -321,7 +346,13 @@ export class Styles {
   }
 }
 
-function nameFromTags({ tags, colors }: Look): StyleNaming {
+function lookOfRows(rows: readonly Pick<ItemRow, 'tags' | 'palette'>[]): Look {
+  return lookOf(
+    rows.map(({ tags, palette }) => ({ tags: JSON.parse(tags) as string[], colors: JSON.parse(palette) as HexColor[], look: undefined }))
+  )
+}
+
+function nameFromLook({ tags, colors }: Look): StyleNaming {
   const top = tags.slice(0, 3).map(([tag]) => tag)
   const firstTwo = top.slice(0, 2)
   const words = firstTwo.some((tag) => tag.includes(' ')) ? top[0] : firstTwo.join(' ')

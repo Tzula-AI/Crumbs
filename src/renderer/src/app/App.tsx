@@ -16,6 +16,7 @@ import { useIncoming } from './incoming'
 import { LIBRARY_HOME, navigate, useRoute } from './route'
 import { Sidebar } from './Sidebar'
 import { sound } from './sound'
+import { saveUnfinished } from './unsaved'
 import styles from './App.module.css'
 
 function useTheme() {
@@ -49,12 +50,14 @@ function Shell() {
       if (event.key === ',') { event.preventDefault(); navigate({ settings: true }) }
     }
     window.addEventListener('keydown', onKey)
-    const stop = window.crumbs.onNavigateRequest(to => {
+    const stopSaving = window.crumbs.onLeaving(saveUnfinished)
+    const stop = window.crumbs.onNavigateRequest(async to => {
+      await saveUnfinished()
       if (to.view === 'search') focusSearch()
       else if (to.view === 'settings') navigate({ settings: true })
       else if (to.view === 'item') navigate({ ...LIBRARY_HOME, item: to.id, settings: false })
     })
-    return () => { window.removeEventListener('keydown', onKey); stop() }
+    return () => { window.removeEventListener('keydown', onKey); stop(); stopSaving() }
   }, [])
 
   const drop = dragging && <div className={styles.drop} aria-hidden="true"><p>{board ? `Drop to add to ${board.name}` : 'Drop to save'}</p></div>

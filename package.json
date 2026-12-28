@@ -13,8 +13,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:app": "npm run build && node e2e/run.mjs",
+    "test:plain": "npm run build && node e2e/plain.mjs",
     "test:extension": "npm run build && node e2e/extension.mjs",
-    "mac": "scripts/pack-mac.sh"
+    "mac": "scripts/pack-mac.sh",
+    "linux": "scripts/pack-linux.sh"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",

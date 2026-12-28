@@ -17,52 +17,80 @@ interface SurfaceOptions {
 const FADE_OUT_FRAMES_MS = 60
 const NATIVE_TYPE = { darwin: 'panel', linux: 'toolbar' } as Record<string, string | undefined>
 
+interface Page {
+  window: BrowserWindow
+  isLoaded: boolean
+  loading: Promise<void>
+}
+
 export class Surface {
-  readonly window: BrowserWindow
+  private page: Page
+  private freshPage: Page | null = null
   private hiding: NodeJS.Timeout | undefined
   private isShown = false
-  private isLoaded = false
-  private isRestarting = false
-  private loading: Promise<void>
 
-  constructor(private readonly name: SurfaceName, options: SurfaceOptions) {
-    const { width, height, focusable } = options
+  constructor(private readonly name: SurfaceName, private readonly options: SurfaceOptions) {
+    this.page = this.openPage()
+  }
+
+  get window(): BrowserWindow {
+    return this.page.window
+  }
+
+  private openPage(): Page {
+    const { width, height, focusable, mayClose, onCloseRequest, onCrash } = this.options
     const type = NATIVE_TYPE[process.platform]
-    this.window = new BrowserWindow({
+    const window = new BrowserWindow({
       width, height, focusable, show: false, frame: false, transparent: true, hasShadow: false, resizable: false,
       maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, enableLargerThanScreen: true,
       acceptFirstMouse: true, backgroundColor: '#00000000', title: 'Crumbs capture', ...(type ? { type } : {}),
       webPreferences: { ...securePreferences, preload: join(import.meta.dirname, '../preload/index.cjs'), backgroundThrottling: false }
     })
-    this.window.setAlwaysOnTop(true, 'screen-saver')
-    this.window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
-    this.window.on('close', (event) => {
-      if (options.mayClose()) return
+    window.setAlwaysOnTop(true, 'screen-saver')
+    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    window.on('close', (event) => {
+      if (mayClose()) return
       event.preventDefault()
-      options.onCloseRequest()
+      onCloseRequest()
     })
-    keepOnOwnPages(this.window)
-    this.window.webContents.on('render-process-gone', () => {
-      if (options.mayClose()) return
-      if (!this.isRestarting) {
-        this.hideNow()
-        options.onCrash()
-      }
-      this.isRestarting = false
-      this.loading = this.load()
+    keepOnOwnPages(window)
+    const page: Page = { window, isLoaded: false, loading: Promise.resolve() }
+    const load = async () => {
+      page.isLoaded = false
+      await loadPage(window, 'capture', this.name).catch(() => {})
+      page.isLoaded = true
+    }
+    window.webContents.on('render-process-gone', () => {
+      if (mayClose() || window.isDestroyed()) return
+      page.loading = load()
+      if (this.page !== page) return
+      this.hideNow()
+      onCrash()
     })
-    this.loading = this.load()
-  }
-
-  private async load(): Promise<void> {
-    this.isLoaded = false
-    await loadPage(this.window, 'capture', this.name).catch(() => {})
-    this.isLoaded = true
+    page.loading = load()
+    return page
   }
 
   freeMemory(): void {
-    this.isRestarting = true
-    this.window.webContents.forcefullyCrashRenderer()
+    if (this.freshPage || this.options.mayClose()) return
+    const fresh = this.openPage()
+    this.freshPage = fresh
+    void fresh.loading.then(() => this.useFreshPage())
+  }
+
+  private useFreshPage(): void {
+    const { freshPage, page: old } = this
+    if (!freshPage?.isLoaded || this.isShown || this.options.mayClose()) return
+    clearTimeout(this.hiding)
+    this.freshPage = null
+    this.page = freshPage
+    old.window.destroy()
+  }
+
+  async allowRecording(): Promise<void> {
+    const { page } = this
+    if (!page.isLoaded) await page.loading
+    await page.window.webContents.executeJavaScript('undefined', true)
   }
 
   get isVisible(): boolean {
@@ -93,7 +121,9 @@ export class Surface {
     this.window.setOpacity(0)
     clearTimeout(this.hiding)
     this.hiding = setTimeout(() => {
-      if (!this.window.isDestroyed()) this.window.hide()
+      if (this.window.isDestroyed()) return
+      this.window.hide()
+      this.useFreshPage()
     }, FADE_OUT_FRAMES_MS)
   }
 
@@ -102,18 +132,25 @@ export class Surface {
     this.isShown = false
     this.window.setOpacity(0)
     this.window.hide()
+    this.useFreshPage()
   }
 
   send(channel: string, value?: unknown): void {
-    if (this.window.isDestroyed()) return
-    if (this.isLoaded) return this.window.webContents.send(channel, value)
-    void this.loading.then(() => {
-      if (!this.window.isDestroyed()) this.window.webContents.send(channel, value)
+    const { page } = this
+    if (page.window.isDestroyed()) return
+    if (page.isLoaded) return page.window.webContents.send(channel, value)
+    void page.loading.then(() => {
+      if (!page.window.isDestroyed()) page.window.webContents.send(channel, value)
     })
+  }
+
+  owns(contents: Electron.WebContents): boolean {
+    return !this.window.isDestroyed() && this.window.webContents === contents
   }
 
   destroy(): void {
     clearTimeout(this.hiding)
+    this.freshPage?.window.destroy()
     this.window.destroy()
   }
 }

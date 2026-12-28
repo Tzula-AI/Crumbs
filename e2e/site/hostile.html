@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hostile</title>
+<style>body { margin: 0; height: 2000px; background: #fff; } div { opacity: .99 !important; }</style>
+<form><input name="title" value="clobbered"></form>
+<img id="photo" src="photo.png" style="position: absolute; left: 560px; top: 330px; width: 320px; height: 200px">
+<script>
+  window.seen = { keys: [], shadows: 0, messages: 0, frames: 0, own: 0 }
+  customElements.define('crumbs-mark', class extends HTMLElement { constructor() { super(); this.inside = this.attachInternals() } })
+  const attach = Element.prototype.attachShadow
+  Element.prototype.attachShadow = function (options) { seen.shadows++; return attach.call(this, { ...options, mode: 'open' }) }
+  for (const name of ['keydown', 'keypress', 'keyup', 'input', 'beforeinput']) window.addEventListener(name, (event) => event.isTrusted && seen.keys.push(event.key ?? event.data), true)
+  window.addEventListener('message', () => seen.messages++)
+  window.host = () => [...document.documentElement.children].find((element) => element.hasAttribute('popover'))
+  window.attack = () => {
+    const found = host()
+    let opened = 'closed'
+    try { opened = String(found.attachInternals().shadowRoot) } catch {}
+    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'keydown', 'submit']) found.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, clientX: 700, clientY: 400 }))
+    found.click()
+    const address = performance.getEntriesByType('resource').map(({ name }) => name).find((name) => name.startsWith('chrome-extension:'))
+    for (const source of [address, 'chrome-extension://ncgnajpbkkcggjcmgpohpmdggbaaldlg/panel.html'].filter(Boolean)) {
+      const frame = document.createElement('iframe')
+      frame.src = source
+      frame.className = 'copied'
+      frame.onload = () => frame.contentWindow.postMessage({ crumbsPanel: 'guess' }, '*')
+      document.body.append(frame)
+    }
+    return { opened, shadowRoot: String(found.shadowRoot), children: found.childNodes.length, html: found.outerHTML, frames: window.length, address: address ?? '' }
+  }
+</script>

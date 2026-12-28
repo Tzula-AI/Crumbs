@@ -23,6 +23,8 @@ import { screenPermission } from './screenshot'
 import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
 
 const QUIT_DEADLINE_MS = 8000
+const LAST_STEP_MS = 1500
+const PAGE_SAVE_LIMIT_MS = 2000
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 
 if (process.env['CRUMBS_USER_DATA']) app.setPath('userData', process.env['CRUMBS_USER_DATA'])
@@ -39,15 +41,24 @@ let tray: Tray | null = null
 let trayMenu: Menu | null = null
 let quitting = false
 let isSettled = false
+let opensAgain = false
 const workInProgress = new Set<Promise<unknown>>()
+
+function reopen(): void {
+  if (quitting) opensAgain = true
+  else showLibrary()
+}
 
 function showLibrary(): BrowserWindow {
   if (!library || library.isDestroyed()) {
     library = createLibraryWindow()
     library.on('close', (event) => {
-      if (quitting || process.platform !== 'darwin') return
+      if (quitting) return
       event.preventDefault()
-      hideLibrary()
+      const closing = library
+      if (process.platform === 'darwin') hideLibrary()
+      const saved = untilDone(finishEdits(closing))
+      if (process.platform !== 'darwin') void saved.then(() => closing?.destroy())
     })
     library.on('closed', () => (library = null))
   } else {
@@ -58,6 +69,21 @@ function showLibrary(): BrowserWindow {
   return library
 }
 
+async function finishEdits(window: BrowserWindow | null): Promise<void> {
+  if (!window || window.isDestroyed() || window.webContents.isCrashed()) return
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const answered = (event: Electron.IpcMainEvent) => {
+    if (event.sender === window.webContents) resolve()
+  }
+  ipcMain.on('library:left', answered)
+  window.once('closed', () => resolve())
+  const limit = setTimeout(resolve, PAGE_SAVE_LIMIT_MS)
+  window.webContents.send('library:leaving')
+  await promise
+  clearTimeout(limit)
+  ipcMain.off('library:left', answered)
+}
+
 function hideLibrary(): void {
   if (!library?.isFullScreen()) return library?.hide()
   library.once('leave-full-screen', () => library?.hide())
@@ -65,6 +91,7 @@ function hideLibrary(): void {
 }
 
 function navigate(to: { view: 'search' | 'settings' } | { view: 'item'; id: string }): void {
+  if (quitting) return
   const { webContents } = showLibrary()
   if (webContents.isLoading()) webContents.once('did-finish-load', () => webContents.send('library:navigate', to))
   else webContents.send('library:navigate', to)
@@ -88,6 +115,12 @@ function handle(channel: string, run: (...args: never[]) => unknown): void {
 function on(channel: string, run: (...args: never[]) => void): void {
   ipcMain.on(channel, (event, ...args) => {
     if (event.senderFrame && isOwnPage(event.senderFrame.url)) run(...(args as never[]))
+  })
+}
+
+function onDock(channel: string, run: (...args: never[]) => void): void {
+  ipcMain.on(channel, (event, ...args) => {
+    if (event.senderFrame && isOwnPage(event.senderFrame.url) && capture.ownsDock(event.sender)) run(...(args as never[]))
   })
 }
 
@@ -236,7 +269,7 @@ function connectPages(): void {
   on('capture:finish-pages', () => capture.finishPages())
   handle('overlay:parts', (point: Point, mode: PickMode) => capture.partsAt(point, mode))
   handle('overlay:picture', () => capture.picture())
-  on('overlay:frozen', (isFrozen: boolean) => capture.setFrozen(isFrozen))
+  on('overlay:frozen', (isFrozen: boolean, isAskedFor: boolean) => capture.setFrozen(isFrozen, isAskedFor))
   on('overlay:save', (choice: OverlayChoice, addsPage: boolean) => void capture.choose(choice, addsPage))
   on('overlay:dropped', (inputs: SaveInput[]) => capture.saveDropped(inputs))
   on('overlay:record', (region: Rect | null) => capture.record(region))
@@ -244,18 +277,19 @@ function connectPages(): void {
   on('overlay:undo', () => void capture.undoLastSave())
   on('overlay:letters', (isShown: boolean) => capture.setLettersShown(isShown))
   on('overlay:close', () => capture.leaveOverlay())
-  on('dock:solid', (areas: Rect[]) => capture.setSolidAreas(areas))
-  on('dock:over-solid', (isOver: boolean) => capture.setPointerOverSolid(isOver))
-  on('dock:recording-started', () => capture.recordingStarted())
-  on('dock:recorded', (result: Recorded) => capture.recorded(result))
-  on('dock:recording-failed', (message: string) => capture.recordingFailed(message))
-  on('dock:cancel-recording', () => capture.cancelRecording())
-  on('dock:hide-recorder', () => capture.hideRecorder())
-  on('dock:draft', (draft: NoteDraft) => capture.changeDraft(draft))
-  on('dock:close-note', () => capture.closeNote())
-  on('dock:undo', () => capture.undoSave())
-  on('dock:open-item', () => capture.openSavedItem())
-  on('dock:dismiss', () => capture.dismissDock())
+  onDock('dock:solid', (areas: Rect[]) => capture.setSolidAreas(areas))
+  onDock('dock:over-solid', (isOver: boolean) => capture.setPointerOverSolid(isOver))
+  onDock('dock:recording-started', () => capture.recordingStarted())
+  onDock('dock:recorded', (result: Recorded) => capture.recorded(result))
+  onDock('dock:recording-failed', (message: string) => capture.recordingFailed(message))
+  onDock('dock:cancel-recording', () => capture.cancelRecording())
+  onDock('dock:hide-recorder', () => capture.hideRecorder())
+  onDock('dock:draft', (draft: NoteDraft) => capture.changeDraft(draft))
+  onDock('dock:close-note', () => capture.closeNote())
+  onDock('dock:undo', () => capture.undoSave())
+  onDock('dock:open-item', () => capture.openSavedItem())
+  onDock('dock:text-settings', () => capture.openTextSettings())
+  onDock('dock:dismiss', () => capture.dismissDock())
   handle('button:save', async (inputs: SaveInput[]) => void (await Promise.all(inputs.map((input) => capture.remember(engine.save(input))))))
   on('button:move', (dx: number, dy: number) => capture.moveButtonBy(dx, dy))
   on('button:moved', () => capture.finishMovingButton())
@@ -283,7 +317,7 @@ async function start(): Promise<void> {
     openInBrowser,
     secrets: { encrypt: sealKey, decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed)) },
     onLibraryChange: () => {
-      if (library && !library.isDestroyed()) library.webContents.send('library:changed')
+      if (!quitting && library && !library.isDestroyed()) library.webContents.send('library:changed')
     }
   })
   warmUpDecoder()
@@ -296,7 +330,8 @@ async function start(): Promise<void> {
     browsers: connect.browsers,
     memory: new CaptureMemory(join(app.getPath('userData'), 'capture.json')),
     untilDone,
-    openItem: (id) => navigate({ view: 'item', id })
+    openItem: (id) => navigate({ view: 'item', id }),
+    openSettings: () => navigate({ view: 'settings' })
   })
   connectPages()
   applySettings(await engine.settings())
@@ -341,9 +376,9 @@ function createConnect(): Connect {
       addToBoard: (id, boardId) => engine.addToBoard(boardId, [id]),
       createBoard: (name) => engine.createBoard(name),
       moveToBin: (id) => engine.moveToBin([id]),
-      boards: () => engine.boards(),
-      coverOf: (address) => {
-        const thumb = engine.mediaFile('thumb', address.split('/').at(-1) ?? '')
+      library: engine,
+      coverOf: (id) => {
+        const thumb = engine.mediaFile('thumb', id)
         const picture = thumb && nativeImage.createFromPath(thumb.path)
         return picture && !picture.isEmpty() ? `data:image/jpeg;base64,${picture.resize({ width: 44 }).toJPEG(80).toString('base64')}` : ''
       },
@@ -373,25 +408,30 @@ async function settle(): Promise<void> {
 
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
-  app.on('second-instance', showLibrary)
-  app.on('activate', showLibrary)
+  app.on('second-instance', reopen)
+  app.on('activate', reopen)
   app.on('window-all-closed', () => {})
   app.on('before-quit', (event) => {
-    quitting = true
-    if (!isSettled) capture?.finishForQuit()
-    if (!workInProgress.size) return void engine?.close()
+    if (isSettled) return
     event.preventDefault()
+    if (quitting) return
+    quitting = true
+    capture?.finishForQuit()
+    void untilDone(finishEdits(library))
     const deadline = new Promise((done) => setTimeout(done, QUIT_DEADLINE_MS))
-    void Promise.race([settle(), deadline]).then(() => {
-      workInProgress.clear()
+    const finished = settle().then(() => engine?.close()).catch((error) => console.error('Crumbs did not close cleanly:', plainMessage(error)))
+    void Promise.race([finished, deadline]).then(() => {
       isSettled = true
+      if (opensAgain) app.relaunch()
+      setTimeout(() => app.exit(0), LAST_STEP_MS)
+      capture?.destroy()
+      for (const window of BrowserWindow.getAllWindows()) window.destroy()
       app.quit()
     })
   })
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
     connect?.stop()
-    capture?.destroy()
     closeDecoder()
   })
   app.whenReady().then(start).catch((error) => {

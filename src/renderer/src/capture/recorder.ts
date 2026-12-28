@@ -50,7 +50,7 @@ function recordSound(source: MediaStream): Recorder {
     async stop() {
       const { bytes, durationMs } = finishWebm(await recording.finish())
       close()
-      const { waveform } = await readSound(bytes)
+      const { waveform } = await readSound(new Blob([bytes], { type: 'audio/webm' }))
       return { kind: 'sound', bytes, mime: 'audio/webm', durationMs, waveform }
     }
   }

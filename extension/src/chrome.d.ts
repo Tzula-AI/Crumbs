@@ -3,6 +3,8 @@ interface ChromeEvent<T extends (...args: never[]) => unknown> {
 }
 
 interface ChromePort {
+  name: string
+  sender?: ChromeSender
   postMessage(message: unknown): void
   disconnect(): void
   onMessage: ChromeEvent<(message: unknown) => void>
@@ -31,6 +33,7 @@ interface ChromeSender {
   id?: string
   tab?: ChromeTab
   frameId?: number
+  origin?: string
 }
 
 interface ChromeTarget {
@@ -57,6 +60,9 @@ declare const chrome: {
     id: string
     lastError?: { message?: string }
     connectNative(host: string): ChromePort
+    connect(options: { name: string }): ChromePort
+    getURL(path: string): string
+    onConnect: ChromeEvent<(port: ChromePort) => void>
     sendMessage(message: unknown): Promise<unknown>
     onMessage: ChromeEvent<(message: unknown, sender: ChromeSender, reply: (answer: unknown) => void) => boolean | void>
     onInstalled: ChromeEvent<() => void>
@@ -69,7 +75,7 @@ declare const chrome: {
     onRemoved: ChromeEvent<() => void>
   }
   scripting: {
-    executeScript<T>(what: { target: ChromeTarget; files: string[] } | { target: ChromeTarget; world: 'MAIN'; func: () => T }): Promise<{ result?: T }[]>
+    executeScript<T>(what: { target: ChromeTarget; files: string[] } | { target: ChromeTarget; func: () => T }): Promise<{ result?: T }[]>
     getRegisteredContentScripts(filter: { ids: string[] }): Promise<ChromeContentScript[]>
     registerContentScripts(scripts: ChromeContentScript[]): Promise<void>
     unregisterContentScripts(filter: { ids: string[] }): Promise<void>

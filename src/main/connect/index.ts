@@ -4,7 +4,7 @@ import type { AgentConnection, ExtensionStatus, Item, SaveInput } from '@shared/
 import { ACCESS_OFF } from '../../bridge/mcp'
 import type { AgentAccess } from '../../bridge/tools'
 import { LibraryDesk, type DeskOptions } from './agent-desk'
-import { AgentHttp, hashOf, MCP_PATH, newToken } from './agent-http'
+import { AddressTaken, AgentHttp, hashOf, MCP_PATH, newToken } from './agent-http'
 import { Browsers, type BrowserActions } from './browsers'
 import { Installation, type InstallOptions } from './install'
 import { BridgeServer, type Guest } from './server'
@@ -34,6 +34,7 @@ export class Connect {
   private readonly leaveExtension = new Set<() => void>()
   private readonly agentLines = new Set<Line>()
   private access: AgentAccess = 'off'
+  private httpProblem = ''
 
   constructor(private readonly options: ConnectOptions) {
     const { userData, engine, actions } = options
@@ -87,7 +88,7 @@ export class Connect {
       claudeCommand: `claude mcp add --scope user crumbs -- ${inShell(command)}`,
       codexCommand: `codex mcp add crumbs -- ${inShell(command)}`,
       config: JSON.stringify({ mcpServers: { crumbs: { command, args: [] } } }, null, 2),
-      http: { isOn: isHttpOn, address: `http://127.0.0.1:${httpPort}${MCP_PATH}`, hasToken: tokenHash !== '' }
+      http: { isOn: isHttpOn, address: `http://127.0.0.1:${httpPort}${MCP_PATH}`, hasToken: tokenHash !== '', problem: this.httpProblem }
     }
   }
 
@@ -108,6 +109,7 @@ export class Connect {
   async revokeAgentToken(): Promise<AgentConnection> {
     await this.store.change({ tokenHash: '' })
     this.http.forgetAgents()
+    await this.followHttp()
     return this.agentConnection()
   }
 
@@ -120,10 +122,16 @@ export class Connect {
   }
 
   private async followHttp(): Promise<void> {
-    const { isHttpOn, httpPort } = this.store.current
+    const { isHttpOn, httpPort, tokenHash } = this.store.current
+    this.httpProblem = ''
     if (!isHttpOn || this.access === 'off') return this.http.stop()
-    const port = await this.http.start(httpPort)
-    if (port !== httpPort) await this.store.change({ httpPort: port })
+    try {
+      const port = await this.http.start(httpPort, !tokenHash)
+      if (port !== httpPort) await this.store.change({ httpPort: port })
+    } catch (error) {
+      if (!(error instanceof AddressTaken)) throw error
+      this.httpProblem = error.message
+    }
   }
 
   private welcome(hello: Hello, leave: () => void): Guest {

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright'
+import { startLevel } from '../src/renderer/src/capture/levels.ts'
 import { boxesAt, detectBoxes, sharedShare } from '../src/main/capture/detect.ts'
 
 const SIZE = { width: 1440, height: 900 }
@@ -43,6 +44,7 @@ const readParts = () => {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined })
 const total = {}
+const firstPick = [0, 0]
 for (const address of pages) {
   const page = await browser.newPage({ viewport: SIZE })
   await page.goto(address, { waitUntil: 'load', timeout: 30_000 }).catch(() => {})
@@ -60,6 +62,11 @@ for (const address of pages) {
   for (const part of parts) {
     const isFound = POINTS.some(([across, down]) =>
       boxesAt(boxes, part.x + part.width * across, part.y + part.height * down).some((box) => sharedShare(box, part) >= GOOD_MATCH))
+    if (part.kind === 'button') {
+      const levels = boxesAt(boxes, part.x + part.width / 2, part.y + part.height / 2)
+      firstPick[1]++
+      if (levels.length && sharedShare(levels[startLevel(levels)], part) >= GOOD_MATCH) firstPick[0]++
+    }
     for (const counts of [(tally[part.kind] ??= [0, 0]), (total[part.kind] ??= [0, 0])]) {
       counts[1]++
       if (isFound) counts[0]++
@@ -69,4 +76,5 @@ for (const address of pages) {
 }
 const [found, all] = Object.values(total).reduce(([a, b], [c, d]) => [a + c, b + d], [0, 0])
 console.log('Total', Object.entries(total).map(([kind, [hits, count]]) => `${kind} ${hits}/${count}`).join(', '), `overall ${found}/${all}`)
+console.log(`A click in the middle of a button takes the button: ${firstPick[0]}/${firstPick[1]}`)
 await browser.close()

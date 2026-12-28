@@ -58,3 +58,6 @@ button.soundWave:hover { background: color-mix(in oklab, var(--surface-muted), v
 @media (prefers-reduced-motion: reduce) { .tile :is(.picture, .artwork, .soundWave) { transition: none; } }
 .tile:is([data-kind='note'], [data-kind='link'], [data-kind='file'], [data-kind='sound']) .status { top: auto; left: auto; right: var(--space-2); bottom: var(--space-2); }
 .tile[data-kind='sound'] .status { bottom: calc(100% - 88px); }
+.surface { display: grid; place-items: center; width: 100%; height: 100%; border-radius: inherit; background: var(--surface-muted); overflow: hidden; }
+.whole { flex: none; max-width: 100%; border-radius: 4px; }
+:global(html[data-theme='light']) :is(.picture, .whole)[data-fades='light'], :global(html[data-theme='dark']) :is(.picture, .whole)[data-fades='dark'] { outline: 1px solid var(--border-strong); outline-offset: -1px; }

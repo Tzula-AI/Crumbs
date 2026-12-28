@@ -1,14 +1,18 @@
+import { watch } from 'node:fs'
 import { connect, type Socket } from 'node:net'
-import { EXTENSION_ID } from '../shared/bridge'
+import { EXTENSION_ID, type BridgePlace } from '../shared/bridge'
 import { frame, FrameReader } from './framing'
 import { openCrumbs, readPlace } from './place'
 
-const RETRY_MS = 1000
+const NEWS_SETTLES_MS = 100
+const SLOW_RETRY_MS = 30_000
 const LONGEST_COMMAND = 64
 
 if (process.argv[2] !== `chrome-extension://${EXTENSION_ID}/`) process.exit(1)
 
 let app: Socket | null = null
+let joining: Socket | null = null
+let retrying: NodeJS.Timeout | undefined
 let wasOpen: boolean | null = null
 
 function forward(to: NodeJS.WritableStream, body: Buffer): boolean {
@@ -23,15 +27,24 @@ function report(isOpen: boolean): void {
   wasOpen = isOpen
 }
 
-function join(): void {
-  let place
+function placeUnlessOff(): BridgePlace | null {
+  let place: BridgePlace
   try {
     place = readPlace()
   } catch {
-    report(false)
-    return void setTimeout(join, RETRY_MS)
+    return null
   }
+  if (!place.isExtensionOn) process.exit(0)
+  return place
+}
+
+function join(): void {
+  clearTimeout(retrying)
+  const place = placeUnlessOff()
+  if (!place) return report(false)
+  if (joining) return
   const socket = connect(place.socket)
+  joining = socket
   socket.on('connect', () => {
     app = socket
     report(true)
@@ -51,9 +64,16 @@ function join(): void {
   socket.on('error', () => {})
   socket.on('close', () => {
     app = null
+    joining = null
+    placeUnlessOff()
     report(false)
-    setTimeout(join, RETRY_MS)
+    soon(SLOW_RETRY_MS)
   })
+}
+
+function soon(ms: number): void {
+  clearTimeout(retrying)
+  retrying = setTimeout(join, ms)
 }
 
 const reader = new FrameReader((body) => {
@@ -71,4 +91,7 @@ const reader = new FrameReader((body) => {
 process.stdin.on('data', (bytes: Buffer) => reader.push(bytes))
 process.stdin.on('end', () => process.exit(0))
 process.stdout.on('error', () => process.exit(0))
+watch(process.env['CRUMBS_BRIDGE'] ?? '', (_event, name) => {
+  if (name === 'place.json' || (name === 'app.sock' && !app)) soon(NEWS_SETTLES_MS)
+}).on('error', () => {})
 join()

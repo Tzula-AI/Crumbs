@@ -68,7 +68,7 @@ export function AgentDetails() {
     <Copyable label="Codex" text={connection.codexCommand} />
     <Copyable label="Cursor, Kiro and others" text={connection.config} />
     <Switch label="Use from another computer" checked={http.isOn} onCheckedChange={isOn => { setToken(''); void window.crumbs.setAgentHttpOn(isOn).then(changed, failed) }} />
-    {problem && <p className={styles.problem} role="alert">{problem}</p>}
+    {(problem || http.problem) && <p className={styles.problem} role="alert">{problem || http.problem}</p>}
     {http.isOn && <>
       <Copyable label="Address" text={http.address} />
       {token && <>

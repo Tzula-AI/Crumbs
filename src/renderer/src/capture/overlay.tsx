@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom'
 import { Button } from '@/components/arc/button/button'
 import type { Flight, OverlayExtras, OverlayOpening, Part, PickMode, Point, Rect, Size } from '@shared/capture'
 import { readDropped } from './dropped'
+import { startLevel } from './levels'
 import { CrumbsMark } from './mark'
 import { colorAt, paletteIn, toPixels, type Pixels } from './pixels'
 
@@ -119,11 +120,14 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
       const current = shown.current
       if (question !== asked.current) return
       if (levels[0]?.id === current?.levels[0]?.id && levels.length === current?.levels.length) return
-      show(levels.length ? { levels, index: 0, showsTrail: false } : null)
+      show(levels.length ? { levels, index: startLevel(levels), showsTrail: false } : null)
     })
   }
 
   useEffect(() => { lookAt(opening.pointer, opening.mode) }, [])
+  const freezeNow = useRef(() => {})
+  freezeNow.current = () => { if (!isFrozen && !press.current) void freeze(false) }
+  useEffect(() => overlay.onFreeze(() => freezeNow.current()), [])
   const lookAgain = useRef(() => {})
   lookAgain.current = () => { if (!press.current && !shown.current?.showsTrail) lookAt(pointer, mode) }
   useEffect(() => overlay.onPartsReady(() => lookAgain.current()), [])
@@ -134,10 +138,10 @@ function Chooser({ opening, extras }: { opening: OverlayOpening; extras: Overlay
     return () => clearTimeout(timer)
   }, [wasRemoved])
 
-  const freeze = async () => {
+  const freeze = async (isAskedFor = true) => {
     if (!isFrozen) await load()
     setFrozen(!isFrozen)
-    overlay.setFrozen(!isFrozen)
+    overlay.setFrozen(!isFrozen, isAskedFor)
   }
 
   const use = (tool: Tool, addsPage = false) => {

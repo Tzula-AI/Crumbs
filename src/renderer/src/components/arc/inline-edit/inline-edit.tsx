@@ -8,6 +8,7 @@ import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } fr
 import type { TargetAndTransition, Variants } from "motion/react";
 import { Tick02Icon, AlertCircleIcon, PencilEdit02Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import { Icon } from "../lib/icons";
+import { holdUnsaved } from "@/app/unsaved";
 import { motionTokensV2 as motionTokens } from "../lib/motion-tokens";
 import styles from "./inline-edit.module.css";
 
@@ -269,6 +270,13 @@ export function InlineEdit({ value, onSave, label, validate, placeholder = "", m
       later(() => setFlash(current => current === "off" ? null : current), 2000);
     });
   }
+
+  const saveUnfinishedDraft = useEffectEvent(async () => {
+    const next = clean(draft);
+    if (editing && next !== shown && !validate?.(next)) await onSave(next);
+  });
+  useEffect(() => editing ? holdUnsaved(() => saveUnfinishedDraft()) : undefined, [editing]);
+  useEffect(() => () => void saveUnfinishedDraft().catch(() => undefined), []);
 
   function cancel() {
     setEditing(false);

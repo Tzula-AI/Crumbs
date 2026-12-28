@@ -24,7 +24,8 @@ const site = createServer(async (request, response) => {
   const file = path === '/feed.html' ? join(root, 'test/extension/feed.html') : join(import.meta.dirname, 'site', path)
   const found = await stat(file).catch(() => null)
   if (!found?.isFile()) return response.writeHead(404).end()
-  response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Content-Length': found.size })
+  const strict = { 'Content-Security-Policy': "default-src 'self' 'unsafe-inline'; frame-src chrome-extension:", 'Cross-Origin-Embedder-Policy': 'require-corp' }
+  response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Content-Length': found.size, ...(path === '/hostile.html' ? strict : {}) })
   createReadStream(file).pipe(response)
 })
 await new Promise((done) => site.listen(0, '127.0.0.1', done))
@@ -172,7 +173,7 @@ try {
     desktop.input('click', 1)
     await closeNote()
     const item = await savedAfter(before)
-    assert.deepEqual([item.type, item.title, item.url, item.source], ['component', 'Card from Perch', `${origin}/feed.html`, 'Perch'])
+    assert.deepEqual([item.type, item.title, item.url, item.source], ['component', 'Who to follow Noor Haddad Follow Pim de Wit Follow Bad <b>', `${origin}/feed.html`, 'Perch'])
     assert.deepEqual([item.width, item.height], [Math.round(corner.box.width), Math.round(corner.box.height)])
     const { width, rgba } = await pixelsOf(item.image)
     const colour = (x, y) => rgba.slice((Math.round(y) * width + Math.round(x)) * 4, (Math.round(y) * width + Math.round(x)) * 4 + 3)
@@ -260,19 +261,111 @@ try {
     await sleep(2500)
   })
 
-  await step('a streamed video is played from the start and recorded once', async () => {
+  await step('a hostile page learns nothing from the mark and can not press it', async () => {
+    await library.evaluate(async () => {
+      const canvas = new OffscreenCanvas(60, 40)
+      canvas.getContext('2d').fillRect(0, 0, 60, 40)
+      const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())
+      const secret = await window.crumbs.save({ kind: 'image', bytes, isPrivate: true })
+      const open = await window.crumbs.save({ kind: 'image', bytes })
+      await window.crumbs.createBoard('Secret board', [secret.id])
+      await window.crumbs.createBoard('Open board', [secret.id, open.id])
+    })
+    await page.goto(`${origin}/hostile.html`)
+    await sleep(500)
+    const before = await countOf()
+    const places = async () => {
+      const { box, x, y } = await pointAt('#photo')
+      return { over: { x, y }, mark: { x: Math.round(x + box.width / 2 - 25), y: Math.round(y - box.height / 2 + 25) } }
+    }
+    const tricks = [
+      { name: 'made invisible', shift: 0, play: "host().style.setProperty('opacity', '0', 'important')", undo: "host()?.style.removeProperty('opacity')" },
+      { name: 'moved under the pointer', shift: 60, play: "host().style.setProperty('left', '-60px', 'important')", undo: "host()?.style.setProperty('left', '0', 'important')" }
+    ]
+    for (const { name, shift, play, undo } of tricks) {
+      const { over, mark } = await places()
+      await moveTo(over)
+      await sleep(500)
+      await page.evaluate(play)
+      await moveTo({ x: mark.x - shift, y: mark.y })
+      await sleep(500)
+      desktop.input('click', 1)
+      await sleep(700)
+      await page.evaluate(undo)
+      assert.equal(await countOf(), before, name)
+      await moveTo({ x: over.x - 400, y: over.y })
+      await sleep(700)
+    }
+
+    const { over, mark } = await places()
+    await moveTo(over)
+    await sleep(500)
+    await moveTo(mark)
+    await sleep(300)
+    desktop.input('click', 1)
+    const item = await savedAfter(before)
+    assert.deepEqual([item.type, item.title, item.url], ['image', 'Hostile', `${origin}/hostile.html`])
+    await sleep(500)
+    desktop.input('type', 'my own words')
+    await sleep(300)
+    const attacked = await page.evaluate(() => window.attack())
+    const panels = () => page.frames().filter((frame) => frame.url().includes('/panel.html'))
+    const panel = await until('panel', async () => {
+      for (const frame of panels()) if (await frame.locator('.board').count().catch(() => 0)) return frame
+    }, 30)
+    const { x, y } = await panel.locator('.board').boundingBox()
+    const corner = await contentCorner()
+    await moveTo({ x: Math.round(corner.x + x + 40), y: Math.round(corner.y + y + 14) })
+    await sleep(400)
+    shoot('hostile-panel')
+    desktop.input('click', 1)
+    await panel.getByText('Open board').waitFor()
+    shoot('panel-boards')
+    assert.deepEqual(await panel.locator('.board-row span').allTextContents(), ['Open board'])
+    const learned = await page.evaluate(() => ({ seen: window.seen, html: document.documentElement.outerHTML.replace(/<script>[^]*?<\/script>/g, ''), active: document.activeElement?.outerHTML ?? '' }))
+    assert.deepEqual([learned.seen.keys, learned.seen.messages, learned.seen.shadows], [[], 0, 0])
+    assert.deepEqual([attacked.opened, attacked.shadowRoot, attacked.children], ['closed', 'null', 0])
+    assert.doesNotMatch(JSON.stringify([learned, attacked]), /board|my own/i)
+    for (const frame of panels()) if (frame !== panel) assert.equal(await frame.evaluate(() => document.body.innerText.trim()).catch(() => ''), '')
+    await page.goto(`${origin}/media.html`)
+    await until('the note survives leaving the page', async () => (await library.evaluate((id) => window.crumbs.get(id), item.id)).note === 'my own words')
+    await page.evaluate(() => window.ready)
+    await sleep(500)
+  })
+
+  await step('streamed videos are recorded once each, one after another and after a cancelled one', async () => {
+    const freshPage = async () => {
+      await page.reload()
+      await page.evaluate(() => window.ready)
+      await sleep(500)
+    }
+    const recordStream = async () => {
+      await freshPage()
+      const before = await countOf()
+      await pressMark('#stream')
+      await sleep(2500)
+      shoot('recording')
+      assert.ok(await page.evaluate(() => [...document.querySelectorAll('html > [popover]')].every((mark) => getComputedStyle(mark).display === 'none')))
+      const item = await savedAfter(before)
+      shoot('recorded')
+      assert.equal(item.type, 'video')
+      assert.ok(item.durationMs > 3800 && item.durationMs < 5200, String(item.durationMs))
+      assert.ok(Math.abs(item.width - 480) <= 2 && Math.abs(item.height - 270) <= 2)
+      assert.equal(await page.evaluate(() => document.getElementById('stream').loop), true)
+      assert.equal(await overlay.locator('.recorded-region').count(), 0)
+      await sleep(6500)
+    }
+    await recordStream()
+    await recordStream()
+    await freshPage()
     const before = await countOf()
     await pressMark('#stream')
-    await sleep(2500)
-    shoot('recording')
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('crumbs-mark')).display), 'none')
-    const item = await savedAfter(before)
-    shoot('recorded')
-    assert.equal(item.type, 'video')
-    assert.ok(item.durationMs > 3800 && item.durationMs < 5200, String(item.durationMs))
-    assert.ok(Math.abs(item.width - 480) <= 2 && Math.abs(item.height - 270) <= 2)
-    assert.equal(await page.evaluate(() => document.getElementById('stream').loop), true)
+    await until('cancelled', () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#dock'))
+      .webContents.executeJavaScript(`(() => { const cancel = [...document.querySelectorAll('button')].find(({ textContent }) => textContent === 'Cancel'); cancel?.click(); return !!cancel })()`)).catch(() => false))
+    await until('outline gone', async () => (await overlay.locator('.recorded-region').count()) === 0)
     await sleep(6500)
+    assert.equal(await countOf(), before)
+    await recordStream()
   })
 
   await step('a protected video keeps its link, title and poster, and says so', async () => {
@@ -352,6 +445,16 @@ try {
     const locked = await take('#locked')
     assert.deepEqual([locked.type, locked.title, locked.width], ['image', 'Clips on Lumen', 960])
 
+    const saved = await countOf()
+    await openOverlay()
+    for (const left of [saved - 1, saved - 2, saved - 3]) {
+      desktop.input('key', 'z')
+      await until('one item taken back', async () => (await countOf()) === left)
+      await sleep(300)
+    }
+    desktop.input('key', 'Escape')
+    await sleep(300)
+
     const before = await countOf()
     await openOverlay()
     const from = await pointAt('#photo', 0.1, 0.1)
@@ -429,6 +532,19 @@ try {
     console.log(listed.trim().replace(/^/gm, '    '))
     assert.match(listed, /crumbs.*(Connected|✓|✔)/)
     await rm(home, { recursive: true, force: true })
+  })
+
+  await step('turned off means the host is gone, and turned on connects again', async () => {
+    const hosts = () => { try { return execFileSync('pgrep', ['-f', `${userData}/bridge/host.cjs`]).toString().trim().split('\n').length } catch { return 0 } }
+    assert.equal(hosts(), 1)
+    await library.evaluate(() => window.crumbs.setExtensionOn(false))
+    await until('no host', () => hosts() === 0)
+    await sleep(2500)
+    assert.equal(hosts(), 0)
+    await library.evaluate(() => window.crumbs.setExtensionOn(true))
+    const other = await browser.newPage()
+    await until('connected again', async () => (await status()).connected.length)
+    await other.close()
   })
 
   await step('when Crumbs is closed the extension says so and opens it', async () => {

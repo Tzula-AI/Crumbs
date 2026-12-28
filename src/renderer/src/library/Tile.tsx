@@ -9,7 +9,7 @@ import { ServiceLogo, musicServiceOf } from '@/ui/brand'
 import { clock, fileKind } from '@/ui/format'
 import { PauseGlyph, PlayGlyph } from '@/ui/glyphs'
 import { Waveform } from '@/ui/Waveform'
-import { SOUND_WAVE, textLines, tileKind } from './layout'
+import { SOUND_WAVE, fadesInto, fitPicture, textLines, tileKind } from './layout'
 import type { Box } from './layout'
 import styles from './Tile.module.css'
 
@@ -26,14 +26,21 @@ export interface TileActions {
 
 export const TileActionsContext = createContext<TileActions | null>(null)
 
-function SoundLine({ item }: { item: Item }) {
-  return <><span className={styles.songTitle}>{item.title}</span><span className={styles.songArtist}>{clock(item.durationMs)}</span></>
+function SoundLine({ item, named }: { item: Item; named: boolean }) {
+  return <>{named && <span className={styles.songTitle}>{item.title}</span>}<span className={styles.songArtist}>{clock(item.durationMs)}</span></>
 }
 
-function TileContent({ item, width, previewing }: { item: Item; width: number; previewing: boolean }) {
+function TileContent({ item, width, previewing, named }: { item: Item; width: number; previewing: boolean; named: boolean }) {
   const kind = tileKind(item)
   const tint = item.colorsByDominance[0]
-  if (kind === 'picture') return <img className={styles.picture} src={item.thumb} alt="" loading="lazy" decoding="async" draggable={false} style={{ backgroundColor: tint }} />
+  if (kind === 'picture') {
+    const fit = fitPicture(item, width)
+    const fades = fadesInto(tint)
+    if (fit.fills) return <img className={styles.picture} data-fades={fades} src={item.thumb} alt="" loading="lazy" decoding="async" draggable={false} style={{ backgroundColor: tint }} />
+    return <span className={styles.surface}>
+      <img className={styles.whole} data-fades={fades} src={item.thumb} alt="" loading="lazy" decoding="async" draggable={false} style={{ width: fit.pictureW, height: fit.pictureH }} />
+    </span>
+  }
   if (kind === 'video') return <>
     {item.thumb
       ? <img className={styles.picture} src={item.thumb} alt="" loading="lazy" decoding="async" draggable={false} style={{ backgroundColor: tint }} />
@@ -42,14 +49,14 @@ function TileContent({ item, width, previewing }: { item: Item; width: number; p
   </>
   if (kind === 'sound') return <>
     <span className={styles.soundWave} style={{ height: SOUND_WAVE }}><Waveform bars={item.waveform} /></span>
-    <span className={styles.soundLine}><SoundLine item={item} /></span>
+    <span className={styles.soundLine}><SoundLine item={item} named={named} /></span>
   </>
   if (kind === 'music') {
     const service = musicServiceOf(item.url, item.source)
     return <>
       {item.thumb
         ? <img className={styles.artwork} src={item.thumb} alt="" loading="lazy" decoding="async" draggable={false} style={{ backgroundColor: tint, height: width }} />
-        : <span className={styles.artwork} style={{ height: width }}><Icon icon={MusicNote01Icon} size={20} /></span>}
+        : <span className={styles.artwork} style={{ height: SOUND_WAVE }}><Icon icon={MusicNote01Icon} size={20} /></span>}
       <span className={styles.song}>
         <span className={styles.songText}><span className={styles.songTitle}>{item.title}</span><span className={styles.songArtist}>{item.artist}</span></span>
         {service && <ServiceLogo service={service} />}
@@ -61,7 +68,7 @@ function TileContent({ item, width, previewing }: { item: Item; width: number; p
   return <span className={styles.link}><span className={styles.linkTitle} style={clamp}>{item.title}</span><span className={styles.linkSource}>{kind === 'file' ? fileKind(item) : item.source}</span></span>
 }
 
-function SoundTile({ item, onOpen }: { item: Item; onOpen(event: MouseEvent<HTMLButtonElement>): void }) {
+function SoundTile({ item, named, onOpen }: { item: Item; named: boolean; onOpen(event: MouseEvent<HTMLButtonElement>): void }) {
   const playback = useSound(item.id)
   function onPlay(event: MouseEvent<HTMLButtonElement>) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || selection.ids().length) selection.toggle(item.id)
@@ -72,7 +79,7 @@ function SoundTile({ item, onOpen }: { item: Item; onOpen(event: MouseEvent<HTML
       <span className={styles.soundPlay}><Icon icon={playback.playing ? PauseGlyph : PlayGlyph} size={14} /></span>
       <Waveform bars={item.waveform} progress={playback.id ? playback.progress : undefined} />
     </button>
-    <button type="button" className={styles.soundLine} aria-label={`Open ${item.title}`} onClick={onOpen}><SoundLine item={item} /></button>
+    <button type="button" className={styles.soundLine} aria-label={`Open ${item.title}`} onClick={onOpen}><SoundLine item={item} named={named} /></button>
   </>
 }
 
@@ -90,7 +97,7 @@ function usePreview(enabled: boolean) {
   }
 }
 
-export const Tile = memo(function Tile({ item, box, index }: { item: Item; box: Box; index: number }) {
+export const Tile = memo(function Tile({ item, box, index, named }: { item: Item; box: Box; index: number; named: boolean }) {
   const actions = useContext(TileActionsContext)!
   const selected = useIsSelected(item.id)
   const kind = tileKind(item)
@@ -117,11 +124,11 @@ export const Tile = memo(function Tile({ item, box, index }: { item: Item; box: 
     draggable={!choosing} onDragStart={choosing ? undefined : onDragStart} {...preview.handlers}
     onContextMenu={choosing ? undefined : event => { event.preventDefault(); actions.menu(item, { x: event.clientX, y: event.clientY }) }}>
     {kind === 'sound' && !choosing
-      ? <SoundTile item={item} onOpen={onClick} />
+      ? <SoundTile item={item} named={named} onOpen={onClick} />
       : <button type="button" className={styles.open} aria-label={label} aria-pressed={choosing ? selected : undefined} onClick={onClick}>
-        <TileContent item={item} width={box.w} previewing={preview.previewing} />
+        <TileContent item={item} width={box.w} previewing={preview.previewing} named={named} />
       </button>}
-    {pictured && item.title && <span className={styles.caption} aria-hidden="true">{item.title}</span>}
+    {pictured && named && item.title && <span className={styles.caption} aria-hidden="true">{item.title}</span>}
     {kind === 'video' && !preview.previewing && item.ai !== 'pending' && item.ai !== 'failed' && <span className={styles.play} aria-hidden="true"><Icon icon={PlayGlyph} size={14} /></span>}
     {!choosing && item.ai === 'pending' && <span className={styles.status}>Reading</span>}
     {!choosing && item.ai === 'failed' && <button type="button" className={styles.status} data-tone="failed" title={item.aiError} onClick={() => actions.retry(item)}>

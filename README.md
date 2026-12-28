@@ -1,14 +1,34 @@
 # Crumbs
 
-Save what you see on your Mac and find it again.
+Save what you see, hear or copy on your computer and find it again. Runs on Linux (X11) and Mac.
 
-- Click the floating button, or press ⌥⇧S, to save the screen with a note. ⌥⇧A saves an area. ⌥⇧F searches.
-- Drop pictures and links on the button, or drop or paste them into the window.
-- If Spotify or Music is playing, the song appears next to the area button.
+- Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area.
+- Drop files, pictures, text and links on the floating button or into the window, or paste them.
+
+| In the overlay | Does |
+|---|---|
+| Scroll, or ↑ ↓ | Bigger or smaller part |
+| Shift-click | Add to the same save |
+| Space | Window |
+| F | Whole screen |
+| S | Scrolling page, with the browser extension |
+| V | Video |
+| A | Sound |
+| D | The song playing |
+| C | Colour; drag for a palette |
+| T | Text |
+| E | Freeze the screen |
+| R | Repeat the last area |
+| Z | Undo the last save |
+| ? | Show or hide the letters |
+| Esc | Leave |
+
+- After a save, type a note or press Tab for a board. The same shortcut stops a recording.
+- Alt+Shift+F (⌥⇧F) searches from anywhere.
 - Search by words, meaning, type or colour. Press Return to ask a question.
 - Arrange anything on a board and export it as a picture.
 
-Everything is stored in `~/Library/Application Support/Crumbs/library`. When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries.
+Everything is stored in `~/.config/Crumbs/library` on Linux and `~/Library/Application Support/Crumbs/library` on a Mac. When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries.
 
 ## Develop
 
@@ -19,7 +39,10 @@ npm run dev
 npm test
 npm run test:app
 npm run mac
+npm run linux
 ```
+
+`npm run linux` makes `dist/linux-unpacked` and a `.tar.gz` of it. `scripts/install-linux.sh` installs that folder in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
 
 `npm run mac` builds the Mac apps on Linux or macOS. Signing on Linux needs [rcodesign](https://github.com/indygreg/apple-platform-rs/releases).
 

@@ -16,6 +16,7 @@ import { Masonry } from '@/library/Masonry'
 import { useDeclineSuggestion } from '@/library/StyleAsk'
 import { TileActionsContext } from '@/library/Tile'
 import type { TileActions } from '@/library/Tile'
+import about from './StylePage.module.css'
 
 const REVIEWING: TileActions = { mode: 'review', open() {}, menu() {}, addToBoard() {}, retry() {} }
 
@@ -25,6 +26,7 @@ function Review({ suggestion }: { suggestion: StyleSuggestion }) {
   const decline = useDeclineSuggestion()
   const kept = useSelectedCount()
   const [name, setName] = useState(suggestion.name)
+  const [description, setDescription] = useState(suggestion.description)
   const [creating, setCreating] = useState(false)
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
 
@@ -36,7 +38,7 @@ function Review({ suggestion }: { suggestion: StyleSuggestion }) {
   async function create() {
     setCreating(true)
     try {
-      const style = await window.crumbs.acceptStyle(suggestion.id, { name, itemIds: selection.ids() })
+      const style = await window.crumbs.acceptStyle(suggestion.id, { name, description, itemIds: selection.ids() })
       forgetSuggestion()
       navigate(styleRoute(style.id), 'replace')
       toast({ type: 'success', title: `Created ${style.name}` })
@@ -56,6 +58,9 @@ function Review({ suggestion }: { suggestion: StyleSuggestion }) {
       </span>
     </header>
     <ScrollArea className={lib.scroll} viewportClassName={lib.viewport} viewportRef={setViewport} fade={0} label="Pictures in this style">
+      <div className={about.about}>
+        <InlineEdit as="p" variant="body" multiline label="Description" value={description} placeholder="Describe this look" className={about.description} onSave={next => setDescription(next.trim())} />
+      </div>
       <Masonry items={suggestion.items} viewport={viewport} label="Pictures in this style" />
     </ScrollArea>
   </TileActionsContext.Provider>

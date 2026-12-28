@@ -125,9 +125,9 @@ test('a look that lasts is suggested after two checks, named from its tags, and 
   await engine.close()
   const reopened = await open()
   expect(await reopened.styleSuggestion()).toEqual(suggestion)
-  const style = await reopened.acceptStyle(suggestion.id, { name: 'Clay', itemIds: ids.slice(1) })
-  expect(style).toMatchObject({ name: 'Clay', description: suggestion.description, count: 8 })
-  await expect(reopened.acceptStyle(suggestion.id, { name: 'Again', itemIds: ids })).rejects.toThrow('no longer available')
+  const style = await reopened.acceptStyle(suggestion.id, { name: 'Clay', description: ' Clay and  glaze. ', itemIds: ids.slice(1) })
+  expect(style).toMatchObject({ name: 'Clay', description: 'Clay and glaze.', count: 8 })
+  await expect(reopened.acceptStyle(suggestion.id, { name: 'Again', description: '', itemIds: ids })).rejects.toThrow('no longer available')
   expect(await reopened.styles()).toEqual([style])
 })
 
@@ -170,7 +170,7 @@ test('a second look waits a day after the first, even when that was accepted', a
   await saveLook(engine, neon, 8, 3 * dayMs)
   const first = (await suggestionAfterTwoChecks(engine))!
   const offeredAt = now
-  await engine.acceptStyle(first.id, { name: 'First', itemIds: first.items.map(({ id }) => id) })
+  await engine.acceptStyle(first.id, { name: 'First', description: first.description, itemIds: first.items.map(({ id }) => id) })
   while (now < offeredAt + dayMs - 1) {
     expect(await engine.styleSuggestion()).toBeNull()
     now = Math.min(now + styleRules.checkEveryMs, offeredAt + dayMs - 1)
@@ -271,8 +271,31 @@ test('a look made only of private items is named without AI', async () => {
   const ai = fakeAi()
   const engine = await open({ privateAi: exampleAi, fetch: ai.fetch })
   await saveLook(engine, warm, 9, 3 * dayMs, true)
-  expect(await suggestionAfterTwoChecks(engine)).toMatchObject({ name: 'Ceramic handmade' })
+  expect(await suggestionAfterTwoChecks(engine)).toMatchObject({ name: 'New style', description: '' })
   expect(ai.requests).toEqual([])
+})
+
+test('a suggested name and description only use the tags of items that are not private', async () => {
+  const engine = await open()
+  await saveLook(engine, { ...warm, tags: ['ceramic', 'warm', 'divorce lawyer'] }, 8, 3 * dayMs, true)
+  await saveLook(engine, { ...warm, tags: ['ceramic', 'warm'] }, 2, dayMs)
+  const suggestion = (await suggestionAfterTwoChecks(engine))!
+  expect(suggestion.items).toHaveLength(10)
+  expect(suggestion).toMatchObject({ name: 'Ceramic warm', description: 'Often tagged ceramic and warm.' })
+})
+
+test('an open suggestion forgets the words of an item that becomes private', async () => {
+  const engine = await open()
+  await saveLook(engine, warm, 8, 3 * dayMs, true)
+  const [told] = await saveLook(engine, { ...warm, tags: ['custody', ...warm.tags] }, 2, dayMs)
+  const before = (await suggestionAfterTwoChecks(engine))!
+  expect(before.description).toContain('custody')
+  await engine.update(told, { tags: warm.tags, isPrivate: true })
+  const other = before.items.find((item) => !item.isPrivate && item.id !== told)!
+  await engine.update(other.id, { tags: warm.tags })
+  const after = (await engine.styleSuggestion())!
+  expect(after.id).toBe(before.id)
+  expect(`${after.name} ${after.description}`).not.toMatch(/custody/i)
 })
 
 test('without tags, a vivid shared color is enough and grey screenshots are not', async () => {

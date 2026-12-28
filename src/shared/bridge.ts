@@ -9,6 +9,7 @@ export const NOT_OPEN = 'Crumbs is not open.'
 
 export interface BridgePlace {
   socket: string
+  isExtensionOn: boolean
   open: { command: string; args: string[]; env: Record<string, string> }
 }
 
