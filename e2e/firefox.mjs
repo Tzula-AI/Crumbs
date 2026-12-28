@@ -102,10 +102,18 @@ const savedAfter = (before) => until('saved', async () => {
   return total > before && item
 }, 150)
 const hosts = () => { try { return execFileSync('pgrep', ['-f', `${userData}/bridge/host.cjs`]).toString().trim().split('\n').length } catch { return 0 } }
-const placeOf = (selector) => driver.inPage((wanted) => {
-  const { x, y, width, height } = document.querySelector(wanted).getBoundingClientRect()
-  return { x: mozInnerScreenX + x, y: mozInnerScreenY + y, width, height }
-}, selector)
+const contentCorner = () => driver.inBrowser(() => {
+  const { x, y } = gBrowser.selectedBrowser.getBoundingClientRect()
+  return { x: window.mozInnerScreenX + x, y: window.mozInnerScreenY + y }
+})
+const placeOf = async (selector) => {
+  const inside = await driver.inPage((wanted) => {
+    const { x, y, width, height } = document.querySelector(wanted).getBoundingClientRect()
+    return { x, y, width, height }
+  }, selector)
+  const corner = await contentCorner()
+  return { ...inside, x: corner.x + inside.x, y: corner.y + inside.y }
+}
 const moveTo = async (x, y) => {
   desktop.input('mousemove', Math.round(x) - 3, Math.round(y) - 2)
   await sleep(60)
@@ -138,17 +146,19 @@ try {
     const address = await driver.inBrowser((id) => `moz-extension://${WebExtensionPolicy.getByID(id).mozExtensionHostname}/popup.html`, ADDON)
     await driver.goTo(address)
   }
-  const buttonNamed = async (name) => until(name, () => driver.inPage((wanted) => {
-    const button = [...document.querySelectorAll('button')].find(({ textContent }) => textContent.trim() === wanted)
-    if (!button) return null
-    const { x, y, width, height } = button.getBoundingClientRect()
-    return { x: mozInnerScreenX + x + width / 2, y: mozInnerScreenY + y + height / 2 }
-  }, name))
+  const pressItem = async (name) => {
+    await until(name, () => driver.inPage((wanted) => {
+      const button = [...document.querySelectorAll('button')].find(({ textContent }) => textContent.trim() === wanted)
+      if (button) button.id = 'wanted'
+      return !!button
+    }, name))
+    const { x, y, width, height } = await placeOf('#wanted')
+    await click(x + width / 2, y + height / 2)
+  }
 
   await step('access to pages is asked in the popup and given in the browser', async () => {
     await popup()
-    const { x, y } = await buttonNamed('Show Crumbs on pages')
-    await click(x, y)
+    await pressItem('Show Crumbs on pages')
     const allow = await until('the question from Firefox', () => driver.inBrowser(() => {
       const button = document.querySelector('#notification-popup popupnotification')?.button
       if (!button || document.getElementById('notification-popup').state !== 'open') return null
@@ -270,10 +280,7 @@ try {
   await step('zoom and a moved window keep the outline on the button', async () => {
     await driver.inBrowser(() => { ZoomManager.zoom = 1.25; window.moveTo(60, 20) })
     await sleep(800)
-    const wanted = await driver.inBrowser(() => {
-      const { x, y } = gBrowser.selectedBrowser.getBoundingClientRect()
-      return { x: window.mozInnerScreenX + x, y: window.mozInnerScreenY + y }
-    })
+    const wanted = await contentCorner()
     const inside = await driver.inPage(() => { const { x, y, width } = document.getElementById('tools').getBoundingClientRect(); return { x, y, width } })
     const tools = { x: wanted.x + inside.x * 1.25, y: wanted.y + inside.y * 1.25, width: inside.width * 1.25 }
     await moveTo(tools.x + 5, tools.y + 5)

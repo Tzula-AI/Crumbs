@@ -41,7 +41,7 @@ export function ExtensionStep({ extension, onNext }: { extension: ExtensionSetup
       {cannotSeePagesIn && <p>Connected to {connectedTo}. Crumbs cannot see pages in {cannotSeePagesIn} yet. Press the Crumbs button in the browser toolbar and allow it.</p>}
       {hasNoBrowser && <p>Crumbs found no browser it can work with on this computer. You can add the extension later in Settings.</p>}
     </div>
-    {!isDone && !isWaiting && !cannotSeePagesIn && <p className={styles.aside}>It works in Chrome, Firefox, Edge, Brave, Arc, Opera and browsers built on them. Safari is not supported.</p>}
+    {!isDone && !isWaiting && !cannotSeePagesIn && <p className={styles.aside}>It works in Chrome, Firefox, Edge, Brave, Arc, Opera and others like them. Safari is not supported.</p>}
     {problem && <p className={styles.problem} role="alert">{problem}</p>}
   </Step>
 }
