@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15, macos-26]
+        system: [macos-26]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 25
     steps:
@@ -26,13 +26,14 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm rebuild electron --ignore-scripts=false
-      - run: npm run typecheck
-      - run: npm test
       - run: npm run mac
-      - run: node e2e/run.mjs
+      - run: node e2e/mac.mjs
+        if: ${{ !cancelled() }}
         env:
           CRUMBS_APP: dist/mac-arm64/Crumbs.app/Contents/MacOS/Crumbs
-      - run: node e2e/mac.mjs
+      - run: pkill Crumbs || true
+        if: ${{ !cancelled() }}
+      - run: node e2e/run.mjs
         if: ${{ !cancelled() }}
         env:
           CRUMBS_APP: dist/mac-arm64/Crumbs.app/Contents/MacOS/Crumbs

@@ -63,8 +63,9 @@ const isShown = (part) => session.app.evaluate(({ BrowserWindow }, wanted) => {
   return !!window && window.isVisible() && window.getOpacity() > 0
 }, part)
 const screenShot = (name) => {
-  if (!desktop) return
   try {
+    if (process.platform === 'darwin') return void execFileSync('screencapture', ['-x', join(shots, `${name}.png`)])
+    if (!desktop) return
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'x11grab', '-video_size', '1440x900', '-i', desktop.env.DISPLAY, '-frames:v', '1', join(shots, `${name}.png`)], { env: desktop.env })
   } catch (error) {
     console.log(`    no screenshot of ${name}: ${error.message}`)

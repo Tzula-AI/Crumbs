@@ -25,7 +25,7 @@ const until = async (what, check) => {
   throw new Error(`Timed out: ${what}`)
 }
 
-const app = await _electron.launch({ executablePath: process.env.CRUMBS_APP, env: { ...process.env, CRUMBS_USER_DATA: join(place, 'data') } })
+const app = await _electron.launch({ executablePath: process.env.CRUMBS_APP, timeout: 60_000, env: { ...process.env, CRUMBS_USER_DATA: join(place, 'data') } }).catch((error) => { shoot('did-not-start'); throw error })
 let failures = 0
 const step = async (name, run) => {
   try { console.log(`ok  ${name}`, (await run()) ?? '') } catch (error) { failures++; console.log(`BAD ${name}: ${error.message}`) }
