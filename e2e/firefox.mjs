@@ -226,7 +226,7 @@ try {
     step, origin, library, site: media, pressMark, savedAfter, countOf, desktop, openOverlay, closeNote,
     async open(address) {
       await driver.goTo(address)
-      await driver.inPage(() => window.ready.then(() => null))
+      await driver.inPage(() => Promise.resolve(window.ready).then(() => null))
     },
     newestIs: async (id) => assert.equal((await items({ limit: 1 })).items[0].id, id),
     dock: { stopRecording: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#dock'))

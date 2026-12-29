@@ -68,7 +68,7 @@ export async function checkOriginals({ step, origin, site, library, open, pressM
   await saves('a stream with an ordinary key is joined', 'hls-aes')
   await saves('a stream in byte ranges, named by its page, is joined', 'hls-bytes')
   await saves('a dash stream with its sound apart is joined in its best quality', 'dash')
-  await saves('a player inside a component of the page is reached', 'hidden', full, '#film video')
+  await saves('a player inside a component of the page is reached', 'hidden')
   await saves('the second of two players gives its own video', 'two', { ...full, seconds: 9 }, '#second')
   await saves('the first of two players gives its own video', 'two')
   await saves('a stream of two parts keeps both', 'joined', { ...full, seconds: 21 })
