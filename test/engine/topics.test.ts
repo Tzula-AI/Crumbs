@@ -55,7 +55,7 @@ test('what AI and the chat are sent is the same with and without private items i
             return Response.json({ choices: [{ message: { content: JSON.stringify({ title: 'Note', summary: 'Plain.', tags: ['x'], answer: 'Fine.', ids: [], words: ['shelf'] }) } }] })
           }
         },
-        { localRestShare: 0 }
+        { localRestShare: 0, now: () => Date.UTC(2026, 5, 1, 12) }
       )
       const newer = Array.from({ length: 12 }, (_, at) => `Receipt ${at}`)
       for (const text of ['Tomato seedlings', 'Garden shed', 'Oak shelf', ...newer]) await settled(engine, (await engine.save({ kind: 'text', text })).id)
