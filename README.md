@@ -5,19 +5,19 @@
   </picture>
 </h1>
 
-<p align="center">Save what you see, hear or copy on your computer and find it again.</p>
+<p align="center">Your screenshots pile up on the desktop with names you can't search. Crumbs keeps them in one place, finds them by what's in them, and groups them.</p>
 
 <p align="center"><a href="https://github.com/Tzula-AI/crumbs/releases">Download for Mac, Windows and Linux</a></p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="A picture on a web page is saved with one click. Then one sentence, create a moodboard for a slow Sunday morning, turns saved rooms, colours and a sound into a board with three new ideas.">
+  <img src="docs/demo.gif" width="100%" alt="A desktop fills with screenshots that all have the same kind of name. They are dropped on Crumbs, one is found by typing poster with a red circle, and all posters are grouped on one board with one sentence.">
 </p>
 
 <p align="center"><a href="docs/demo.mp4">Watch the same film as a video</a></p>
 
 ## What it does
 
-**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them.
+**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them. The plus button writes a note, adds a link or adds files. Ctrl+Shift+2 (⇧⌘2) saves what you copied in any app: a picture, files, a link, text or a colour. Crumbs reads the clipboard only when you ask, and never saves what a password manager marked as secret.
 
 **Collect your screenshots.** Turn on "Add my screenshots to Crumbs" and the ones you take with your computer's own keys (⇧⌘3, ⇧⌘4 and ⇧⌘5 on a Mac) go into the library by themselves. One click brings in the ones you already have, with their dates. Crumbs opens only screenshots in the folder your computer puts them in, and can move the files to the Trash once they are saved. On a Mac, macOS asks if Crumbs may open that folder, and may ask again after an update.
 
@@ -91,6 +91,7 @@ Chromium and Firefox are tested on Linux. The others are set up from the folders
 | Anywhere | Does |
 |---|---|
 | Ctrl+Shift+1 (⇧⌘1) | Open the overlay to save something |
+| Ctrl+Shift+2 (⇧⌘2) | Save what you copied |
 | Alt+Shift+F (⌥⇧F) | Search |
 
 | In the overlay | Does |

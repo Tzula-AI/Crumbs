@@ -110,7 +110,7 @@ try {
     results.push(await arrives('the real keys', () => system('screenshot')))
     const made = (await readdir(desktop)).filter((name) => !before.has(name) && !name.startsWith('.'))
     results.push(`macOS wrote ${JSON.stringify(made)}`)
-    results.push(await arrives('a recording', () => execFileSync('screencapture', ['-x', '-V', '2', join(desktop, 'clip.mov')]), ({ type }) => type === 'video'))
+    results.push(await arrives('a recording', () => execFileSync('screencapture', ['-x', '-V', '2', join(desktop, 'Screen Recording 2026-12-28 at 4.43.00 PM.mov')]), ({ type }) => type === 'video'))
     const other = join(place, 'Shots')
     await mkdir(other)
     execFileSync('defaults', ['write', 'com.apple.screencapture', 'location', other])
@@ -120,9 +120,10 @@ try {
     } finally {
       execFileSync('defaults', ['delete', 'com.apple.screencapture', 'location'])
     }
-    await library.evaluate(() => window.crumbs.updateSettings({ addsScreenshots: false }))
     return `\n    ${results.join('\n    ')}`
   })
+
+  await library.evaluate(() => window.crumbs.updateSettings({ addsScreenshots: false }))
 
   const note = join(place, 'Another app.txt')
   await writeFile(note, 'This window belongs to another app.\n'.repeat(12))

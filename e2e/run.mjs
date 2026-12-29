@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron } from 'playwright'
+import { checkScreenshots } from './screenshots.mjs'
+import { checkClipboard } from './clipboard.mjs'
 import { openPrivateDesktop } from './private-desktop.mjs'
 
 const shots = join(import.meta.dirname, 'shots')
-await mkdir(shots, { recursive: true })
+await mkdir(join(shots, 'clipboard'), { recursive: true })
 const userData = await mkdtemp(join(tmpdir(), 'crumbs-e2e-'))
 const screenshots = join(userData, 'Screenshots')
 const packaged = process.env.CRUMBS_APP
@@ -130,6 +132,10 @@ const openTestPage = () => session.app.evaluate(async ({ BrowserWindow }, { file
 }, { file: join(import.meta.dirname, 'page.html'), at: PAGE })
 const inTestPage = (code) => session.app.evaluate(({ BrowserWindow }, script) =>
   BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('page.html')).webContents.executeJavaScript(script, true), code)
+const useTheme = async (theme) => {
+  await Promise.all(session.app.windows().map((window) => window.emulateMedia({ colorScheme: theme })))
+  await sleep(450)
+}
 const countOf = async () => (await items()).total
 
 try {
@@ -140,6 +146,19 @@ try {
   const canCapture = isAllowed && isRoomy
   const captureStep = canCapture ? step : async (name) => console.log(`--  ${name} (${isAllowed ? 'the screen is too small' : 'no screen permission'})`)
   await until('library shown', () => isShown('library.html'))
+
+  await step('the empty library offers to add something', async () => {
+    const { library } = session
+    await library.evaluate(() => window.crumbs.updateSettings({ hasFinishedSetup: true }))
+    await library.reload()
+    await library.getByRole('button', { name: 'Add something' }).waitFor()
+    for (const theme of ['dark', 'light']) {
+      await useTheme(theme)
+      screenShot(`clipboard/empty-library-${theme}`)
+    }
+    await library.evaluate(() => window.crumbs.updateSettings({ hasFinishedSetup: false }))
+    await library.reload()
+  })
 
   await captureStep('the tutorial saves its practice picture and finds it again', async () => {
     const tutorial = session.library
@@ -182,6 +201,8 @@ try {
     screenShot('tutorial-extension')
     await tutorial.getByRole('button', { name: /^(Not now|Next)$/ }).click()
     await tutorial.getByRole('heading', { name: 'The overlay saves more' }).waitFor()
+    await sleep(500)
+    screenShot('clipboard/tutorial')
     assert.equal((await session.library.evaluate(() => window.crumbs.extensionStatus())).isOn, false)
   })
   await openTestPage()
@@ -509,55 +530,10 @@ try {
     assert.deepEqual(kinds, ['file', 'image', 'link', 'note', 'sound'])
   })
 
-  await step('screenshots come in by themselves, and the ones already there with one click', async () => {
-    const draw = (width, height, colour) => session.library.evaluate(async ([w, h, fill]) => {
-      const canvas = new OffscreenCanvas(w, h)
-      const pen = canvas.getContext('2d')
-      pen.fillStyle = fill
-      pen.fillRect(0, 0, w, h)
-      return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())]
-    }, [width, height, colour])
-    const put = async (name, picture) => writeFile(join(screenshots, name), Uint8Array.from(await picture))
-    const status = () => session.library.evaluate(() => window.crumbs.screenshotStatus())
-    const taken = new Date('2025-06-01T10:00:00Z')
-    await session.app.evaluate(({ shell }) => {
-      globalThis.trashed = []
-      shell.trashItem = async (path) => { globalThis.trashed.push(path); process.getBuiltinModule('node:fs').rmSync(path) }
-    })
-    await mkdir(screenshots, { recursive: true })
-    await Promise.all(Array.from({ length: 30 }, async (_, at) => {
-      const name = `Screenshot 2025-06-01 at 10.00.${at + 10}.png`
-      await put(name, draw(200 + at, 100, '#2743d8'))
-      await utimes(join(screenshots, name), taken, taken)
-    }))
-    await put('Holiday.png', draw(90, 90, '#00ff00'))
-    const before = await countOf()
-    const focused = () => session.app.evaluate(({ BrowserWindow }) => [BrowserWindow.getFocusedWindow()?.id, ...BrowserWindow.getAllWindows().filter((window) => window.isVisible()).map(({ id }) => id)])
-    const windows = await focused()
-    await session.library.evaluate(() => window.crumbs.updateSettings({ addsScreenshots: true, trashesScreenshots: true }))
-    await until('the folder read', async () => (await status()).state === 'ready')
-    assert.equal((await status()).waiting, 30)
-    assert.equal(await countOf(), before)
+  await checkScreenshots({ session, step, until, items, newest, countOf, folder: screenshots })
 
-    await put('Screenshot 2026-12-28 at 4.43.00 PM.png', draw(333, 111, '#ff3b1f'))
-    const started = performance.now()
-    const item = await until('the new screenshot', async () => { const found = await newest(); return found.width === 333 && found })
-    assert.ok(performance.now() - started < 2000, `${Math.round(performance.now() - started)} ms`)
-    assert.equal(item.title, 'Screenshot')
-    assert.deepEqual(await focused(), windows)
-    await until('the file in the Trash', async () => !(await readdir(screenshots)).includes('Screenshot 2026-12-28 at 4.43.00 PM.png'))
-
-    await session.library.evaluate(() => window.crumbs.bringInScreenshots())
-    await until('all of them', async () => (await status()).done === 30)
-    const { items: all } = await items()
-    assert.equal(all.length, before + 31)
-    assert.equal(all.filter(({ createdAt }) => createdAt === taken.getTime()).length, 30)
-    assert.deepEqual(await readdir(screenshots), ['Holiday.png'])
-    assert.equal(await session.app.evaluate(() => globalThis.trashed.length), 31)
-    await session.library.evaluate(async (ids) => {
-      await window.crumbs.updateSettings({ addsScreenshots: false, trashesScreenshots: false })
-      await window.crumbs.moveToBin(ids)
-    }, all.filter(({ title }) => title === 'Screenshot').map(({ id }) => id))
+  await checkClipboard({
+    session, desktop, step, until, press, items, newest, countOf, isShown, screenShot, useTheme, untilNoteIsReady, closeNote, folder: userData
   })
 
   await step('sent to an agent, saves arrive as files with their details', async () => {
@@ -712,9 +688,9 @@ try {
   })
 
   await step('shortcuts are registered and boards survive a restart', async () => {
-    const { shortcutCapture, shortcutSearch } = await session.library.evaluate(() => window.crumbs.settings())
-    const registered = await session.app.evaluate(({ globalShortcut }, keys) => keys.map((key) => globalShortcut.isRegistered(key)), [shortcutCapture, shortcutSearch])
-    assert.deepEqual(registered, [true, true])
+    const { shortcutCapture, shortcutSearch, shortcutCopied } = await session.library.evaluate(() => window.crumbs.settings())
+    const registered = await session.app.evaluate(({ globalShortcut }, keys) => keys.map((key) => globalShortcut.isRegistered(key)), [shortcutCapture, shortcutSearch, shortcutCopied])
+    assert.deepEqual(registered, [true, true, true])
     if (!canCapture) return
     const [board] = await session.library.evaluate(() => window.crumbs.boards())
     assert.deepEqual([board.name, board.count], ['Posters', 1])

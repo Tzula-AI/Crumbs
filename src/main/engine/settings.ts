@@ -65,6 +65,7 @@ const defaults: StoredSettings = {
   wantsLocalSearch: false,
   shortcutCapture: 'CommandOrControl+Shift+1',
   shortcutSearch: 'Alt+Shift+F',
+  shortcutCopied: 'CommandOrControl+Shift+2',
   showButton: true,
   openAtLogin: false,
   agentAccess: 'off',
@@ -80,7 +81,7 @@ const keyPattern =
   /^([A-Z0-9]|F([1-9]|1\d|2[0-4])|[)!@#$%^&*(:;<,>.?/~`{}[\]|\\"'=_-]|Plus|Space|Tab|Backspace|Delete|Insert|Return|Enter|Up|Down|Left|Right|Home|End|PageUp|PageDown|Escape|Esc|num[0-9]|numdec|numadd|numsub|nummult|numdiv)$/i
 const keylessHosts = ['localhost', '127.0.0.1']
 const registrationName = 'registration:openai'
-const shortcutNames = ['shortcutCapture', 'shortcutSearch'] as const
+const shortcutNames = ['shortcutCapture', 'shortcutSearch', 'shortcutCopied'] as const
 
 export class SettingsStore {
   private readonly openedSecrets = new Map<string, string | null>()
@@ -198,7 +199,7 @@ export class SettingsStore {
     if (aiProvider !== current.aiProvider || access !== accessBefore) next.changedModels = {}
     this.changeAddress(next, access, patch)
 
-    const shortcuts = shortcutNames.map((name) => next[name].toLowerCase())
+    const shortcuts = shortcutNames.map((name) => next[name].toLowerCase()).filter(Boolean)
     if (new Set(shortcuts).size < shortcuts.length) throw new Error('This shortcut is already in use.')
 
     const hasMoved = originOf(next.other.aiBaseUrl) !== originOf(current.other.aiBaseUrl)
@@ -318,7 +319,9 @@ export class SettingsStore {
 
   private stored(): StoredSettings {
     const row = this.db.prepare(`SELECT value FROM settings WHERE name = 'preferences'`).get() as { value: string } | undefined
-    const stored = row ? { ...defaults, ...(JSON.parse(row.value) as Partial<StoredSettings>) } : defaults
+    const saved = row ? (JSON.parse(row.value) as Partial<StoredSettings>) : {}
+    const stored = { ...defaults, ...saved }
+    if (saved.shortcutCopied === undefined && isTakenByAnother(stored)) stored.shortcutCopied = ''
     if (stored.aiProvider !== 'private' && stored.aiProvider !== 'not-chosen') return stored
     return { ...stored, aiProvider: this.privateAi ? 'private' : 'not-chosen' }
   }
@@ -368,6 +371,11 @@ function originOf(address: string): string {
   return URL.parse(address)?.origin ?? ''
 }
 
+function isTakenByAnother({ shortcutCapture, shortcutSearch, shortcutCopied }: StoredSettings): boolean {
+  const keysOf = (shortcut: string) => shortcut.toLowerCase().replace(/^(command|cmd|control|ctrl|cmdorctrl)\+/, 'commandorcontrol+')
+  return [shortcutCapture, shortcutSearch].some((other) => keysOf(other) === keysOf(shortcutCopied))
+}
+
 function validPreferences(patch: SettingsPatch): Partial<Preferences> {
   const result: Partial<Preferences> = {}
   for (const name of ['aiEnabled', 'showButton', 'openAtLogin', 'hasFinishedSetup', 'addsScreenshots', 'trashesScreenshots'] as const) {
@@ -408,6 +416,7 @@ function validModels(patch: SettingsPatch): AiModels {
 }
 
 function isShortcut(value: string): boolean {
+  if (!value) return true
   const parts = value.split('+')
   const key = parts.pop() ?? ''
   const isFunctionKey = /^F\d+$/i.test(key)

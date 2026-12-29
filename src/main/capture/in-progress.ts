@@ -3,7 +3,7 @@ import type { Item } from '@shared/types'
 import type { FrontPage } from '../desktop-context'
 
 export interface Note {
-  saving: Promise<Item>
+  saves: Promise<Item>[]
   draft: NoteDraft
   markingPrivate: Promise<void>
   holding: NodeJS.Timeout

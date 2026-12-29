@@ -38,7 +38,7 @@ export function Tutorial({ onDone, onBack }: { onDone(): void; onBack?(): void }
     {step === 'find' && <FindStep practice={practice} onNext={next} />}
     {step === 'screenshots' && <ScreenshotStep onNext={next} />}
     {step === 'extension' && <ExtensionStep extension={extension} onNext={next} />}
-    {step === 'more' && <MoreStep hasExtension={hasExtension} onNext={next} />}
+    {step === 'more' && <MoreStep shortcutCopied={settings.shortcutCopied} hasExtension={hasExtension} onNext={next} />}
     {step === 'use' && <UseStep onNext={next} />}
     {step === 'end' && <EndStep settings={settings} practice={practice} onDone={onDone} />}
     <div className={frame.progress} aria-hidden="true">{steps.map(name => <span key={name} data-on={name === step || undefined} />)}</div>

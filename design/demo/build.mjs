@@ -10,8 +10,8 @@ import { createServer } from 'vite'
 import { CARRY_BRAND_MARKS, LIBRARY_PAGE } from './staging.mjs'
 
 const FPS = 30
-const GIF_FPS = 12
-const GIF_WIDTH = 960
+const GIF_FPS = 10
+const GIF_WIDTH = 880
 const SIZE = { width: 1200, height: 675 }
 const SHARPNESS = 1.6
 const FIRST_PORT = 5299
@@ -91,13 +91,6 @@ async function shoot(folder) {
   })
   const page = await context.newPage()
   page.on('pageerror', (error) => { throw error })
-  await page.exposeFunction('filmPicture', async () => {
-    const setShown = (value) => page.evaluate((visibility) => { document.getElementById('overlay').style.visibility = visibility }, value)
-    await setShown('hidden')
-    const picture = await page.screenshot({ clip: { x: 0, y: 0, width: SIZE.width, height: 607 } })
-    await setShown('')
-    return `data:image/png;base64,${picture.toString('base64')}`
-  })
   await page.clock.install()
   await page.goto(`${address}film/film.html`)
   for (let waited = 0; !(await page.evaluate(() => !!window.film)); waited++) {
@@ -108,21 +101,16 @@ async function shoot(folder) {
   await page.clock.runFor(4000)
   await page.clock.pauseAt(new Date(Date.now() + 3600_000))
 
-  const { length, opening } = await page.evaluate(() => ({ length: window.film.length, opening: window.film.opening }))
+  const length = await page.evaluate(() => window.film.length)
   const first = Math.round(Number(asked.from) * FPS)
   const last = Math.round(Math.min(length, Number(asked.to ?? length)) * FPS)
-  const act = { down: () => page.mouse.down(), up: () => page.mouse.up(), key: ({ key }) => page.keyboard.press(key) }
-  const total = last - first
-  const lead = asked.to || first ? 0 : Math.round(opening * FPS)
   let kept = 0
   for (let frame = 0; frame < last; frame++) {
-    const { mouse, inputs } = await page.evaluate((t) => window.film.seek(t), frame / FPS)
-    await page.mouse.move(mouse.x, mouse.y)
-    for (const input of inputs) await act[input.kind](input)
+    for (const key of await page.evaluate((t) => window.film.seek(t), frame / FPS)) await page.keyboard.press(key)
     await page.clock.runFor(1000 / FPS)
     await page.evaluate(stepAnimations, 1000 / FPS)
     if (frame < first) continue
-    await page.screenshot({ path: join(folder, `${String((kept++ + lead) % total).padStart(5, '0')}.png`) })
+    await page.screenshot({ path: join(folder, `${String(kept++).padStart(5, '0')}.png`) })
   }
   await browser.close()
   return kept

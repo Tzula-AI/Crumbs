@@ -4,7 +4,7 @@ import type { HexColor, SaveInput } from '@shared/types'
 import { hexToLab } from './colors'
 import { cleanComponent, ownWords } from './component'
 import type { EngineOptions } from './contract'
-import { droppedFileType, recordingType } from './filetypes'
+import { droppedFileType, maxFileBytes, recordingType, TOO_LARGE } from './filetypes'
 import type { ItemRow, Library, NewItem } from './library'
 import { previewOfFile, readPicture, type MediaStore } from './media'
 import { siteFromAddress } from './page/reader'
@@ -22,7 +22,6 @@ interface SaveParts {
 type ItemBasics = Omit<NewItem, 'id' | 'source' | 'is_private' | 'ai' | 'ai_error' | 'title_edited' | 'created_at'>
 
 const maxTitle = 200
-const maxFileBytes = 500 * 1024 * 1024
 const maxWaveformPoints = 1000
 
 export async function saveItem(input: SaveInput, parts: SaveParts): Promise<ItemRow> {
@@ -52,9 +51,7 @@ export async function saveItem(input: SaveInput, parts: SaveParts): Promise<Item
 }
 
 async function basicsFor(input: SaveInput, decodeImage: EngineOptions['decodeImage']): Promise<ItemBasics> {
-  if ('bytes' in input && input.bytes.byteLength > maxFileBytes) {
-    throw new Error('This file is larger than 500 MB, so it was not saved.')
-  }
+  if ('bytes' in input && input.bytes.byteLength > maxFileBytes) throw new Error(TOO_LARGE)
   const note = input.note?.trim() ?? ''
   const pageUrl = parseWebUrl(input.pageUrl ?? '')?.href ?? ''
   const pageTitle = titleFromFileName(shorten(input.pageTitle ?? '', maxTitle))

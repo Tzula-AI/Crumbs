@@ -98,6 +98,7 @@ try {
       await sleep(500)
       press('f')
       await until('note field', () => ask('#dock', `document.hasFocus() && document.activeElement?.getAttribute('aria-label') === 'Note'`))
+      await sleep(150)
       desktop.input('type', `quick${count}`)
       press('Return')
     }

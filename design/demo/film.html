@@ -6,55 +6,54 @@
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/@fs{{modules}}/@fontsource-variable/inter/index.css">
     <style>
-      :root { --backdrop: #0b0b0c; --ink: #1c1b19; --paper: #f6f4ef; }
+      :root { --backdrop: #0b0b0c; }
       * { box-sizing: border-box; }
       html, body { margin: 0; background: var(--backdrop); overflow: hidden; }
-      body { font-family: 'Inter Variable', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; cursor: none; }
+      body { font-family: 'Inter Variable', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+      .is-away { opacity: 0; pointer-events: none; }
       #frame { position: relative; width: 1200px; height: 675px; background: var(--backdrop); overflow: hidden; }
       #view { position: absolute; left: 0; top: 0; width: 1200px; height: 607px; overflow: hidden; perspective: 1500px; }
       #world { position: absolute; left: 0; top: 0; width: 1200px; height: 607px; transform-origin: 0 0; }
 
-      .window { position: absolute; left: 88px; top: 18px; width: 1024px; height: 576px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px rgb(255 255 255 / .09), 0 18px 40px rgb(0 0 0 / .5); }
-      .window.is-away { opacity: 0; pointer-events: none; }
-      .layer { position: absolute; inset: 0; width: 1200px; height: 607px; border: 0; background: transparent; color-scheme: dark; pointer-events: none; transition: opacity .2s linear; }
-      .layer.is-live { pointer-events: auto; }
-      .layer.is-away { opacity: 0; }
+      #crumbs { position: absolute; left: 88px; top: 18px; width: 1024px; height: 576px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px rgb(255 255 255 / .09), 0 18px 40px rgb(0 0 0 / .5); }
       #library { width: 1120px; height: 630px; border: 0; transform: scale(calc(1024 / 1120)); transform-origin: 0 0; background: #111; }
-
-      #cursor.is-away { opacity: 0; }
-      #cursor { position: absolute; left: 0; top: 0; margin: -3px 0 0 -5px; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .45)); transform-origin: 5px 3px; pointer-events: none; z-index: 9; }
+      #button { position: absolute; left: 564px; top: 517px; width: 72px; height: 72px; border: 0; background: transparent; color-scheme: dark; }
+      #cursor { position: absolute; left: 0; top: 0; margin: -3px 0 0 -5px; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .45)); }
 
       #caption { position: absolute; left: 0; right: 0; top: 607px; height: 68px; margin: 0; display: grid; place-items: center; color: #f2f2f0; font-size: 27px; font-weight: 550; letter-spacing: -.018em; }
-      #caption span { transition: opacity .22s linear; }
-      #caption span.is-away { opacity: 0; }
+      #caption span { transition: opacity .16s linear; }
 
-      #site { background: var(--paper); color: var(--ink); }
-      .chrome { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; background: #e9e6df; box-shadow: inset 0 -1px 0 rgb(0 0 0 / .08); }
-      .chrome i { width: 12px; height: 12px; border-radius: 50%; background: #c9c5bc; }
-      .chrome .address { margin: 0 auto; transform: translateX(-34px); width: 420px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: #f6f4ef; color: #5f5b54; font-size: 12.5px; }
-      .page { padding: 0 56px; }
-      .page nav { display: flex; align-items: baseline; gap: 28px; height: 64px; padding-top: 22px; font-size: 13.5px; color: #5f5b54; }
-      .page nav b { margin-right: auto; font: 500 21px/1 Georgia, 'Times New Roman', serif; letter-spacing: -.01em; color: var(--ink); }
-      .page article { display: grid; grid-template-columns: 1fr 480px; gap: 56px; align-items: start; padding-top: 22px; }
-      .page h1 { margin: 34px 0 18px; font: 400 52px/1.04 Georgia, 'Times New Roman', serif; letter-spacing: -.025em; }
-      .page p { margin: 0 0 14px; max-width: 350px; font-size: 16px; line-height: 1.55; }
-      .page p.quiet { color: #6d6961; font-size: 14px; }
-      .page figure { margin: 0; padding: 12px 12px 0; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .07); }
-      .page figure img { display: block; width: 456px; height: 324px; border-radius: 6px; }
-      .page figcaption { height: 40px; display: grid; align-items: center; font-size: 13px; color: #6d6961; }
-      .page ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin: 30px 0 0; padding: 0; list-style: none; }
-      .page li img { display: block; width: 100%; height: 150px; object-fit: cover; border-radius: 8px; }
-      .page li span { display: block; padding-top: 8px; font-size: 13px; color: #5f5b54; }
+      #desktop { position: absolute; inset: -60px; background: #35647c; }
+      #desktop > * { transform: translate(60px, 60px); }
+      #desktop .menu { position: absolute; left: -60px; width: 1320px; top: 0; display: flex; align-items: center; gap: 20px; height: 26px; padding: 0 76px; background: rgb(255 255 255 / .16); color: #fff; font-size: 13px; }
+      #desktop .menu b { font-weight: 650; }
+      #desktop .menu i { font-style: normal; }
+      #desktop .menu time { margin-left: auto; }
+      #desktop ul { position: absolute; left: 0; top: 0; margin: 0; padding: 0; list-style: none; }
+      #desktop li { position: absolute; display: grid; justify-items: center; gap: 4px; width: 116px; }
+      #desktop li img { max-width: 76px; height: 54px; object-fit: cover; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 1px 4px rgb(0 0 0 / .35); }
+      #desktop li span { display: block; padding: 1px 4px; border-radius: 3px; color: #fff; font-size: 9.4px; font-weight: 550; line-height: 1.3; text-align: center; white-space: nowrap; text-shadow: 0 1px 2px rgb(0 0 0 / .55); }
+      #desktop .is-new { opacity: 0; }
+      #desktop.is-piling .is-new { animation: land .22s cubic-bezier(.2, .9, .3, 1.2) both; }
+      #desktop .is-chosen img { outline: 4px solid rgb(255 255 255 / .35); }
+      #desktop .is-chosen span { background: #1f6fe5; text-shadow: none; }
+      @keyframes land { from { opacity: 0; transform: scale(1.5); } to { opacity: 1; transform: none; } }
+      #desktop .marquee { position: absolute; display: none; border: 1px solid rgb(255 255 255 / .75); background: rgb(255 255 255 / .16); }
+      #desktop .carried { position: absolute; left: 0; top: 0; opacity: 0; }
+      #desktop .carried.is-held { opacity: 1; }
+      #desktop .carried img { position: absolute; left: -58px; top: -46px; width: 92px; height: 66px; object-fit: cover; border: 2px solid #fff; border-radius: 4px; box-shadow: 0 4px 14px rgb(0 0 0 / .4); transition: transform .26s ease-in, opacity .26s ease-in; }
+      #desktop .carried b { position: absolute; left: 14px; top: 10px; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; background: #e5342b; color: #fff; font-size: 13px; transition: opacity .1s linear; }
+      #desktop .carried.is-dropped img { transform: translate(12px, 14px) scale(.1) !important; opacity: 0; }
+      #desktop .carried.is-dropped b { opacity: 0; }
     </style>
   </head>
   <body>
     <div id="frame">
       <div id="view">
         <div id="world">
-          <section id="site" class="window"></section>
-          <section id="crumbs" class="window is-away"><iframe id="library" title="Crumbs" tabindex="-1"></iframe></section>
-          <iframe id="overlay" class="layer" title="Capture" tabindex="-1"></iframe>
-          <iframe id="dock" class="layer is-away" title="Saved" tabindex="-1"></iframe>
+          <section id="desktop"></section>
+          <iframe id="button" title="Save something" tabindex="-1"></iframe>
+          <section id="crumbs" class="is-away"><iframe id="library" title="Crumbs" tabindex="-1"></iframe></section>
           <svg id="cursor" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 3 V19.5 L9.4 15.6 L12.2 22 L15 20.8 L12.2 14.5 H18z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
         </div>
       </div>

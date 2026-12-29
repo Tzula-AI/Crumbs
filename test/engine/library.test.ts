@@ -160,7 +160,7 @@ test('one change notice covers a burst of changes', async () => {
 
 test('settings survive a restart, never reveal the key and refuse bad values', async () => {
   const engine = await space.open()
-  expect(await engine.settings()).toMatchObject({ shortcutCapture: 'CommandOrControl+Shift+1', theme: 'system', hasKey: false })
+  expect(await engine.settings()).toMatchObject({ shortcutCapture: 'CommandOrControl+Shift+1', shortcutCopied: 'CommandOrControl+Shift+2', theme: 'system', hasKey: false })
   const changes = { theme: 'dark', shortcutCapture: 'Control+Shift+4', agentAccess: 'read', hasFinishedSetup: true } as const
   const updated = await engine.updateSettings({ ...changes, aiProvider: 'openai', aiKey: 'secret-key-value' })
   expect(updated).toMatchObject({ ...changes, hasKey: true })
@@ -171,10 +171,13 @@ test('settings survive a restart, never reveal the key and refuse bad values', a
   await expect(engine.updateSettings({ ...otherAi, aiBaseUrl: 'file:///etc' })).rejects.toThrow('web address')
   await expect(engine.updateSettings({ theme: 'pink' as 'dark' })).rejects.toThrow()
   await expect(engine.updateSettings({ agentAccess: 'all' as 'read' })).rejects.toThrow()
+  await expect(engine.updateSettings({ shortcutCopied: 'Control+Shift+4' })).rejects.toThrow('already in use')
+  const withoutShortcuts = await engine.updateSettings({ shortcutCopied: '', shortcutSearch: '' })
+  expect(withoutShortcuts).toMatchObject({ shortcutCopied: '', shortcutSearch: '' })
   await engine.close()
 
   const reopened = await space.open()
-  expect(await reopened.settings()).toEqual(updated)
+  expect(await reopened.settings()).toEqual(withoutShortcuts)
   expect(await reopened.updateSettings({ aiKey: '' })).toMatchObject({ hasKey: false })
 })
 

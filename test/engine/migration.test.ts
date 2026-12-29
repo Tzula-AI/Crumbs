@@ -105,6 +105,14 @@ test('a search shortcut that equals the new default does not end up doing two th
   expect(await engine.updateSettings({ theme: 'light' })).toMatchObject({ theme: 'light' })
 })
 
+test('the shortcut for copied things is on, unless the person already uses its keys', async () => {
+  copyV3Library(space.dir)
+  changeOldPreferences((preferences) => (preferences.shortcutCapture = 'Control+Shift+2'))
+  const engine = await space.open({}, soonAfter)
+  expect(await engine.settings()).toMatchObject({ shortcutCapture: 'Control+Shift+2', shortcutCopied: '' })
+  expect(await engine.updateSettings({ shortcutCopied: 'Alt+Shift+V' })).toMatchObject({ shortcutCopied: 'Alt+Shift+V' })
+})
+
 test('a library with items but no saved settings counts as set up, a new one does not', async () => {
   const fresh = await space.open()
   expect(await fresh.settings()).toMatchObject({ hasFinishedSetup: false, agentAccess: 'off' })
