@@ -188,6 +188,8 @@ npm run hooks
 
 Arc UI components in `src/renderer/src/components/arc` are MIT licensed copies, added with `node scripts/vendor-arc.mjs <name>`.
 
+The extension contains [Mediabunny](https://github.com/Vanilagy/mediabunny), unchanged, under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). It reads streams and joins them into one file.
+
 ## Licence
 
 The code is public under the [Sustainable Use License](LICENSE.md). It is source available, not open source.
