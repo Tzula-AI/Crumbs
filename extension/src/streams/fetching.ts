@@ -6,6 +6,7 @@ export interface Piece {
 const TRIES = 5
 const FIRST_WAIT_MS = 400
 const PIECE_DEADLINE_MS = 60_000
+const SILENT_MS = 15_000
 const AHEAD = 3
 const LARGEST_LIST_BYTES = 8 * 1024 * 1024
 
@@ -16,7 +17,7 @@ const pause = (ms: number, signal?: AbortSignal | null) => new Promise<void>((do
   signal?.addEventListener('abort', () => (clearTimeout(timer), fail(signal.reason as Error)), { once: true })
 })
 
-export async function steadyFetch(address: string | URL | Request, init: RequestInit = {}): Promise<Response> {
+async function steadyFetch(address: string | URL | Request, init: RequestInit = {}): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     init.signal?.throwIfAborted()
     const response = await fetch(address, { ...init, credentials: 'include' }).catch(() => null)
@@ -29,10 +30,50 @@ export async function steadyFetch(address: string | URL | Request, init: Request
   }
 }
 
+async function inTime<T>(work: Promise<T>, giveUp: () => void): Promise<T> {
+  const { promise: late, reject } = Promise.withResolvers<never>()
+  const timer = setTimeout(() => {
+    reject(new Error('The site went silent.'))
+    giveUp()
+  }, SILENT_MS)
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function answerInTime(address: string | URL | Request, init: RequestInit): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const silent = new AbortController()
+    const signal = init.signal ? AbortSignal.any([init.signal, silent.signal]) : silent.signal
+    try {
+      return await inTime(steadyFetch(address, { ...init, signal }), () => silent.abort())
+    } catch (error) {
+      if (init.signal?.aborted || !silent.signal.aborted || waitBefore(attempt) === null) throw error
+    }
+  }
+}
+
+export async function watchedFetch(address: string | URL | Request, init: RequestInit = {}): Promise<Response> {
+  const response = await answerInTime(address, init)
+  if (!response.body) return response
+  const reader = response.body.getReader()
+  const watched = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await inTime(reader.read(), () => void reader.cancel().catch(() => {}))
+      if (done) controller.close()
+      else controller.enqueue(value)
+    },
+    cancel: (reason) => reader.cancel(reason)
+  }, { highWaterMark: 0 })
+  return Object.defineProperty(response, 'body', { value: watched })
+}
+
 async function readPiece({ address, range }: Piece, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
   for (let attempt = 1; ; attempt++) {
-    const inTime = AbortSignal.any([signal, AbortSignal.timeout(PIECE_DEADLINE_MS)])
-    const response = await steadyFetch(address, { signal: inTime, ...(range && { headers: { Range: `bytes=${range.from}-${range.to}` } }) })
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(PIECE_DEADLINE_MS)])
+    const response = await steadyFetch(address, { signal: deadline, ...(range && { headers: { Range: `bytes=${range.from}-${range.to}` } }) })
     if (!response.ok) throw new Error('The site did not give every part of this, so it was not saved.')
     try {
       const bytes = new Uint8Array(await response.arrayBuffer())

@@ -3,7 +3,7 @@ import {
   type AudioCodec, type InputAudioTrack, type InputTrack, type InputVideoTrack, type StreamTargetChunk, type VideoCodec
 } from 'mediabunny'
 import type { DashTrack } from './dash'
-import { joinedPieces, steadyFetch, waitBefore } from './fetching'
+import { joinedPieces, waitBefore, watchedFetch } from './fetching'
 import type { Stream } from './lists'
 
 interface Lane {
@@ -29,7 +29,7 @@ const CACHE_BYTES = 16 * 1024 * 1024
 const LONGEST_OVERLAP_S = 1
 const UNREADABLE = 'This stream could not be read, so it was not saved.'
 
-const fromAddress = (address: string) => new UrlSource(address, { fetchFn: steadyFetch as typeof fetch, getRetryDelay: (attempts) => { const wait = waitBefore(attempts); return wait === null ? null : wait / 1000 }, maxCacheSize: CACHE_BYTES })
+const fromAddress = (address: string) => new UrlSource(address, { fetchFn: watchedFetch as typeof fetch, getRetryDelay: (attempts) => { const wait = waitBefore(attempts); return wait === null ? null : wait / 1000 }, maxCacheSize: CACHE_BYTES })
 
 function bestOf<T extends { codec: string; score: number }>(tracks: T[], codecs: string[]): T | undefined {
   return tracks.filter(({ codec }) => codecs.includes(codec)).toSorted((one, other) => other.score - one.score || codecs.indexOf(one.codec) - codecs.indexOf(other.codec))[0]

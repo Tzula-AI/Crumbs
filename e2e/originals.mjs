@@ -58,6 +58,7 @@ export async function checkOriginals({ step, origin, site, library, open, pressM
     const item = await save(name, selector)
     assert.deepEqual([item.type, item.mime, item.url], ['video', 'video/mp4', `${origin}/originals/${name}.html`])
     await expectWords(/^Saved the original video/)
+    assert.equal(site.faultsLeft(), 0)
     await checkFile(library, item, wanted)
     await sleep(4500)
   })
@@ -87,6 +88,9 @@ export async function checkOriginals({ step, origin, site, library, open, pressM
     assert.equal(await countOf(), before)
     assert.deepEqual(await incoming(), [])
   })
+
+  site.fallSilentOnce('ts/list3.ts')
+  await saves('a piece that stops halfway is asked for again', 'hls-ts')
 
   await step('a picture is saved in its largest version, and never as another one', async () => {
     await open(`${origin}/originals/pictures.html`)

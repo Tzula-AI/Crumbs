@@ -118,13 +118,17 @@ export async function openMediaSite() {
   const dir = await mkdtemp(join(tmpdir(), 'crumbs-media-'))
   await Promise.all([makeStreams(dir), makePictures(dir)])
   const failing = new Map()
+  const silent = new Set()
   return {
     dir,
+    faultsLeft: () => silent.size + [...failing.values()].reduce((sum, left) => sum + left, 0),
+    fallSilentOnce: (name) => silent.add(name),
     failOnce: (name) => failing.set(name, 2),
     async answer(request, response) {
       const { pathname } = new URL(request.url, 'http://localhost')
       if (!pathname.startsWith('/originals/')) return false
       const name = normalize(pathname).slice('/originals/'.length)
+      response.setHeader('Cache-Control', 'no-store')
       const inside = PAGES[name.replace(/\.html$/, '')]
       if (inside) return response.writeHead(200, { 'Content-Type': 'text/html' }).end(inside.replace('//HOST', `http://${request.headers.host}`)), true
       const isMember = name.startsWith('member/')
@@ -146,6 +150,7 @@ export async function openMediaSite() {
       const end = to ? Math.min(Number(to), found.size - 1) : found.size - 1
       if (start >= found.size) return response.writeHead(416, { 'Content-Range': `bytes */${found.size}` }).end(), true
       response.writeHead(from ? 206 : 200, { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, ...(from && { 'Content-Range': `bytes ${start}-${end}/${found.size}` }) })
+      if (silent.delete(name)) return response.write((await readFile(path)).subarray(start, start + Math.floor((end - start) / 2))), true
       createReadStream(path, { start, end }).pipe(response)
       return true
     },
