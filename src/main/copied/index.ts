@@ -1,4 +1,4 @@
-import { clipboard } from 'electron'
+import { clipboard, ClipboardItem } from 'electron'
 import type { SavedLook } from '@shared/capture'
 import type { Item, SaveInput } from '@shared/types'
 import { lookOf } from '../capture/looks'
@@ -26,6 +26,11 @@ async function lookAtClipboard(): Promise<Clip> {
 
 export const linkOnClipboard = async (): Promise<string> => copiedLink(await lookAtClipboard())
 export const isClipboardSecret = async (): Promise<boolean> => isSecret(await lookAtClipboard())
+
+export async function copyPicture(png: Uint8Array): Promise<void> {
+  if (!png.length) throw new Error('This picture could not be copied.')
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+}
 
 export async function readCopied(readMedia: ReadMedia): Promise<Copied> {
   const choice = await chooseCopied(await lookAtClipboard(), process.platform)

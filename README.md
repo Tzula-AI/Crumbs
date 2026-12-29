@@ -17,7 +17,7 @@
 
 ## What it does
 
-**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them. The plus button writes a note, adds a link or adds files. Ctrl+Shift+2 (⇧⌘2) saves what you copied in any app: a picture, files, a link, text or a colour. Crumbs reads the clipboard only when you ask, and never saves what a password manager marked as secret.
+**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them. A picture you take is copied too, so you can paste it straight into another app. The plus button writes a note, adds a link or adds files. Ctrl+Shift+2 (⇧⌘2) saves what you copied in any app: a picture, files, a link, text or a colour. Crumbs reads the clipboard only when you ask, and never saves what a password manager marked as secret.
 
 **Collect your screenshots.** Turn on "Add my screenshots to Crumbs" and the ones you take with your computer's own keys (⇧⌘3, ⇧⌘4 and ⇧⌘5 on a Mac) go into the library by themselves. One click brings in the ones you already have, with their dates. Crumbs opens only screenshots in the folder your computer puts them in, and can move the files to the Trash once they are saved. On a Mac, macOS asks if Crumbs may open that folder, and may ask again after an update.
 
@@ -64,8 +64,8 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.11-linux-x64.tar.gz
-./Crumbs-0.1.11-linux-x64/install.sh
+tar -xzf Crumbs-0.1.12-linux-x64.tar.gz
+./Crumbs-0.1.12-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.

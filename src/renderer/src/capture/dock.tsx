@@ -167,6 +167,7 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
   const [isPicking, setPicking] = useState(false)
   const [activity, setActivity] = useState(0)
   const [words, setWords] = useState<ReadWords | null>(null)
+  const [isCopied, setCopied] = useState(false)
   const [offersExtension, setOffersExtension] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const lock = useRef<HTMLButtonElement>(null)
@@ -181,6 +182,7 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
     return () => window.removeEventListener('focus', focus)
   }, [isPicking])
   useEffect(() => dock.onWords(setWords), [])
+  useEffect(() => dock.onCopied(() => setCopied(true)), [])
   useEffect(() => dock.onOfferExtension(() => setOffersExtension(true)), [])
   useEffect(() => { dock.changeDraft({ note, boardId: board?.id ?? '', isPrivate }) }, [note, board, isPrivate])
   useEffect(() => {
@@ -220,7 +222,7 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
       {message && !isPicking && <p className="pill message" data-solid="" data-glass="drawn" role="status">{message}</p>}
       <motion.div className="pill field" data-solid="" data-glass="drawn" initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring}>
         <Thumb saved={saved} recording={recording} />
-        <input ref={input} value={note} maxLength={4000} aria-label="Note" placeholder="Add a note" onChange={(event) => setNote(event.target.value)} onKeyDown={onKey} />
+        <input ref={input} value={note} maxLength={4000} aria-label="Note" placeholder={isCopied ? 'Copied. Add a note' : 'Add a note'} onChange={(event) => setNote(event.target.value)} onKeyDown={onKey} />
         <button ref={lock} type="button" className="pin lock" aria-label="Keep private" aria-pressed={isPrivate} title="Keep private" onClick={() => setPrivate(!isPrivate)} onKeyDown={onLockKey}>
           <Icon icon={isPrivate ? SquareLock02Icon : SquareUnlock02Icon} size={18} />
         </button>

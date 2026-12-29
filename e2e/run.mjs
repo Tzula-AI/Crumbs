@@ -124,12 +124,12 @@ const closeNote = async (note = '') => {
   else await session.dock.keyboard.press('Enter')
   await until('overlay gone', async () => !(await isShown('#overlay')))
 }
-const pixelsOf = (address) => session.library.evaluate(async (url) => {
-  const bitmap = await createImageBitmap(await (await fetch(url)).blob())
+const pixelsOf = (picture) => session.library.evaluate(async (from) => {
+  const bitmap = await createImageBitmap(typeof from === 'string' ? await (await fetch(from)).blob() : new Blob([new Uint8Array(from)]))
   const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')
   pen.drawImage(bitmap, 0, 0)
   return { width: bitmap.width, height: bitmap.height, rgba: [...pen.getImageData(0, 0, bitmap.width, bitmap.height).data] }
-}, address)
+}, picture)
 const openTestPage = () => session.app.evaluate(async ({ BrowserWindow }, { file, at }) => {
   const window = new BrowserWindow({ ...at, width: 1000, height: 700, frame: false, title: 'Crumbs test page', webPreferences: { partition: 'another-app', backgroundThrottling: false } })
   await window.loadFile(file)
@@ -258,11 +258,21 @@ try {
   await captureStep('a drag saves exactly that area', async () => {
     const before = await countOf()
     await openOverlay()
+    await session.app.evaluate(({ clipboard }) => clipboard.writeText('copied before'))
     await drag([420, 70], [600, 220])
+    await session.dock.getByPlaceholder('Copied. Add a note').waitFor()
+    screenShot('copied')
     await closeNote()
     await until('saved', async () => (await countOf()) > before)
     const item = await newest()
     assert.deepEqual([item.width, item.height], [180, 150])
+    const copied = await session.app.evaluate(async ({ clipboard }) => {
+      const [held] = await clipboard.read()
+      return { types: held.types, png: [...new Uint8Array(await (await held.getType('image/png')).arrayBuffer())] }
+    })
+    assert.ok(!copied.types.includes('text/plain'), copied.types.join())
+    const pasted = await pixelsOf(copied.png)
+    assert.deepEqual(pasted, await pixelsOf(item.image))
     const { rgba } = await pixelsOf(item.image)
     let wrong = 0
     for (let y = 0; y < 150; y++) {

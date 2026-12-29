@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import {
-  app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, session, shell, Tray, type NativeImage
+  app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, session, shell, Tray, type NativeImage
 } from 'electron'
 import { createReadStream, readFileSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
@@ -13,7 +13,7 @@ import type { ExtensionKind, SaveInput, Settings, SettingsPatch } from '@shared/
 import { Capture } from './capture'
 import { sniffPicture } from './engine/media'
 import { Connect } from './connect'
-import { isClipboardSecret, linkOnClipboard, readCopied } from './copied'
+import { copyPicture, isClipboardSecret, linkOnClipboard, readCopied } from './copied'
 import { CaptureMemory } from './capture/memory'
 import { createEngine } from './engine'
 import type { Engine } from './engine/contract'
@@ -273,6 +273,12 @@ function lockDownPages(): void {
     respond(isOwnPage(contents.getURL()) && (permission === 'clipboard-sanitized-write' || (permission === 'fullscreen' && contents === library?.webContents) || (capture.isRecorder(contents) && (permission === 'media' || permission === 'display-capture')))))
 }
 
+async function copyImage(id: string): Promise<void> {
+  const file = engine.mediaFile('item', id)
+  if (!file) throw new Error('This has no picture.')
+  await copyPicture(await toPng(await readFile(file.path)))
+}
+
 function connectPages(): void {
   for (const name of dataMethods) {
     if (!['updateSettings', 'save', 'signInToAi'].includes(name)) handle(name, (...args) => (engine[name] as (...rest: unknown[]) => unknown)(...args))
@@ -337,13 +343,7 @@ function connectPages(): void {
   handle('stopBringingInScreenshots', () => pickup?.stopBringingIn())
   handle('openFolderPermissionSettings', () => shell.openExternal(FOLDERS_PANE))
   handle('openUrl', openInBrowser)
-  handle('copyImage', async (id: string) => {
-    const file = engine.mediaFile('item', id)
-    if (!file) throw new Error('This has no picture.')
-    const png = await toPng(await readFile(file.path))
-    if (!png.length) throw new Error('This picture could not be copied.')
-    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
-  })
+  handle('copyImage', copyImage)
   ipcMain.on('drag', (event, id: string) => {
     const file = engine.mediaFile('item', id)
     if (!file) return
@@ -449,6 +449,8 @@ async function start(): Promise<void> {
     dockPages: dockPages(),
     untilDone,
     readCopied: () => readCopied(readMedia),
+    copyPicture,
+    copyImage,
     openItem: (id) => navigate({ view: 'item', id }),
     openSettings: () => navigate({ view: 'settings' })
   })

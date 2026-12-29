@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { screen, type Display, type Session } from 'electron'
 import type {
@@ -21,6 +20,7 @@ import { keepDraft, markPrivate, startNote } from './note'
 import { Parts } from './parts'
 import { findVanished } from './vanished'
 import { crop, encode, thumbOf, unavailable, type ScreenPicture } from './picture'
+import { readMediaIn } from './read-media'
 import { RecentSaves } from './recent-saves'
 import { Surface, type SurfaceName } from './surfaces'
 import { WindowParts } from './window-source'
@@ -40,7 +40,6 @@ const MENU_CLOSED_MS = 260
 const STILL_CLOSED_MS = 110
 const LOOK_FOR_VIDEO_MS = 350
 const MOST_EXTENSION_OFFERS = 3
-const READ_MEDIA_DEADLINE_MS = 30_000
 const DRAG_ANSWER_MS = 40
 const NO_PAGE: FrontPage = { pageUrl: '', pageTitle: '', source: '' }
 const NOT_SAVED = 'This could not be saved.'
@@ -57,6 +56,8 @@ export interface CaptureOptions {
   lacksExtension(): boolean
   untilDone<T>(work: Promise<T>): Promise<T>
   readCopied(): Promise<Copied>
+  copyPicture(png: Uint8Array): Promise<void>
+  copyImage(id: string): Promise<void>
   openItem(id: string): void
   openSettings(): void
 }
@@ -377,9 +378,18 @@ export class Capture {
       const isWholeScreen = area.width === this.display.bounds.width && area.height === this.display.bounds.height
       const encoded = sleep(0).then(() => encode(picture, isWholeScreen))
       this.fly(thumb, area)
-      if (addsPage) return this.addPage(thumb, encoded, () => this.savePicture('save', encoded, area, part, mode))
-      this.openNote([this.remember(this.savePicture('saveHeld', encoded, area, part, mode))], { look: 'picture', thumb })
-      if (mode === 'text' && this.note) void this.readWords(this.note)
+      const copyWhatWasTaken = () => encoded.then(() => this.options.copyPicture(picture.toPNG()))
+      if (addsPage) {
+        this.addPage(thumb, encoded, () => this.savePicture('save', encoded, area, part, mode))
+        return void copyWhatWasTaken().catch(() => {})
+      }
+      const saving = this.remember(this.savePicture('saveHeld', encoded, area, part, mode))
+      this.openNote([saving], { look: 'picture', thumb })
+      const { note } = this
+      if (!note) return
+      if (mode === 'text') return void this.readWords(note)
+      const copying = mode === 'scrolling' ? saving.then(({ id }) => this.options.copyImage(id)) : copyWhatWasTaken()
+      copying.then(() => { if (this.note === note) this.dock.send('dock:copied') }, () => {})
     } catch (error) {
       this.stage = 'resting'
       this.closeOverlay()
@@ -818,19 +828,7 @@ export class Capture {
   }
 
   readMedia(bytes: Uint8Array, mime: string, name: string): Promise<SaveInput> {
-    const request = randomUUID()
-    const { promise, resolve } = Promise.withResolvers<SaveInput>()
-    const { webContents } = this.button.window
-    const asFile = setTimeout(() => finish({ kind: 'file', bytes, name, mime }), READ_MEDIA_DEADLINE_MS)
-    const onAnswer = (_event: unknown, answered: string, facts: object) => { if (answered === request) finish({ ...facts, bytes } as SaveInput) }
-    const finish = (input: SaveInput) => {
-      clearTimeout(asFile)
-      webContents.ipc.off('media:facts', onAnswer)
-      resolve(input)
-    }
-    webContents.ipc.on('media:facts', onAnswer)
-    this.button.send('media:read', { request, bytes, mime, name })
-    return promise
+    return readMediaIn(this.button, bytes, mime, name)
   }
 
   private dockBounds(): Rect {

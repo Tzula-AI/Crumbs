@@ -127,6 +127,7 @@ export interface OverlayApi {
 export interface DockApi {
   onView: Listen<DockView>
   onWords: Listen<ReadWords>
+  onCopied(cb: () => void): () => void
   onOfferExtension(cb: () => void): () => void
   onRecord: Listen<RecordingPlan>
   onStopRecording: Listen<void>
