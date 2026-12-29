@@ -104,6 +104,7 @@ function chapterOf(number: string, item: Item, files: readonly string[]): string
     ['Colours, most used first', item.colorsByDominance.join(', ')],
     ['Fonts', component?.fonts.map(({ family, weight, sizePx }) => `${family} ${weight}, ${sizePx}px`).join('; ') ?? ''],
     ['Spacing', component?.spacing.map(({ label, value }) => `${label} ${value}`).join('; ') ?? ''],
+    ['Sounds like', item.soundWords.join(', ')],
     ['Text in it', item.readableText]
   ]
   const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim()

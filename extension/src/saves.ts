@@ -16,6 +16,11 @@ export interface SaveActions {
   tellPage(tabId: number, frameId: number, news: PanelNews): void
 }
 
+export interface Job {
+  signal: AbortSignal
+  onShare(share: number): void
+}
+
 interface Save {
   token: string
   tabId: number
@@ -23,6 +28,8 @@ interface Save {
   saving: Promise<MediaOutcome>
   thumb: string
   draft: Draft
+  share: number | null
+  stopping: AbortController
   isRemoved: boolean
   isClear: boolean
   port: ChromePort | null
@@ -36,10 +43,18 @@ export class Saves {
 
   constructor(private readonly actions: SaveActions) {}
 
-  start(tabId: number, frameId: number, saving: Promise<MediaOutcome>, thumb: string): string {
+  start(tabId: number, frameId: number, run: (job: Job) => Promise<MediaOutcome>, thumb: string): string {
     const token = crypto.randomUUID()
+    const stopping = new AbortController()
+    const onShare = (share: number) => {
+      const save = this.saves.get(token)
+      if (!save) return
+      save.share = share
+      save.port?.postMessage({ show: 'progress', share } satisfies ToPanel)
+    }
+    const saving = run({ signal: stopping.signal, onShare })
     saving.catch(() => {})
-    this.saves.set(token, { token, tabId, frameId, saving, thumb, draft: { note: '', boardId: '' }, isRemoved: false, isClear: false, port: null })
+    this.saves.set(token, { token, tabId, frameId, saving, thumb, draft: { note: '', boardId: '' }, share: null, stopping, isRemoved: false, isClear: false, port: null })
     if (this.saves.size > MOST_KEPT) this.saves.delete(this.saves.keys().next().value!)
     return token
   }
@@ -73,6 +88,7 @@ export class Saves {
         wanted.port = port
         tell({ show: 'field', isSaved: false, message: '' })
         if (wanted.isClear) tell({ show: 'sight', isClear: true })
+        if (wanted.share !== null) tell({ show: 'progress', share: wanted.share })
         if (wanted.thumb) tell({ show: 'thumb', address: wanted.thumb })
         wanted.saving.then(
           ({ message: words }) => { if (wanted.port === port && !wanted.isRemoved) tell({ show: 'field', isSaved: true, message: words }) },
@@ -84,6 +100,7 @@ export class Saves {
           save.draft = { note: message.draft.note.slice(0, LONGEST_NOTE), boardId: message.draft.boardId }
           return
         case 'undo': return void this.takeBack(save).then(() => tell({ show: 'removed' }), (error) => tell({ show: 'problem', message: plainMessage(error), offersOpen: false }))
+        case 'stop': return save.stopping.abort(new Error('Stopped. Nothing was saved.'))
         case 'open-app': return this.actions.openApp()
         case 'height': return this.actions.tellPage(save.tabId, save.frameId, { token: save.token, news: 'height', height: message.height })
         case 'finish': return port.disconnect(), this.leave(save)

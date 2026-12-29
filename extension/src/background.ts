@@ -1,14 +1,20 @@
-import { NOT_OPEN, type BoardChoice, type BrowserPage, type Described, type Line, type MediaOutcome, type PageFacts, type PageSave, type SentFile, type WebPart } from '@shared/bridge'
+import { NOT_OPEN, TOO_LARGE, type BoardChoice, type BrowserPage, type Described, type Line, type MediaOutcome, type PageFacts, type PageSave, type SentFile, type WebPart } from '@shared/bridge'
 import type { PlayingSong, Point, Rect } from '@shared/capture'
 import { Connection, mayReadPages } from './connection'
-import { sendAddress, sendPicture, sendBlob, type AskPage } from './files'
+import { sendAddress, sendBlob, type AskPage } from './files'
 import { answerWith, isCall, readReply, type PageCall } from './messages'
-import { originalOf } from './original'
+import { isOffLimits, planOf, type MediaPlan } from './find-media'
 import type { DescribedHere } from './page'
 import type { MediaFacts } from './page/media'
+import type { OfferedPicture } from './page/offered'
 import { PANEL_PORT, type Thumb } from './panel-messages'
-import { Problem, Saves } from './saves'
+import { sendPicture } from './pictures'
+import { findPlayingSound, type FoundSound } from './playing-sound'
+import { Problem, Saves, type Job } from './saves'
 import { stitch } from './stitch'
+import { openStream } from './streams/join'
+import type { Stream } from './streams/lists'
+import { sendJoined } from './streams/send'
 
 interface Pointed {
   tabId: number
@@ -92,7 +98,7 @@ async function describePart(line: Line, { tabId, id, wantsText }: Target & { wan
   const ask = pageIn(tabId)
   const found = { ...(await ask<DescribedHere>('describe', { id, wantsText })), page: await factsOf(tabId) }
   if (found.as !== 'picture') return found
-  const picture = await sendPicture(line, found.address, ask)
+  const picture = await sendPicture(line, found.offered, ask)
   return picture ? { as: 'picture', picture, page: found.page } : { as: 'page', page: found.page }
 }
 
@@ -102,46 +108,82 @@ async function stitchPage(line: Line, { tabId, id }: Target): Promise<Described>
   return { as: 'picture', picture: await sendBlob(line, picture, 'page.jpg'), page }
 }
 
-async function planOf(target: Target, frameId = 0): Promise<(MediaFacts & { mayRecord?: boolean }) | null> {
-  const ask = pageIn(target.tabId, frameId)
-  const facts = await ask<MediaFacts | null>('media', { id: target.id })
-  if (facts?.how !== 'record' || facts.kind !== 'video') return facts
-  const address = await originalOf(target.tabId, frameId, target.id, ask)
-  return address ? { ...facts, how: 'file', address, mayRecord: true } : facts
+const PLAN_KEPT_MS = 3000
+const plans = new Map<string, { plan: Promise<MediaPlan | null>; madeAt: number }>()
+
+const planKey = ({ tabId, id }: Target, frameId: number) => `${tabId} ${frameId} ${id}`
+
+function planFor(target: Target, frameId: number): Promise<MediaPlan | null> {
+  const { tabId, id } = target
+  const key = planKey(target, frameId)
+  for (const [other, { madeAt }] of plans) if (Date.now() - madeAt > PLAN_KEPT_MS) plans.delete(other)
+  const known = plans.get(key)
+  if (known) return known.plan
+  const plan = factsOf(tabId).then(({ url }) => planOf({ tabId, frameId, id }, url, pageIn(tabId, frameId)))
+  plans.set(key, { plan, madeAt: Date.now() })
+  plan.catch(() => plans.delete(key))
+  return plan
 }
 
-async function saveMedia(line: Line, target: Target, frameId = 0): Promise<MediaOutcome> {
+async function howToSave(target: Target, frameId = 0): Promise<MediaFacts['how'] | null> {
+  const plan = await planFor(target, frameId)
+  return plan && (plan.how === 'stream' ? 'file' : plan.how)
+}
+
+const savedWords = (kind: MediaFacts['kind'], width = 0, height = 0) => `Saved the original ${kind}${width ? `, ${width} × ${height}` : ''}.`
+
+async function saveMedia(line: Line, target: Target, frameId = 0, job: Job = { signal: new AbortController().signal, onShare: () => {} }): Promise<MediaOutcome> {
   const ask = pageIn(target.tabId, frameId)
   const page = await factsOf(target.tabId)
   const save = (wanted: PageSave) => line.ask<string>('save', wanted, SAVE_DEADLINE_MS)
-  const facts = await planOf(target, frameId)
+  const facts = await planFor(target, frameId)
+  plans.delete(planKey(target, frameId))
   if (!facts) {
-    const address = await ask<string>('picture', { id: target.id })
-    const picture = await sendPicture(line, address, ask)
+    const picture = await sendPicture(line, await ask<OfferedPicture>('picture', { id: target.id }), ask)
     if (!picture) throw new Error('This picture could not be read.')
     return { itemId: await save({ as: 'file', ...picture, page }), message: '' }
   }
   if (facts.how === 'protected') return saveProtected(line, facts, page, ask, save)
+  if (facts.how === 'stream') {
+    const sent = await sendStream(line, facts.stream!, facts.kind, job).catch((error: unknown) => {
+      if (job.signal.aborted || (error instanceof Error && [TOO_LARGE, NOT_OPEN].includes(error.message))) throw error
+      return null
+    })
+    if (sent) return { itemId: await save({ as: 'file', ...sent.file, page }), message: savedWords(facts.kind, sent.width, sent.height) }
+    return recordMedia(line, target, facts, page, ask)
+  }
   const sending = facts.how === 'file' ? sendAddress(line, facts.address, facts.kind, ask) : null
   const file = await (facts.mayRecord ? sending?.catch(() => null) : sending)
-  if (file) return { itemId: await save({ as: 'file', ...file, page }), message: '' }
+  if (file) return { itemId: await save({ as: 'file', ...file, page }), message: savedWords(facts.kind) }
   return recordMedia(line, target, facts, page, ask)
 }
 
-async function saveProtected(line: Line, { kind, poster }: MediaFacts, page: PageFacts, ask: AskPage, save: (wanted: PageSave) => Promise<string>): Promise<MediaOutcome> {
-  const picture: SentFile | null = poster ? await sendPicture(line, poster, ask) : null
+async function saveSound(line: Line, { tabId, address }: FoundSound): Promise<MediaOutcome> {
+  const [file, page] = [await sendAddress(line, address, 'sound', pageIn(tabId)), await factsOf(tabId)]
+  if (!file) throw new Error('This sound could not be read.')
+  return { itemId: await line.ask<string>('save', { as: 'file', ...file, page } satisfies PageSave, SAVE_DEADLINE_MS), message: savedWords('sound') }
+}
+
+async function sendStream(line: Line, stream: Stream, kind: MediaFacts['kind'], { signal, onShare }: Job) {
+  onShare(0)
+  const joined = await openStream(stream, kind, signal)
+  return { file: await sendJoined(line, joined, onShare), width: joined.width, height: joined.height }
+}
+
+async function saveProtected(line: Line, { kind, poster }: MediaPlan, page: PageFacts, ask: AskPage, save: (wanted: PageSave) => Promise<string>): Promise<MediaOutcome> {
+  const picture: SentFile | null = poster ? await sendPicture(line, { shown: poster, offered: [] }, ask) : null
   const itemId = await save({ as: 'link', page, ...(picture && { picture }) })
   return { itemId, message: `Protected ${kind}. Saved its ${picture ? 'link, title and poster' : 'link and title'} instead.` }
 }
 
-async function recordMedia(line: Line, { tabId, id }: Target, { kind }: MediaFacts, page: PageFacts, ask: AskPage): Promise<MediaOutcome> {
+async function recordMedia(line: Line, { tabId, id }: Target, { kind, isLive }: MediaPlan, page: PageFacts, ask: AskPage): Promise<MediaOutcome> {
   const zoom = await chrome.tabs.getZoom(tabId)
   try {
     const { limitMs, region } = await ask<{ limitMs: number; region: Rect | null }>('media-prepare', { id, zoom })
     const recording = await line.ask<string>('record-start', { region, limitMs, page }, RECORD_DEADLINE_MS)
     await Promise.race([ask('media-play', { limitMs }), line.ask('record-saved', { recording }, 0)])
     const itemId = await line.ask<string>('record-finish', { recording }, SAVE_DEADLINE_MS)
-    return { itemId, message: `Recorded the ${kind} as it played.` }
+    return { itemId, message: isLive ? `This ${kind} is live, so Crumbs recorded it as it played.` : `Recorded the ${kind} as it played, because its file could not be found.` }
   } finally {
     await ask('media-restore').catch(() => {})
   }
@@ -153,9 +195,11 @@ const connection = new Connection({
   scrolling: ({ tabId, ...pointed }: Pointed) => pageIn(tabId)<WebPart | null>('scrolling', { ...pointed, zoom: zooms.get(tabId) ?? 1 }),
   describe: async (target: Target & { wantsText: boolean }) => describePart(await connection.ready(), target),
   stitch: async (target: Target) => stitchPage(await connection.ready(), target),
-  'media-plan': async (target: Target) => (await planOf(target))?.how ?? null,
+  'media-plan': (target: Target) => howToSave(target),
   'save-media': async (target: Target) => saveMedia(await connection.ready(), target),
-  song: songPlaying
+  song: songPlaying,
+  'playing-sound': () => findPlayingSound(isOffLimits),
+  'save-sound': async (found: FoundSound) => saveSound(await connection.ready(), found)
 })
 
 async function savePage(): Promise<MediaOutcome> {
@@ -176,11 +220,11 @@ const saves = new Saves({
   tellPage: (tabId, frameId, news) => void pageIn(tabId, frameId)('panel-news', news).catch(() => {})
 })
 
-async function saveWhenReady(target: Target, frameId: number): Promise<MediaOutcome> {
+async function saveWhenReady(target: Target, frameId: number, job: Job): Promise<MediaOutcome> {
   const state = await connection.currentState()
   if (state === 'closed') throw new Problem(NOT_OPEN, true)
   if (state !== 'ready') throw new Problem('Open Crumbs and turn on the browser extension, under Settings.', false)
-  return saveMedia(await connection.ready(), target, frameId)
+  return saveMedia(await connection.ready(), target, frameId, job)
 }
 
 async function thumbFrom({ address, rect, viewWidth }: Thumb, windowId: number): Promise<string> {
@@ -200,10 +244,11 @@ type Calls = Record<string, (value: never, sender: ChromeSender) => unknown>
 
 const fromPages: Calls = {
   'may-show-mark': mayReadPages,
+  'how-to-save': ({ id }: { id: string }, { tab, frameId = 0 }) => howToSave({ tabId: tab!.id!, id }, frameId),
   'start-save': async ({ id, thumb }: { id: string; thumb: Thumb }, { tab, frameId = 0 }) => {
     const { id: tabId, windowId } = tab!
     const picture = await thumbFrom(thumb, windowId).catch(() => '')
-    return saves.start(tabId!, frameId, saveWhenReady({ tabId: tabId!, id }, frameId), picture)
+    return saves.start(tabId!, frameId, (job) => saveWhenReady({ tabId: tabId!, id }, frameId, job), picture)
   },
   'save-ended': ({ token }: { token: string }, { tab }) => saves.ended(token, tab!.id!),
   'panel-sight': ({ token, isClear }: { token: string; isClear: boolean }, { tab }) => saves.showSight(token, tab!.id!, isClear),

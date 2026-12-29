@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { open as openFile, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
@@ -9,25 +9,45 @@ const pageScript = join(root, 'out/main/reader-page.js')
 const runtime = join(root, 'resources/onnxruntime')
 const types = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', json: 'application/json' }
 const headers = {
-  'content-security-policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'",
+  'content-security-policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; media-src 'self'",
   'cross-origin-opener-policy': 'same-origin',
   'cross-origin-embedder-policy': 'require-corp',
   'cross-origin-resource-policy': 'same-origin',
   'x-content-type-options': 'nosniff'
 }
 
+async function partOf(path, range = 'bytes=0-') {
+  const file = await openFile(path)
+  try {
+    const { size } = await file.stat()
+    const [from, to] = range.slice('bytes='.length).split('-')
+    const start = Number(from)
+    const end = Math.min(size - 1, Number(to || size - 1))
+    const { buffer } = await file.read(Buffer.alloc(end - start + 1), 0, end - start + 1, start)
+    return { body: buffer, headers: { 'content-range': `bytes ${start}-${end}/${size}` } }
+  } finally {
+    await file.close()
+  }
+}
+
 export async function openReaders(models, count) {
   const pictures = new Map()
+  const sounds = new Map()
   let nextPicture = 0
   const server = createServer((request, response) => {
-    void serve(new URL(request.url, 'http://localhost').pathname, response).catch(() => response.destroy())
+    void serve(new URL(request.url, 'http://localhost').pathname, response, request.headers.range).catch(() => response.destroy())
   })
-  const serve = async (path, response) => {
+  const serve = async (path, response, range) => {
     if (path === '/') {
       response.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8' })
       return response.end('<!doctype html><meta charset="utf-8"><script type="module" src="/reader-page.js"></script>')
     }
     const [, folder, name = ''] = /^\/(?:([\w-]+)\/)?([\w.-]*)$/.exec(path) ?? []
+    if (folder === 'sound' && sounds.has(name)) {
+      const part = await partOf(sounds.get(name), range)
+      response.writeHead(206, { ...headers, ...part.headers })
+      return response.end(part.body)
+    }
     const body =
       folder === 'picture' ? pictures.get(name)
       : path === '/reader-page.js' ? await readFile(pageScript)
@@ -55,10 +75,22 @@ export async function openReaders(models, count) {
         pictures.delete(id)
       }
     }
+    const withSound = async (path, use) => {
+      const id = String(nextPicture++)
+      sounds.set(id, path)
+      try {
+        return await use(`/sound/${id}`)
+      } finally {
+        sounds.delete(id)
+      }
+    }
     return {
       lookAt: about('lookAt'),
       lookAtParts: about('lookAtParts'),
       readWords: about('readWords'),
+      hear: (path, ...times) => withSound(path, (address) => page.evaluate(([given, ...rest]) => globalThis.reader.hear(given, ...rest), [address, ...times])),
+      durationOf: (path) => withSound(path, (address) => page.evaluate((given) => globalThis.reader.durationOf(given), address)),
+      embedSound: (words) => page.evaluate((text) => globalThis.reader.embedSound(text), words),
       embedText: (words) => page.evaluate((text) => globalThis.reader.embedText(text), words),
       embedSearch: (words) => page.evaluate((text) => globalThis.reader.embedSearch(text), words),
       embedPassages: (passages) => page.evaluate((texts) => globalThis.reader.embedPassages(texts), passages)

@@ -9,7 +9,7 @@ const blue: Rgb = [40, 40, 200]
 
 function readerSeeing(looks: (bytes: Uint8Array) => number[], embed: () => Promise<number[]>): LocalReader {
   return {
-    versions: { look: 'fake/1', words: 'fake-words/1', parts: 'fake-parts/1', text: 'fake-text/1' },
+    versions: { look: 'fake/1', words: 'fake-words/1', parts: 'fake-parts/1', text: 'fake-text/1', sound: 'fake-sound/1' },
     downloadBytes: 1,
     installed: async () => 'pictures',
     install: async () => undefined,
@@ -20,6 +20,9 @@ function readerSeeing(looks: (bytes: Uint8Array) => number[], embed: () => Promi
     embedText: async () => Float32Array.from(await embed()),
     embedPassages: async () => [],
     embedSearch: async () => new Float32Array(),
+    durationOf: async () => 0,
+    hear: async () => ({ moments: [], word: '', speech: '' }),
+    embedSound: async () => null,
     close: () => undefined
   }
 }

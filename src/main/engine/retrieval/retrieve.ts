@@ -44,6 +44,7 @@ const maxTextLength = 500
 const rankFusionOffset = 60
 const minAlikeScore = 0.4
 const minLookAlikeScore = 0.6
+const minSoundAlikeScore = 0.5
 const minAlikeWithoutVectors = 0.2
 const paletteWeight = 0.25
 
@@ -74,7 +75,7 @@ export class Retrieval {
     return {
       items,
       total: order.length,
-      reasons: this.explain(items, shown, reasons, sources.look, text),
+      reasons: this.explain(items, shown, reasons, sources, text),
       isPending: sources.isPending
     }
   }
@@ -87,10 +88,12 @@ export class Retrieval {
     if (!others.delete(row.seq)) return []
     const space = enricher.vectorSpace()
     const vector = vectors.get(space, row.seq)
-    const [byLook, byMeaning] = await Promise.all([local.similarTo(row.seq, others), vector ? vectors.closest(space, vector, others) : null])
+    const [byLook, bySound, byMeaning] = await Promise.all([local.similarTo(row.seq, others), local.soundsLike(row.seq, others), vector ? vectors.closest(space, vector, others) : null])
     const lookAlikes = byLook.closest.filter(({ score }) => score >= minLookAlikeScore)
     const known = byMeaning ? aboveNoise(byMeaning, minAlikeScore) : this.alikeByTagsAndColors(row, filter)
-    const alike = lookAlikes.length ? fuse([known, lookAlikes.map(({ seq }) => seq)]) : known
+    const soundAlikes = bySound.closest.filter(({ score }) => score >= minSoundAlikeScore)
+    const sensed = [lookAlikes, soundAlikes].filter(({ length }) => length).map((found) => found.map(({ seq }) => seq))
+    const alike = sensed.length ? fuse([known, ...sensed]) : known
     const stillAllowed = new Set(this.eligible(filter))
     if (!stillAllowed.has(row.seq)) return []
     return library.itemsInOrder(alike.filter((seq) => stillAllowed.has(seq)).slice(0, clamp(limit, 0, maxLimit)))
@@ -111,20 +114,22 @@ export class Retrieval {
 
   private async sourcesFor(text: string, meaning: Meaning | null, color: Lab | null, filter: Filter): Promise<Sources> {
     const { vectors, local } = this.parts
-    const { described = null, look = null, topic = null, related = null, isPending = false } = meaning ?? {}
-    const among = !described && !look && !topic ? [] : color ? this.closestInColor(color, filter) : this.eligible(filter)
+    const { described = null, look = null, topic = null, sound = null, related = null, isPending = false } = meaning ?? {}
+    const among = !described && !look && !topic && !sound ? [] : color ? this.closestInColor(color, filter) : this.eligible(filter)
     const found = await Promise.all([
       topic ? local.closestInTopic(topic, among) : nothingFound,
       look ? local.closest(look, among, 'apart') : nothingFound,
+      sound ? local.closestInSound(sound, among) : nothingFound,
       described ? vectors.closest(described.space, described.vector, among) : nothingFound
     ])
     const allowed = among.length ? new Set(this.eligible(filter)) : null
-    const [byTopic, byLook, byDescription] = found.map((one) => ({ ...one, closest: one.closest.filter(({ seq }) => allowed?.has(seq)) }))
+    const [byTopic, byLook, bySound, byDescription] = found.map((one) => ({ ...one, closest: one.closest.filter(({ seq }) => allowed?.has(seq)) }))
     return {
       strict: text ? this.words.matching(text, 'all', filter) : [],
       loose: text ? this.words.matching(text, 'any', filter) : [],
       topic: byTopic,
       look: byLook,
+      sound: bySound,
       described: byDescription,
       related: related ? this.words.related(related, filter) : [],
       colour: color && this.closestInColor(color, filter),
@@ -134,14 +139,16 @@ export class Retrieval {
     }
   }
 
-  private explain(items: readonly Item[], shown: readonly number[], reasons: Ranked['reasons'], look: Found, text: string): QueryResult['reasons'] {
+  private explain(items: readonly Item[], shown: readonly number[], reasons: Ranked['reasons'], { look, sound }: Sources, text: string): QueryResult['reasons'] {
     const placesIn = placeFinder(searchedWords(text))
     const partOf = new Map(look.closest.filter(({ score, partScore }) => partScore - this.parts.tuning.partPenalty > score).map(({ seq, part }) => [seq, part]))
+    const momentOf = new Map(sound.closest.map(({ seq, part }) => [seq, part]))
     return Object.fromEntries(
       items.map((item, at) => [
         item.id,
         (reasons.get(shown[at]) ?? []).map((by): MatchReason => {
           if (by === 'words') return { by, in: placesIn(item) }
+          if (by === 'sound') return { by, second: this.parts.local.secondOf(shown[at], momentOf.get(shown[at])!) }
           const part = by === 'look' ? partOf.get(shown[at]) : undefined
           const area = part && this.parts.local.areaOf(shown[at], part)
           return area ? { by: 'look', area } : { by }

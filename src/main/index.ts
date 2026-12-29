@@ -45,7 +45,7 @@ if (process.env['CRUMBS_USER_DATA']) app.setPath('userData', process.env['CRUMBS
 app.commandLine.appendSwitch('process-per-site')
 protocol.registerSchemesAsPrivileged([
   { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
-  { scheme: readerScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } }
+  { scheme: readerScheme, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
 ])
 
 let engine: Engine

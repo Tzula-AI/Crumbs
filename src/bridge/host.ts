@@ -67,10 +67,12 @@ function join(): void {
       socket.destroy()
     }
   })
+  socket.on('drain', () => process.stdin.resume())
   socket.on('error', () => {})
   socket.on('close', () => {
     app = null
     joining = null
+    process.stdin.resume()
     placeUnlessOff()
     report(false)
     soon(SLOW_RETRY_MS)
@@ -89,9 +91,6 @@ const reader = new FrameReader((body) => {
   }
   if (!app || forward(app, body)) return
   process.stdin.pause()
-  const resume = () => process.stdin.resume()
-  app.once('drain', resume)
-  app.once('close', resume)
 })
 
 process.stdin.on('data', (bytes: Buffer) => reader.push(bytes))

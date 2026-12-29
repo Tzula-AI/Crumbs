@@ -17,6 +17,7 @@ export interface AbsentScore {
 export interface Score {
   kinds: Partial<Record<QueryKind, KindScore>>
   absent: AbsentScore
+  absentSounds?: AbsentScore
 }
 
 const depth = 10
@@ -27,7 +28,7 @@ const points = (share: number) => Math.round(share * 1000) / 10
 export function scoreOf(answers: readonly Answer[]): Score {
   const kinds: Score['kinds'] = {}
   for (const [kind, group] of Map.groupBy(answers, ({ query }) => query.kind)) {
-    if (kind === 'nothing fits') continue
+    if (kind === 'nothing fits' || kind === 'no such sound') continue
     const judged = group.map(({ query, found }) => {
       const right = new Set(query.relevant)
       const hits = found.slice(0, depth).map((id) => right.has(id))
@@ -43,11 +44,13 @@ export function scoreOf(answers: readonly Answer[]): Score {
       firstHit: points(average(judged.map(({ firstHit }) => firstHit)))
     }
   }
-  const wrong = answers.filter(({ query }) => query.kind === 'nothing fits').map(({ found }) => Math.min(depth, found.length))
-  return {
-    kinds,
-    absent: { queries: wrong.length, atMostOneWrong: points(average(wrong.map((count) => (count <= 1 ? 1 : 0)))), wrongShown: Math.round(average(wrong) * 10) / 10 }
-  }
+  const absentSounds = absentScore(answers, 'no such sound')
+  return { kinds, absent: absentScore(answers, 'nothing fits'), ...(absentSounds.queries && { absentSounds }) }
+}
+
+function absentScore(answers: readonly Answer[], kind: QueryKind): AbsentScore {
+  const wrong = answers.filter(({ query }) => query.kind === kind).map(({ found }) => Math.min(depth, found.length))
+  return { queries: wrong.length, atMostOneWrong: points(average(wrong.map((count) => (count <= 1 ? 1 : 0)))), wrongShown: Math.round(average(wrong) * 10) / 10 }
 }
 
 export function tableOf(score: Score, before?: Score): string {
@@ -56,9 +59,11 @@ export function tableOf(score: Score, before?: Score): string {
     const then = before?.kinds[kind as QueryKind]
     return `| ${kind} | ${now.queries} | ${change(now.ndcg, then?.ndcg)} | ${change(now.recall, then?.recall)} | ${change(now.firstHit, then?.firstHit)} |`
   })
-  const { absent } = score
+  const told = (name: string, now: AbsentScore, then?: AbsentScore) =>
+    `${name}: ${change(now.atMostOneWrong, then?.atMostOneWrong)}% of ${now.queries} queries show at most one wrong result; ${change(now.wrongShown, then?.wrongShown)} wrong shown on average.`
   return [
     '| Kind | Queries | nDCG@10 | Recall@10 | First hit (MRR) |', '|---|---|---|---|---|', ...rows, '',
-    `Nothing fits: ${change(absent.atMostOneWrong, before?.absent.atMostOneWrong)}% of ${absent.queries} queries show at most one wrong result; ${change(absent.wrongShown, before?.absent.wrongShown)} wrong shown on average.`
+    told('Nothing fits', score.absent, before?.absent),
+    ...(score.absentSounds ? [told('No such sound', score.absentSounds, before?.absentSounds)] : [])
   ].join('\n')
 }

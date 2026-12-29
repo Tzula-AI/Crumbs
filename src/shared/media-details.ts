@@ -30,8 +30,7 @@ export function loudnessBars(channels: readonly Float32Array[], count = WAVEFORM
   return peaks.map((peak) => (loudest > 0.001 ? Math.round((peak / loudest) * 1000) / 1000 : 0))
 }
 
-export async function readSound(source: Blob): Promise<SoundDetails> {
-  const address = URL.createObjectURL(source)
+export async function durationOf(address: string): Promise<number> {
   const audio = new Audio()
   audio.preload = 'metadata'
   try {
@@ -45,10 +44,19 @@ export async function readSound(source: Blob): Promise<SoundDetails> {
     }
     const durationMs = Math.round(audio.duration * 1000)
     if (!Number.isFinite(durationMs) || durationMs <= 0) throw new Error(UNREADABLE)
-    return { durationMs, waveform: durationMs <= LONGEST_WAVEFORM_MS ? await waveformOf(source).catch(() => []) : [] }
+    return durationMs
   } finally {
     audio.removeAttribute('src')
     audio.load()
+  }
+}
+
+export async function readSound(source: Blob): Promise<SoundDetails> {
+  const address = URL.createObjectURL(source)
+  try {
+    const durationMs = await durationOf(address)
+    return { durationMs, waveform: durationMs <= LONGEST_WAVEFORM_MS ? await waveformOf(source).catch(() => []) : [] }
+  } finally {
     URL.revokeObjectURL(address)
   }
 }

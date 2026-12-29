@@ -8,6 +8,7 @@ const beforeSearch = 'Represent this sentence for searching relevant passages: '
 
 const model = new Model('meaning.onnx', { externalData: { path: 'model_quantized.onnx_data', name: 'meaning.onnx_data' }, output: 'sentence_embedding' })
 let tokenizer: Promise<Tokenizer> | null = null
+let lastSearch: { words: string; meaning: Promise<number[]> } | null = null
 
 export async function meaningOfPassages(passages: readonly string[]): Promise<number[][]> {
   const vectors: number[][] = []
@@ -16,7 +17,11 @@ export async function meaningOfPassages(passages: readonly string[]): Promise<nu
 }
 
 export function meaningOfSearch(words: string): Promise<number[]> {
-  return meaningOf(beforeSearch + words)
+  if (words === lastSearch?.words) return lastSearch.meaning
+  const meaning = meaningOf(beforeSearch + words)
+  lastSearch = { words, meaning }
+  meaning.catch(() => (lastSearch = null))
+  return meaning
 }
 
 async function meaningOf(text: string): Promise<number[]> {

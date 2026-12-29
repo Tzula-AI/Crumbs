@@ -1,5 +1,7 @@
+import { durationOf } from '@shared/media-details'
 import { meaningOfParts, meaningOfPicture, meaningOfWords } from './meaning'
 import { meaningOfPassages, meaningOfSearch } from './passages'
+import { hear, soundOfSearch } from './sound'
 import { readText } from './text'
 
 async function withPicture<T>(address: string, use: (picture: ImageBitmap) => Promise<T>): Promise<T> {
@@ -17,7 +19,10 @@ const reader = {
   readWords: (address: string) => withPicture(address, readText),
   embedText: meaningOfWords,
   embedPassages: meaningOfPassages,
-  embedSearch: meaningOfSearch
+  embedSearch: meaningOfSearch,
+  embedSound: soundOfSearch,
+  hear,
+  durationOf
 }
 
 Object.assign(globalThis, { reader })

@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { InstalledModels } from '../engine/contract'
-import { modelFiles, pictureFiles, type ModelFile } from './manifest'
+import { modelFiles, pictureFiles, textFiles, type ModelFile } from './manifest'
 
 const verifiedFile = 'verified.json'
 
@@ -11,8 +11,9 @@ export async function installedIn(dir: string): Promise<InstalledModels> {
     const sizes = await Promise.all(files.map(({ name }) => stat(join(dir, name)).catch(() => null)))
     return files.every(({ name, bytes, sha256 }, at) => verified.includes(JSON.stringify([name, sha256])) && sizes[at]?.size === bytes)
   }
-  if (await has(modelFiles)) return 'all'
-  return (await has(pictureFiles)) ? 'pictures' : 'none'
+  if (!(await has(pictureFiles))) return 'none'
+  if (!(await has(textFiles))) return 'pictures'
+  return (await has(modelFiles)) ? 'all' : 'text'
 }
 
 export function markVerified(dir: string): Promise<void> {

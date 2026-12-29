@@ -1,5 +1,4 @@
-import { largestFirst } from './larger'
-import { CHUNK_BYTES, LARGEST_FILE_BYTES, type Line, type SentFile } from '@shared/bridge'
+import { CHUNK_BYTES, LARGEST_FILE_BYTES, TOO_LARGE, type Line, type SentFile } from '@shared/bridge'
 
 export type AskPage = <T>(name: string, value?: unknown) => Promise<T>
 
@@ -13,7 +12,7 @@ const MIME_BY_ENDING: Record<string, string> = {
 
 export type FileKind = keyof typeof WANTED
 
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   let letters = ''
   for (let at = 0; at < bytes.length; at += 8192) letters += String.fromCharCode(...bytes.subarray(at, at + 8192))
   return btoa(letters)
@@ -29,10 +28,10 @@ function nameOf(address: string): string {
   }
 }
 
-async function upload(line: Line, mime: string, name: string, send: (add: (data: string) => Promise<void>) => Promise<void>): Promise<SentFile> {
+export async function upload(line: Line, mime: string, name: string, send: (add: (data: string, at?: number) => Promise<void>) => Promise<void>): Promise<SentFile> {
   const file = await line.ask<string>('file-start')
   try {
-    await send((data) => line.ask('file-add', { file, data }, PIECE_DEADLINE_MS))
+    await send((data, at) => line.ask('file-add', { file, data, at }, PIECE_DEADLINE_MS))
     return { file, mime, name }
   } catch (error) {
     line.tell('file-drop', { file })
@@ -45,21 +44,31 @@ export const sendBlob = (line: Line, blob: Blob, name: string): Promise<SentFile
     for (let at = 0; at < blob.size; at += CHUNK_BYTES) await add(base64(new Uint8Array(await blob.slice(at, at + CHUNK_BYTES).arrayBuffer())))
   })
 
-export async function sendAddress(line: Line, address: string, kind: FileKind, askPage: AskPage): Promise<SentFile | null> {
-  if (address.startsWith('blob:')) return sendPageBlob(line, address, kind, askPage)
+export async function openFile(address: string, kind: FileKind, signal?: AbortSignal): Promise<{ response: Response; mime: string; name: string } | null> {
   if (!/^(https?|data):/.test(address)) return null
-  const response = await fetch(address, { credentials: 'include' }).catch(() => null)
+  const response = await fetch(address, { credentials: 'include', signal }).catch(() => null)
   if (!response?.ok || !response.body) return null
   const name = nameOf(address)
   const said = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
   const mime = WANTED[kind].test(said) ? said : /^(|application\/octet-stream|binary\/octet-stream)$/.test(said) ? MIME_BY_ENDING[name.split('.').at(-1)?.toLowerCase() ?? ''] ?? '' : ''
-  const isUsable = WANTED[kind].test(mime) && !STREAM_LISTS.test(said) && Number(response.headers.get('content-length') ?? 0) <= LARGEST_FILE_BYTES
-  if (!isUsable) {
+  if (!WANTED[kind].test(mime) || STREAM_LISTS.test(said)) {
     await response.body.cancel()
     return null
   }
-  const { body } = response
-  return upload(line, mime, name || `${kind}.${Object.entries(MIME_BY_ENDING).find(([, value]) => value === mime)?.[0] ?? 'bin'}`, async (add) => {
+  return { response, mime, name: name || `${kind}.${Object.entries(MIME_BY_ENDING).find(([, value]) => value === mime)?.[0] ?? 'bin'}` }
+}
+
+export async function sendAddress(line: Line, address: string, kind: FileKind, askPage: AskPage): Promise<SentFile | null> {
+  if (address.startsWith('blob:')) return sendPageBlob(line, address, kind, askPage)
+  const opened = await openFile(address, kind)
+  if (!opened) return null
+  const { response, mime, name } = opened
+  if (Number(response.headers.get('content-length') ?? 0) > LARGEST_FILE_BYTES) {
+    await response.body?.cancel()
+    throw new Error(TOO_LARGE)
+  }
+  const body = response.body!
+  return upload(line, mime, name, async (add) => {
     let held: Uint8Array[] = []
     let size = 0
     const flush = async () => {
@@ -82,14 +91,6 @@ export async function sendAddress(line: Line, address: string, kind: FileKind, a
     }
     if (size) await flush()
   })
-}
-
-export async function sendPicture(line: Line, address: string, askPage: AskPage): Promise<SentFile | null> {
-  for (const candidate of largestFirst(address)) {
-    const sent = await sendAddress(line, candidate, 'picture', askPage).catch(() => null)
-    if (sent) return sent
-  }
-  return null
 }
 
 async function sendPageBlob(line: Line, address: string, kind: FileKind, askPage: AskPage): Promise<SentFile | null> {

@@ -29,3 +29,8 @@ export async function loadCorpus({ buildCorpus, unpack }) {
   })
   return { corpus, outputs }
 }
+
+export async function loadSounds({ withSounds, withHeard, unpackSounds }, { corpus, outputs }) {
+  const [list, facts, vectors] = await Promise.all(['sounds.json', 'heard.json', 'heard.bin'].map((name) => readFile(join(data, name))))
+  return { corpus: withSounds(corpus, JSON.parse(list)), outputs: withHeard(outputs, unpackSounds(JSON.parse(facts), new Int8Array(vectors))) }
+}

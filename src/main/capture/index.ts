@@ -9,6 +9,7 @@ import type { Engine } from '../engine/contract'
 import { pageOfWindow, readFrontPage, readPlayingSong, type FrontPage } from '../desktop-context'
 import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround, roundPoint, toPixels } from '../geometry'
 import { askForScreenPermission, mayCaptureScreen, screenSource, shootDisplay } from '../screenshot'
+import type { BrowserLink, PageMedia } from './browser-link'
 import type { Copied } from '../copied'
 import { DetectedParts } from './detected-source'
 import type { ForPage, Note, PageSave, Recording } from './in-progress'
@@ -17,7 +18,7 @@ import { lookTwice } from './look-again'
 import { lookOf } from './looks'
 import type { CaptureMemory } from './memory'
 import { keepDraft, markPrivate, startNote } from './note'
-import { Parts, type PartSource } from './parts'
+import { Parts } from './parts'
 import { findVanished } from './vanished'
 import { crop, encode, thumbOf, unavailable, type ScreenPicture } from './picture'
 import { RecentSaves } from './recent-saves'
@@ -47,19 +48,6 @@ const NOT_SAVED = 'This could not be saved.'
 type Problem = Extract<DockView, { view: 'problem' }>
 type Stage = 'resting' | 'opening' | 'choosing' | 'taking' | 'noting' | 'recording'
 
-export interface PageMedia {
-  how: 'file' | 'record' | 'protected'
-  save(): Promise<{ item: Item; message: string }>
-}
-
-export interface BrowserLink {
-  parts: PartSource
-  useWindows(windowAt: WindowParts['windowInFrontAt']): void
-  pageAt(point: Point): Promise<FrontPage | null>
-  song(): Promise<PlayingSong | null>
-  mediaOf(part: Part): Promise<PageMedia | null>
-}
-
 export interface CaptureOptions {
   engine: Pick<Engine, 'save' | 'saveHeld' | 'holdAi' | 'releaseAi' | 'addPages' | 'update' | 'addToBoard' | 'moveToBin' | 'settings' | 'wordsIn'>
   memory: CaptureMemory
@@ -85,6 +73,7 @@ export class Capture {
   private openingPicture = unavailable<ScreenPicture>()
   private frontPage: Promise<FrontPage> = Promise.resolve(NO_PAGE)
   private song: Promise<PlayingSong | null> = Promise.resolve(null)
+  private sound: Promise<PageMedia | null> = Promise.resolve(null)
   private isFrozen = false
   private isFreezeAskedFor = false
   private note: Note | null = null
@@ -246,6 +235,7 @@ export class Capture {
     const playing = readPlayingSong().catch(() => null)
     this.song = this.options.browsers.song().catch(() => null).then((song) => song ?? playing)
     void this.song.then((song) => song && tell({ song }))
+    this.sound = this.options.browsers.playingSound().catch(() => null)
     void this.parts.scrollingPageAt(pointer).then((page) => page && tell({ offersScrollingPage: true }))
   }
 
@@ -323,9 +313,7 @@ export class Capture {
   saveDropped(inputs: SaveInput[]): void {
     if (this.stage !== 'choosing' || !inputs.length) return
     if (inputs.length === 1) return this.saveWithoutPicture(inputs[0])
-    this.stage = 'resting'
-    this.closeOverlay()
-    this.revealButton()
+    this.clearScreen()
     const saves = inputs.map((input) => this.remember(this.options.engine.save(input)))
     this.showTick(saves[saves.length - 1])
     for (const saving of saves) saving.catch((error: unknown) => this.showFailure(error))
@@ -369,9 +357,7 @@ export class Capture {
     this.stage = 'taking'
     const [media, picture] = await Promise.all([this.options.browsers.mediaOf(part), this.openingPicture])
     if (!media) return false
-    this.stage = 'resting'
-    this.closeOverlay()
-    this.revealButton()
+    this.clearScreen()
     this.mediaBeingSaved++
     const saving = media.save()
     const isSaved = () => void this.mediaBeingSaved--
@@ -596,10 +582,20 @@ export class Capture {
     this.dock.hideNow()
   }
 
-  record(region: Rect | null): void {
+  async record(region: Rect | null): Promise<void> {
     if (this.stage !== 'choosing') return
     const onScreen = region && moved(region, this.display.bounds.x, this.display.bounds.y)
+    if (!region && await this.takePlayingSound()) return
     this.beginRecording(onScreen, this.pageAround(onScreen ?? rectAround(screen.getCursorScreenPoint(), 1, 1)), RECORDING_LIMIT_MS)
+  }
+
+  private async takePlayingSound(): Promise<boolean> {
+    this.stage = 'taking'
+    const saved = await (await this.sound)?.save().catch(() => null)
+    if (!saved) return false
+    this.clearScreen()
+    this.openNote([Promise.resolve(saved.item)], { look: 'words', words: saved.item.title || 'Sound' }, saved.message)
+    return true
   }
 
   async recordForPage({ region, limitMs, page }: { region: Rect | null; limitMs: number; page: FrontPage }): Promise<{ finish(): void; saving: Promise<Item> }> {
@@ -721,11 +717,15 @@ export class Capture {
     recording.forPage.failed(new Error('Recording cancelled.'))
   }
 
-  private endRecording(): void {
-    this.recording = null
+  private clearScreen(): void {
     this.stage = 'resting'
     this.closeOverlay()
     this.revealButton()
+  }
+
+  private endRecording(): void {
+    this.recording = null
+    this.clearScreen()
   }
 
   finishForQuit(): void {
@@ -822,7 +822,7 @@ export class Capture {
     const { promise, resolve } = Promise.withResolvers<SaveInput>()
     const { webContents } = this.button.window
     const asFile = setTimeout(() => finish({ kind: 'file', bytes, name, mime }), READ_MEDIA_DEADLINE_MS)
-    const onAnswer = (_event: unknown, answered: string, input: SaveInput) => { if (answered === request) finish(input) }
+    const onAnswer = (_event: unknown, answered: string, facts: object) => { if (answered === request) finish({ ...facts, bytes } as SaveInput) }
     const finish = (input: SaveInput) => {
       clearTimeout(asFile)
       webContents.ipc.off('media:facts', onAnswer)

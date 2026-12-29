@@ -25,6 +25,7 @@ interface EnricherParts {
   limitRetryMs: number
   backoffMs: readonly number[]
   changed(): void
+  waitsForSound(): number[]
 }
 
 export interface QueryVector {
@@ -53,7 +54,7 @@ export class Enricher {
       concurrency,
       backoffMs: parts.backoffMs,
       nextSeq: (busy) =>
-        this.client() ? parts.library.nextForAi([...busy, ...this.notEmbeddable], this.vectorSpace()) : null,
+        this.client() ? parts.library.nextForAi([...busy, ...this.notEmbeddable, ...parts.waitsForSound()], this.vectorSpace()) : null,
       run: (seq) => this.enrich(seq),
       giveUp: (seq, error) => this.giveUp(seq, error)
     })
@@ -100,6 +101,14 @@ export class Enricher {
 
   wake(): void {
     this.worker.wake()
+  }
+
+  heard(seq: number, hasNews: boolean): void {
+    const row = this.parts.library.rowBySeq(seq)
+    const isWorthAsking = hasNews && row?.ai === 'ready' && !row.is_private && (row.type === 'sound' || row.spoken_text !== '')
+    const asking = this.startingAiState()
+    if (isWorthAsking && asking.ai === 'pending') this.parts.library.change(seq, asking)
+    this.wake()
   }
 
   startOver(): void {

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { MediaExt } from '../media'
+import { mostSoundParts, soundPartSeconds } from './sound'
 
-export type StageName = 'look' | 'words' | 'parts' | 'text'
+export type StageName = 'look' | 'words' | 'parts' | 'text' | 'sound'
 
 export interface Stage {
   name: StageName
@@ -13,14 +13,18 @@ export interface Job {
   seq: number
   id: string
   picture: string
-  ext: MediaExt
+  ext: string
   createdAt: number
 }
 
 const pictures = `SELECT seq AS from_seq, '' AS picture_key, 0 AS page_number, media_ext AS picture_ext FROM items WHERE media_ext <> '' AND type <> 'colour'
   UNION ALL SELECT item_seq, key, page, ext FROM pages`
 const wholeItems = `SELECT seq AS from_seq, '' AS picture_key, 0 AS page_number, media_ext AS picture_ext FROM items`
-const toRead = ({ name }: Stage) => `FROM (${name === 'text' ? wholeItems : pictures}) JOIN items ON seq = from_seq
+const soundParts = `SELECT seq AS from_seq, CAST(value AS TEXT) AS picture_key, value AS page_number, file_ext AS picture_ext
+  FROM items JOIN json_each('${JSON.stringify(Array.from({ length: mostSoundParts }, (_, part) => part))}')
+  WHERE file_ext <> '' AND (mime LIKE 'audio/%' OR mime LIKE 'video/%') AND value < max(1, (duration_ms + ${soundPartSeconds * 1000 - 1}) / ${soundPartSeconds * 1000})`
+const sources: Record<StageName, string> = { look: pictures, words: pictures, parts: pictures, text: wholeItems, sound: soundParts }
+const toRead = ({ name }: Stage) => `FROM (${sources[name]}) JOIN items ON seq = from_seq
   LEFT JOIN index_work AS work ON work.item_seq = seq AND work.stage = ? AND work.picture = picture_key
   WHERE binned_at IS NULL`
 const isNew = '(work.item_seq IS NULL OR work.version <> ?)'
@@ -90,6 +94,14 @@ export class Ledger {
 
   isUntried(stage: Stage, seq: number): boolean {
     return this.db.prepare(`SELECT 1 ${toRead(stage)} AND ${isNew} AND seq = ? LIMIT 1`).get(stage.name, stage.version, seq) !== undefined
+  }
+
+  untried(stage: Stage, among?: readonly number[]): number[] {
+    const only = among ? 'AND seq IN (SELECT value FROM json_each(?))' : ''
+    const rows = this.db
+      .prepare(`SELECT DISTINCT seq ${toRead(stage)} AND ${isNew} ${only}`)
+      .all(stage.name, stage.version, ...(among ? [JSON.stringify(among)] : [])) as { seq: number }[]
+    return rows.map(({ seq }) => seq)
   }
 
   nextRetryAt(): number | null {

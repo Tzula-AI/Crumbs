@@ -166,7 +166,7 @@ function toItem(seed: Seed, index: number): Item {
   const clip = clips.get(seed.id)
   const video = !!picture && 'playing' in picture
   return {
-    note: '', aiSummary: '', readableText: '', tags: [], url: '', source: '', artist: '', aiError: '', boardIds: [], styleIds: [],
+    note: '', aiSummary: '', readableText: '', soundWords: [], tags: [], url: '', source: '', artist: '', aiError: '', boardIds: [], styleIds: [],
     colorsByDominance: picture ? [...picture.colors] : [],
     image: picture?.src ?? '', thumb: picture?.src ?? '', width: picture?.width ?? 0, height: picture?.height ?? 0,
     createdAt: Date.now() - index * 7 * HOUR, ai: 'ready',

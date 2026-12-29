@@ -19,7 +19,7 @@ export function placeFinder(words: readonly string[]): (item: Item) => WordPlace
       ['note', item.note],
       ['tags', item.tags.join('\n')],
       ['description', item.aiSummary],
-      ['details', [item.artist, item.source, item.url, item.fileName, item.component?.name].join('\n')]
+      ['details', [item.artist, item.source, item.url, item.fileName, item.component?.name, ...item.soundWords].join('\n')]
     ]
     const places = fields.filter(([, text]) => text && wanted.test(plain(text))).map(([place]) => place)
     return places.length ? places : ['text']

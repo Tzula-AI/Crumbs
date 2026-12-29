@@ -53,6 +53,7 @@ function forPrompt(id: string, item: Item): Record<string, unknown> {
     artist: item.artist || undefined,
     summary: item.aiSummary || undefined,
     tags: item.tags,
+    sounds_like: item.soundWords.length ? item.soundWords : undefined,
     note: item.note.slice(0, maxItemText) || undefined,
     from: item.source || undefined,
     url: item.url || undefined,

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { cache, data, inLibrary, loadCorpus, loadTools } from './eval-tools.mjs'
+import { cache, data, inLibrary, loadCorpus, loadSounds, loadTools } from './eval-tools.mjs'
 
 const baselineFile = join(data, 'baseline.json')
 const itemsForSpeed = 20_000
@@ -19,6 +19,13 @@ const spread = (times) => {
 if (process.argv[2] === 'speed') {
   const { words, full } = await inLibrary((dir) => timesAt(itemsForSpeed, dir, corpus, outputs))
   console.log(`${itemsForSpeed} items, ${words.length} searches.\nFirst answer, words: ${spread(words)}.\nFull answer: ${spread(full)}. The text model's own time comes on top.`)
+} else if (process.argv[2] === 'sounds') {
+  const { corpus: all, outputs: heard } = await loadSounds(tools, { corpus, outputs })
+  const unheard = { ...heard, sounds: undefined, soundSearches: undefined }
+  for (const half of ['dev', 'held-out']) {
+    const [before, after] = [await inLibrary((dir) => answersIn(dir, all, unheard, half)), await inLibrary((dir) => answersIn(dir, all, heard, half))]
+    console.log(`\n## ${half}, against the same library before sounds were heard\n\n${tableOf(scoreOf(after), scoreOf(before))}`)
+  }
 } else {
   const scores = {}
   for (const half of ['dev', 'held-out']) {

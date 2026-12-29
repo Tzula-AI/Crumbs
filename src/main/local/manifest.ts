@@ -10,8 +10,10 @@ const siglip = `${host}/Xenova/siglip-base-patch16-224/resolve/4649052661e53c700
 const textFinder = `${host}/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d`
 const textReader = `${host}/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f`
 
-export const modelVersions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'siglip-base-224-q4/parts-900/1', text: 'mdbr-leaf-ir-q8-256/1' }
+export const modelVersions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'siglip-base-224-q4/parts-900/1', text: 'mdbr-leaf-ir-q8-256/1', sound: 'clap-htsat-unfused-q8/moonshine-base-q4/1' }
 
+const sounds = `${host}/Xenova/clap-htsat-unfused/resolve/c28f2883575e590e04d3146ff0713c2448d691ba`
+const speech = `${host}/onnx-community/moonshine-base-ONNX/resolve/b1e9b6aae3c3c7298f10c3798393fdf38e8fbbad`
 const textMeaning = `${host}/MongoDB/mdbr-leaf-ir/resolve/4262131b32c3182bd06e67e92ae69d7bd66e0c5c`
 
 export const pictureFiles: readonly ModelFile[] = [
@@ -53,7 +55,7 @@ export const pictureFiles: readonly ModelFile[] = [
   }
 ]
 
-const textFiles: readonly ModelFile[] = [
+export const textFiles: readonly ModelFile[] = [
   {
     name: 'meaning.onnx',
     url: `${textMeaning}/onnx/model_quantized.onnx`,
@@ -74,4 +76,31 @@ const textFiles: readonly ModelFile[] = [
   }
 ]
 
-export const modelFiles: readonly ModelFile[] = [...pictureFiles, ...textFiles]
+const soundFiles: readonly ModelFile[] = [
+  {
+    name: 'sounds.onnx',
+    url: `${sounds}/onnx/audio_model_quantized.onnx`,
+    bytes: 34_301_667,
+    sha256: '3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f'
+  },
+  {
+    name: 'speech-heard.onnx',
+    url: `${speech}/onnx/encoder_model_q4.onnx`,
+    bytes: 24_755_792,
+    sha256: '32d3ed1aa2325e38b0ec6d1d91f545d42b45ad7b1d0b1b610a1d8c131dc5d37e'
+  },
+  {
+    name: 'speech-written.onnx',
+    url: `${speech}/onnx/decoder_model_merged_int8.onnx`,
+    bytes: 42_427_261,
+    sha256: '45febab0347ffbe1326459e092ae20a2cfda10ca33ab018b3c299247284de61b'
+  },
+  {
+    name: 'speech-tokenizer.json',
+    url: `${speech}/tokenizer.json`,
+    bytes: 3_761_754,
+    sha256: '7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f'
+  }
+]
+
+export const modelFiles: readonly ModelFile[] = [...pictureFiles, ...textFiles, ...soundFiles]

@@ -275,6 +275,7 @@ export class LibraryConversation {
       colours: item.colorsByDominance.length ? item.colorsByDominance.slice(0, 4).map((hex) => `${hex} ${colorName(hex)}`) : undefined,
       note: item.note ? shorten(item.note, 500) : undefined,
       text: item.type !== 'file' && item.readableText ? shorten(item.readableText, 300) : undefined,
+      sounds_like: item.soundWords.length ? item.soundWords : undefined,
       fonts: item.component?.fonts.map(({ family, weight, sizePx }) => `${family} ${weight} ${sizePx}px`).slice(0, 4),
       seconds: item.durationMs ? Math.round(item.durationMs / 1000) : undefined,
       from: item.source || undefined,

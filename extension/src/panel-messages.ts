@@ -11,11 +11,13 @@ export type ToPanel =
   | { show: 'thumb'; address: string }
   | { show: 'removed' }
   | { show: 'sight'; isClear: boolean }
+  | { show: 'progress'; share: number }
 
 export type FromPanel =
   | { does: 'open'; token: string }
   | { does: 'draft'; draft: Draft }
   | { does: 'undo' }
+  | { does: 'stop' }
   | { does: 'open-app' }
   | { does: 'finish' }
   | { does: 'height'; height: number }

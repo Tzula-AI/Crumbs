@@ -44,6 +44,8 @@ export interface ItemRow {
   is_private: 0 | 1
   local_text: string
   local_space: string
+  sound_words: string
+  spoken_text: string
 }
 
 type GivenField =
@@ -327,6 +329,10 @@ export class Library {
     })
   }
 
+  setDuration(seq: number, durationMs: number): void {
+    this.db.prepare('UPDATE items SET duration_ms = ? WHERE seq = ?').run(durationMs, seq)
+  }
+
   setSize(seq: number, bytes: number): void {
     this.db.prepare('UPDATE items SET size_bytes = ? WHERE seq = ?').run(bytes, seq)
   }
@@ -420,7 +426,7 @@ export class Library {
     const fileText = this.fileText(row.seq)
     const words = [
       row.title, row.note, row.summary, (JSON.parse(row.tags) as string[]).join('\n'), row.artist, row.source, row.url,
-      [row.readable_text, row.local_text, fileText].filter(Boolean).join('\n'), detailWords(row)
+      [row.readable_text, row.local_text, row.spoken_text, fileText].filter(Boolean).join('\n'), detailWords(row)
     ]
     this.db.prepare(`UPDATE index_work SET version = '' WHERE item_seq = ? AND stage = 'text'`).run(row.seq)
     const isShared = !row.is_private && !this.db.prepare('SELECT 1 FROM held_items WHERE id = ?').get(row.id)
@@ -443,7 +449,8 @@ function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: Pag
     title: row.title,
     note: row.note,
     aiSummary: row.summary,
-    readableText: fileText || row.readable_text || row.local_text,
+    readableText: [fileText || row.readable_text || row.local_text, row.spoken_text].filter(Boolean).join('\n\n'),
+    soundWords: JSON.parse(row.sound_words) as string[],
     tags: JSON.parse(row.tags) as string[],
     colorsByDominance: JSON.parse(row.palette) as HexColor[],
     url: row.url,
