@@ -107,6 +107,7 @@ export interface OverlayApi {
   onFreeze: Listen<void>
   onRemoved: Listen<void>
   onFlight: Listen<Flight>
+  onTaken(cb: () => void): () => void
   onRecording: Listen<Rect>
   onClear: Listen<void>
   partsAt(point: Point, mode: PickMode): Promise<Part[]>

@@ -50,6 +50,7 @@ const capture: CaptureApi = {
     onPartsReady: listen('overlay:parts-ready'),
     onRemoved: listen('overlay:removed'),
     onFlight: listen('overlay:flight'),
+    onTaken: listen('overlay:taken'),
     onRecording: listen('overlay:recording'),
     onClear: listen('overlay:clear'),
     partsAt: ask('overlay:parts'),

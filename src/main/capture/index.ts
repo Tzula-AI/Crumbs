@@ -6,7 +6,7 @@ import type {
 import type { Item, SaveInput } from '@shared/types'
 import type { Engine } from '../engine/contract'
 import { pageOfWindow, readFrontPage, readPlayingSong, type FrontPage } from '../desktop-context'
-import { centerOf, contains, encloses, intersection, keepInside, moved, placeOutside, rectAround, roundPoint, toPixels } from '../geometry'
+import { centerOf, contains, encloses, intersection, keepInside, moved, rectAround, roundPoint, toPixels } from '../geometry'
 import { askForScreenPermission, mayCaptureScreen, screenSource, shootDisplay } from '../screenshot'
 import type { BrowserLink, PageMedia } from './browser-link'
 import type { Copied } from '../copied'
@@ -20,6 +20,7 @@ import { keepDraft, markPrivate, startNote } from './note'
 import { Parts } from './parts'
 import { findVanished } from './vanished'
 import { crop, encode, thumbOf, unavailable, type ScreenPicture } from './picture'
+import { DOCK, dockPlace, PILL_ABOVE_BOTTOM, recorderPlace } from './places'
 import { readMediaIn } from './read-media'
 import { RecentSaves } from './recent-saves'
 import { Surface, type SurfaceName } from './surfaces'
@@ -27,10 +28,6 @@ import { WindowParts } from './window-source'
 import { closeDesktop, isX11Session, nudgePointer } from './x11/desktop'
 
 const BUTTON = 72
-const DOCK = { width: 520, height: 460 }
-const PILL_ABOVE_BOTTOM = 48
-const RECORDER = { width: 280, height: 72 }
-const OUTLINE_GAP = 5
 const TWO_FRAMES_MS = 40
 const FLIGHT_MS = 520
 const RECORDING_LIMIT_MS = 60_000
@@ -69,6 +66,7 @@ export class Capture {
   private readonly parts: Parts
   private readonly windowParts: WindowParts
   private readonly detectedParts: DetectedParts
+  playsSound = false
   private stage: Stage = 'resting'
   private display: Display = screen.getPrimaryDisplay()
   private openingPicture = unavailable<ScreenPicture>()
@@ -359,6 +357,7 @@ export class Capture {
     const [media, picture] = await Promise.all([this.options.browsers.mediaOf(part), this.openingPicture])
     if (!media) return false
     this.clearScreen()
+    this.playTaken()
     this.mediaBeingSaved++
     const saving = media.save()
     const isSaved = () => void this.mediaBeingSaved--
@@ -378,6 +377,7 @@ export class Capture {
       const isWholeScreen = area.width === this.display.bounds.width && area.height === this.display.bounds.height
       const encoded = sleep(0).then(() => encode(picture, isWholeScreen))
       this.fly(thumb, area)
+      this.playTaken()
       const copyWhatWasTaken = () => encoded.then(() => this.options.copyPicture(picture.toPNG()))
       if (addsPage) {
         this.addPage(thumb, encoded, () => this.savePicture('save', encoded, area, part, mode))
@@ -401,6 +401,10 @@ export class Capture {
     this.overlay.makeInvisible()
     await sleep(TWO_FRAMES_MS)
     return shootDisplay(this.display)
+  }
+
+  private playTaken(): void {
+    if (this.playsSound) this.overlay.send('overlay:taken')
   }
 
   private fly(thumb: string, area: Rect): void {
@@ -528,19 +532,19 @@ export class Capture {
   closeNote(): void {
     const { note } = this
     if (!note) return
-    this.commitNote()
+    void this.commitNote()
     if (this.pages) this.showPages()
     else this.showTick(note.saves[0])
   }
 
-  private commitNote(): void {
+  private async commitNote(): Promise<void> {
     const { note } = this
     if (!note) return
     this.note = null
     this.stage = 'resting'
     clearInterval(note.holding)
     const { engine, untilDone } = this.options
-    untilDone(keepDraft(engine, note)).catch((error: unknown) => this.showFailure(error))
+    await untilDone(keepDraft(engine, note)).catch((error: unknown) => this.showFailure(error))
   }
 
   undoSave(): void {
@@ -570,10 +574,11 @@ export class Capture {
   }
 
   openSavedItem(): void {
-    void this.shownItem?.then(({ id }) => {
-      this.dock.hide()
-      this.options.openItem(id)
-    }, () => {})
+    const { shownItem } = this
+    const keeping = this.commitNote()
+    if (this.pages) this.showPages(false)
+    else this.dock.hide()
+    void keeping.then(() => shownItem).then((item) => { if (item) this.options.openItem(item.id) }, () => {})
   }
 
   openSettings(): void {
@@ -661,7 +666,7 @@ export class Capture {
     if (!onScreen || !intersection(this.button.window.getBounds(), onScreen)) this.revealButton()
     else this.button.makeInvisible()
 
-    const place = this.recorderPlace(onScreen)
+    const place = recorderPlace(onScreen, this.display)
     this.showDock({ view: 'recording', isSoundOnly: !region, isInsideRegion: place.isInsideRegion }, !forPage, place.bounds)
     const plan: RecordingPlan = {
       isSoundOnly: !region, limitMs, hidesPointer: !!forPage,
@@ -669,17 +674,6 @@ export class Capture {
     }
     this.dock.allowRecording()
       .then(() => this.dock.send('dock:record', plan), () => this.recordingFailed('The recording could not start.'))
-  }
-
-  private recorderPlace(region: Rect | null): { bounds: Rect; isInsideRegion: boolean } {
-    const atBottomOf = ({ x, y, width, height }: Rect) =>
-      rectAround({ x: x + width / 2, y: y + height - PILL_ABOVE_BOTTOM }, RECORDER.width, RECORDER.height)
-    const { workArea } = this.display
-    if (!region) return { bounds: atBottomOf(workArea), isInsideRegion: false }
-    const beside = placeOutside(region, RECORDER, OUTLINE_GAP, workArea)
-    if (beside) return { bounds: beside, isInsideRegion: false }
-    const other = screen.getAllDisplays().find((display) => !intersection(display.bounds, region))
-    return { bounds: atBottomOf(other?.workArea ?? workArea), isInsideRegion: !other }
   }
 
   hideRecorder(): void {
@@ -788,7 +782,7 @@ export class Capture {
     if (process.platform === 'darwin') this.dock.window.setIgnoreMouseEvents(!isOver, { forward: true })
   }
 
-  private showDock(view: DockView, takesFocus: boolean, bounds = this.dockBounds()): void {
+  private showDock(view: DockView, takesFocus: boolean, bounds = dockPlace(this.display.workArea)): void {
     if (this.isQuitting) return
     if (!takesFocus && this.dock.isVisible) this.dock.hideNow()
     this.dock.send('dock:view', view)
@@ -831,13 +825,8 @@ export class Capture {
     return readMediaIn(this.button, bytes, mime, name)
   }
 
-  private dockBounds(): Rect {
-    const { x, y, width, height } = this.display.workArea
-    return { x: Math.round(x + width / 2 - DOCK.width / 2), y: y + height - DOCK.height, ...DOCK }
-  }
-
   private pillCenterOnDisplay(): Point {
-    const { x, y, width, height } = this.dockBounds()
+    const { x, y, width, height } = dockPlace(this.display.workArea)
     return this.onDisplay({ x: x + width / 2, y: y + height - PILL_ABOVE_BOTTOM })
   }
 
@@ -889,6 +878,6 @@ export class Capture {
     if (name === 'button') return this.revealButton()
     if (name === 'overlay') return this.leaveOverlay()
     if (this.stage === 'recording') this.recordingFailed('The recording stopped unexpectedly.')
-    else this.commitNote()
+    else void this.commitNote()
   }
 }

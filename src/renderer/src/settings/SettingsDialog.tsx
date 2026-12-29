@@ -236,6 +236,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
         <SegmentedControl label="Theme" options={THEMES} value={settings.theme} onValueChange={theme => save({ theme: theme as Settings['theme'] })} />
       </div>
       <Switch label="Show the floating button" checked={settings.showButton} onCheckedChange={showButton => save({ showButton })} />
+      <Switch label="Play a sound when you capture" checked={settings.playsSound} onCheckedChange={playsSound => save({ playsSound })} />
       <Switch label="Open Crumbs at login" checked={settings.openAtLogin} onCheckedChange={openAtLogin => save({ openAtLogin })} />
       <BrowserExtension />
     </section>

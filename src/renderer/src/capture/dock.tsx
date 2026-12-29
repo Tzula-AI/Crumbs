@@ -221,7 +221,9 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
       )}
       {message && !isPicking && <p className="pill message" data-solid="" data-glass="drawn" role="status">{message}</p>}
       <motion.div className="pill field" data-solid="" data-glass="drawn" initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring}>
-        <Thumb saved={saved} recording={recording} />
+        {saved.look === 'sound' ? <SoundThumb recording={recording} /> : (
+          <button type="button" className="open" aria-label="Open in Crumbs" title="Open in Crumbs" onClick={() => dock.openSavedItem()}><Thumb saved={saved} recording={recording} /></button>
+        )}
         <input ref={input} value={note} maxLength={4000} aria-label="Note" placeholder={isCopied ? 'Copied. Add a note' : 'Add a note'} onChange={(event) => setNote(event.target.value)} onKeyDown={onKey} />
         <button ref={lock} type="button" className="pin lock" aria-label="Keep private" aria-pressed={isPrivate} title="Keep private" onClick={() => setPrivate(!isPrivate)} onKeyDown={onLockKey}>
           <Icon icon={isPrivate ? SquareLock02Icon : SquareUnlock02Icon} size={18} />
@@ -335,13 +337,12 @@ function useBlobAddress(recording: Recorded | null): string {
   return address
 }
 
-function Thumb({ saved, recording }: { saved: SavedLook; recording: Recorded | null }) {
+function Thumb({ saved, recording }: { saved: Exclude<SavedLook, { look: 'sound' }>; recording: Recorded | null }) {
   switch (saved.look) {
     case 'picture': return <img className="thumb" src={saved.thumb} alt="" />
     case 'colours': return <span className="thumb colours">{saved.colors.map((color) => <i key={color} style={{ background: color }} />)}</span>
     case 'words': return <span className="words" title={saved.words}>{saved.words}</span>
     case 'video': return <VideoThumb recording={recording} />
-    case 'sound': return <SoundThumb recording={recording} />
   }
 }
 

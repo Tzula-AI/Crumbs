@@ -67,6 +67,8 @@ kbd { font: 500 10px/1 var(--font-body); color: var(--glass-ink-soft); }
 .words { flex: none; max-width: 92px; padding-left: 9px; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
 .read-words { position: absolute; left: 50%; bottom: 82px; width: 320px; margin-left: -160px; box-sizing: border-box; padding: 12px; border-radius: 18px; display: grid; gap: 10px; justify-items: end; }
 .read-words p { justify-self: stretch; margin: 0; max-height: 200px; overflow-y: auto; scrollbar-width: none; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.open { flex: none; cursor: pointer; }
+.open:hover .thumb { filter: brightness(1.12); }
 .pin { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; color: var(--text-secondary); }
 .pin[data-chosen] { display: flex; gap: 6px; width: auto; max-width: 112px; padding: 0 10px 0 4px; border-radius: 15px; color: var(--foreground); background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 .pin[data-chosen] span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

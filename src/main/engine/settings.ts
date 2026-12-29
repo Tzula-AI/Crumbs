@@ -67,6 +67,7 @@ const defaults: StoredSettings = {
   shortcutSearch: 'Alt+Shift+F',
   shortcutCopied: 'CommandOrControl+Shift+2',
   showButton: true,
+  playsSound: true,
   openAtLogin: false,
   agentAccess: 'off',
   hasFinishedSetup: false,
@@ -378,7 +379,7 @@ function isTakenByAnother({ shortcutCapture, shortcutSearch, shortcutCopied }: S
 
 function validPreferences(patch: SettingsPatch): Partial<Preferences> {
   const result: Partial<Preferences> = {}
-  for (const name of ['aiEnabled', 'showButton', 'openAtLogin', 'hasFinishedSetup', 'addsScreenshots', 'trashesScreenshots'] as const) {
+  for (const name of ['aiEnabled', 'showButton', 'playsSound', 'openAtLogin', 'hasFinishedSetup', 'addsScreenshots', 'trashesScreenshots'] as const) {
     const value = patch[name]
     if (value === undefined) continue
     if (typeof value !== 'boolean') throw new Error('This setting could not be saved.')

@@ -69,6 +69,7 @@ const isShown = (part) => session.app.evaluate(({ BrowserWindow }, wanted) => {
   const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().includes(wanted))
   return !!window && window.isVisible() && window.getOpacity() > 0
 }, part)
+const popStates = () => session.overlay.evaluate(() => window.pops.map(({ state }) => state))
 const screenShot = (name) => {
   try {
     if (process.platform === 'darwin') return void execFileSync('screencapture', ['-x', join(shots, `${name}.png`)])
@@ -260,7 +261,16 @@ try {
     const before = await countOf()
     await openOverlay()
     await session.app.evaluate(({ clipboard }) => clipboard.writeText('copied before'))
+    await session.overlay.evaluate(() => {
+      window.pops = []
+      const { start } = OscillatorNode.prototype
+      OscillatorNode.prototype.start = function (...when) {
+        window.pops.push(this.context)
+        return start.apply(this, when)
+      }
+    })
     await drag([420, 70], [600, 220])
+    await until('one sound played to its end', async () => (await popStates()).join() === 'closed')
     await session.dock.getByPlaceholder('Copied. Add a note').waitFor()
     screenShot('copied')
     await closeNote()
@@ -288,6 +298,7 @@ try {
 
   await captureStep('R repeats the last area', async () => {
     const before = await countOf()
+    await session.library.evaluate(() => window.crumbs.updateSettings({ playsSound: false }))
     await openOverlay()
     const again = session.overlay.getByRole('button', { name: 'Same area again' })
     await again.waitFor()
@@ -298,6 +309,8 @@ try {
     await closeNote()
     const item = await newest()
     assert.deepEqual([await countOf(), item.width, item.height], [before + 1, 180, 150])
+    assert.equal((await popStates()).length, 1)
+    await session.library.evaluate(() => window.crumbs.updateSettings({ playsSound: true }))
   })
 
   await captureStep('a moving picture is seen as a video and one click records it', async () => {
@@ -606,6 +619,27 @@ try {
     screenShot('copied-video')
     const copied = await session.app.evaluate(async ({ clipboard }) => (await (await clipboard.read())[0].getType('text/uri-list')).text())
     assert.equal((await stat(fileURLToPath(copied.trim()))).size, video.sizeBytes)
+    await opened.getByRole('button', { name: 'Back' }).click()
+    await opened.waitFor({ state: 'detached' })
+  })
+
+  await captureStep('clicking the picture in the note bar opens it with its note', async () => {
+    const before = await countOf()
+    await openOverlay()
+    await click(160, 120)
+    await untilNoteIsReady()
+    await session.dock.keyboard.type('opened from the bar')
+    const picture = session.dock.getByRole('button', { name: 'Open in Crumbs', exact: true })
+    await picture.hover()
+    screenShot('note-bar')
+    await picture.click()
+    const opened = session.library.getByRole('dialog')
+    await opened.getByRole('textbox', { name: 'Note' }).waitFor()
+    assert.equal(await opened.getByRole('textbox', { name: 'Note' }).inputValue(), 'opened from the bar')
+    assert.equal(await countOf(), before + 1)
+    assert.ok((await session.library.evaluate(() => location.hash)).includes((await newest()).id))
+    await until('bar gone', async () => !(await isShown('#dock')))
+    screenShot('opened-from-bar')
     await opened.getByRole('button', { name: 'Back' }).click()
     await opened.waitFor({ state: 'detached' })
   })

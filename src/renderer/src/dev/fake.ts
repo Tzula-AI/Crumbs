@@ -216,7 +216,7 @@ let settings: Settings = {
   aiBaseUrl: providerPresets.openai.baseUrl, aiModel: providerPresets.openai.model, embedModel: providerPresets.openai.embedModel,
   hasKey: !unset && !scenario.has('private') && !scenario.has('signedin') && !scenario.has('signedout'),
   shortcutCapture: 'CommandOrControl+Shift+1', shortcutSearch: 'Alt+Shift+F', shortcutCopied: 'CommandOrControl+Shift+2',
-  showButton: true, openAtLogin: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system',
+  showButton: true, playsSound: true, openAtLogin: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system',
   addsScreenshots: scenario.has('screenshots'), trashesScreenshots: false
 }
 

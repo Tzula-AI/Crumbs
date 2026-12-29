@@ -149,6 +149,7 @@ function onDock(channel: string, run: (...args: never[]) => void): void {
 function applySettings(settings: Settings): void {
   nativeTheme.themeSource = settings.theme
   capture.setButtonVisible(settings.showButton)
+  capture.playsSound = settings.playsSound
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.openAtLogin })
   shortcuts.apply(settings)
   if (!quitting) pickup?.apply(settings)

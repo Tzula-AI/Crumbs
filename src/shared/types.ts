@@ -210,6 +210,7 @@ export interface Settings {
   shortcutSearch: string
   shortcutCopied: string
   showButton: boolean
+  playsSound: boolean
   openAtLogin: boolean
   agentAccess: 'off' | 'read' | 'read-and-save'
   hasFinishedSetup: boolean

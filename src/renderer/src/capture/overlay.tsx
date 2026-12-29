@@ -9,6 +9,7 @@ import { readDropped } from './dropped'
 import { startLevel } from './levels'
 import { CrumbsMark } from './mark'
 import { colorAt, paletteIn, toPixels, type Pixels } from './pixels'
+import { playPop } from './pop'
 
 const { capture: { overlay } } = window.crumbs
 
@@ -55,6 +56,7 @@ export function Overlay() {
       })),
       overlay.onExtras(setExtras),
       overlay.onFlight((flight) => flushSync(() => setScene({ shows: 'flight', flight }))),
+      overlay.onTaken(playPop),
       overlay.onRecording((region) => flushSync(() => setScene({ shows: 'recording', region }))),
       overlay.onClear(() => flushSync(() => setScene({ shows: 'nothing' })))
     ]
