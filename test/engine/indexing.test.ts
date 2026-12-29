@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Engine, PowerSource } from '../../src/main/engine/contract'
 import { migrations } from '../../src/main/engine/database'
 import { FakeReader } from './fake-reader'
-import { eventually, fakePng, fullAnswer, testSpace, titles, type Rgb, type TestSpace } from './helpers'
+import { eventually, fakePng, fullAnswer, testSpace, titles, withoutSounds, type Rgb, type TestSpace } from './helpers'
 
 const cat: Rgb = [200, 90, 40]
 const sea: Rgb = [20, 60, 220]
@@ -192,11 +192,12 @@ test('what the last version learned is copied, searchable at once and not read a
   await engine.updateSettings({ theme: 'dark' })
   await engine.close()
 
-  reader.versions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'fake-parts/1', text: 'fake-text/1' }
+  reader.versions = { look: 'siglip-base-224-q4/ppocr5-latin/1', words: 'ppocr5-latin/1', parts: 'fake-parts/1', text: 'fake-text/1', sound: 'fake-sound/1' }
   const before = 9
   const [{ seq }] = rowsOf<{ seq: number }>(`SELECT seq FROM items WHERE id = '${kept.id}'`)
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
   db.exec(`
+    ${withoutSounds}
     DROP TABLE views; DROP TABLE index_work; DROP TABLE picture_texts; DROP INDEX items_to_search;
     CREATE TABLE local_vectors (item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE, page INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (item_seq, page));
     PRAGMA user_version = ${before};

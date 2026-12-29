@@ -32,6 +32,7 @@ export interface Item {
   note: string
   aiSummary: string
   readableText: string
+  soundWords: string[]
   tags: string[]
   colorsByDominance: HexColor[]
   url: string
@@ -119,7 +120,7 @@ export interface Area {
   height: number
 }
 
-export type MatchReason = { by: 'words'; in: WordPlace[] } | { by: 'look'; area?: Area } | { by: 'topic' | 'meaning' | 'colour' | 'related' }
+export type MatchReason = { by: 'words'; in: WordPlace[] } | { by: 'look'; area?: Area } | { by: 'sound'; second?: number } | { by: 'topic' | 'meaning' | 'colour' | 'related' }
 
 export interface QueryResult {
   items: Item[]

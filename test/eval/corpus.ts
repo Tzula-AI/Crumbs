@@ -5,7 +5,7 @@ import { absent, absentForTuning, writings, type Writing } from './writing'
 
 export const halves = ['dev', 'held-out'] as const
 export type Half = (typeof halves)[number]
-export type QueryKind = 'exact' | 'paraphrase' | 'shows' | 'look' | 'small part' | 'colour' | 'similar' | 'nothing fits'
+export type QueryKind = 'exact' | 'paraphrase' | 'shows' | 'look' | 'small part' | 'colour' | 'similar' | 'nothing fits' | 'sounds like' | 'spoken' | 'no such sound'
 
 export interface MuseumItem {
   id: number
@@ -24,6 +24,7 @@ export type Piece = { id: string; half: Half } & (
   | { kind: 'picture'; picture: PictureSource; pageTitle: string }
   | { kind: 'component'; picture: PictureSource; component: ComponentDetails }
   | { kind: 'writing'; writing: Writing }
+  | { kind: 'sound' }
 )
 
 export interface EvalQuery {

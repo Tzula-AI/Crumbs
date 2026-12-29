@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Area, LocalSearchStatus, Settings } from '@shared/types'
 import { RecentAnswers } from './answers'
-import type { LocalReader, PowerSource } from './contract'
+import type { InstalledModels, LocalReader, PowerSource } from './contract'
 import { Indexer } from './indexing/indexer'
 import { nothingFound, type Found, type Scanner } from './indexing/scanner'
 import type { Library } from './library'
@@ -19,6 +19,7 @@ interface LocalSearchParts {
   restShare: number
   retryAfterMs: readonly number[]
   changed(): void
+  heard(seq: number, hasNews: boolean): void
 }
 
 const noDevice = 'This computer can not search by meaning.'
@@ -26,7 +27,7 @@ const noDevice = 'This computer can not search by meaning.'
 export class LocalSearch {
   private phase: Settings['localSearch'] = 'off'
   private receivedBytes = 0
-  private readsText = false
+  private installed: InstalledModels = 'none'
   private error = ''
   private installing: AbortController | null = null
   private installation: Promise<void> = Promise.resolve()
@@ -34,6 +35,7 @@ export class LocalSearch {
   private readonly indexer: Indexer | null
   private readonly queryVectors = new RecentAnswers<Float32Array>()
   private readonly queryTopics = new RecentAnswers<Float32Array>()
+  private readonly querySounds = new RecentAnswers<Float32Array | null>()
 
   constructor(private readonly parts: LocalSearchParts) {
     const { reader } = parts
@@ -47,7 +49,7 @@ export class LocalSearch {
   status(): LocalSearchStatus {
     const downloadBytes = this.parts.reader?.downloadBytes ?? 0
     const reading = this.phase === 'on' && this.indexer ? this.indexer.status() : { itemsLeft: 0, itemsFailed: 0, waitsForPower: false }
-    return { state: this.phase, downloadBytes, receivedBytes: this.readsText ? downloadBytes : this.receivedBytes, ...reading, error: this.error }
+    return { state: this.phase, downloadBytes, receivedBytes: this.installed === 'all' ? downloadBytes : this.receivedBytes, ...reading, error: this.error }
   }
 
   async start(): Promise<void> {
@@ -69,7 +71,7 @@ export class LocalSearch {
     this.phase = 'off'
     this.error = ''
     this.receivedBytes = 0
-    this.readsText = false
+    this.installed = 'none'
     this.installing?.abort()
     const idle = this.indexer?.stop()
     await this.installation
@@ -98,6 +100,10 @@ export class LocalSearch {
     return this.canTellMeaning(words) ? this.queryVectors.known(words.toLowerCase()) : null
   }
 
+  soundsToHearFirst(): number[] {
+    return this.indexer?.soundsToHearFirst() ?? []
+  }
+
   get knowsAllText(): boolean {
     return this.readsText && (this.indexer?.knowsAllText ?? false)
   }
@@ -109,6 +115,26 @@ export class LocalSearch {
 
   knownTopicOf(words: string): Float32Array | null | undefined {
     return this.canTellTopic(words) ? this.queryTopics.known(words.toLowerCase()) : null
+  }
+
+  async soundOf(words: string, waitMs: number): Promise<Float32Array | null> {
+    const { reader } = this.parts
+    return reader && this.canTellSound(words) ? this.querySounds.get(words.toLowerCase(), waitMs, () => reader.embedSound(words)) : null
+  }
+
+  knownSoundOf(words: string): Float32Array | null | undefined {
+    return this.canTellSound(words) ? this.querySounds.known(words.toLowerCase()) : null
+  }
+
+  async closestInSound(sound: Float32Array, among: Iterable<number>): Promise<Found> {
+    const { reader, scanner } = this.parts
+    return reader && this.phase === 'on' ? scanner.closest('views', reader.versions.sound, sound, among, 'apart') : nothingFound
+  }
+
+  async soundsLike(seq: number, among: Iterable<number>): Promise<Found> {
+    const { reader, scanner } = this.parts
+    const own = reader && this.vector(seq) === undefined ? this.vector(seq, reader.versions.sound) : undefined
+    return own ? scanner.closest('views', reader!.versions.sound, own, among) : nothingFound
   }
 
   async closestInTopic(topic: Float32Array, among: Iterable<number>): Promise<Found> {
@@ -127,14 +153,17 @@ export class LocalSearch {
   }
 
   areaOf(seq: number, part: number): Area | undefined {
-    const row = this.parts.db.prepare(`SELECT area FROM views WHERE item_seq = ? AND picture = '' AND part = ? AND area <> ''`).get(seq, part) as { area: string } | undefined
-    return row && (JSON.parse(row.area) as Area)
+    return this.placeOf(seq, part, 'look')
   }
 
-  vector(seq: number): Float32Array | undefined {
+  secondOf(seq: number, part: number): number | undefined {
+    return this.placeOf<{ second: number }>(seq, part, 'sound')?.second
+  }
+
+  vector(seq: number, space = this.parts.reader?.versions.look): Float32Array | undefined {
     const { db, reader } = this.parts
-    if (!reader || this.phase !== 'on') return undefined
-    const row = db.prepare(`SELECT format, vector FROM views WHERE item_seq = ? AND space = ? AND picture = '' AND part = 0`).get(seq, reader.versions.look) as
+    if (!reader || !space || this.phase !== 'on') return undefined
+    const row = db.prepare(`SELECT format, vector FROM views WHERE item_seq = ? AND space = ? AND picture = '' AND part = 0`).get(seq, space) as
       | { format: 'f32' | 'i8'; vector: Uint8Array }
       | undefined
     if (!row) return undefined
@@ -151,6 +180,22 @@ export class LocalSearch {
     const idle = this.indexer?.stop()
     this.parts.reader?.close()
     await Promise.all([this.installation, idle])
+  }
+
+  private placeOf<T>(seq: number, part: number, space: 'look' | 'sound'): T | undefined {
+    const row = this.parts.db
+      .prepare(`SELECT area FROM views WHERE item_seq = ? AND space = ? AND picture = '' AND part = ? AND area <> ''`)
+      .get(seq, this.parts.reader?.versions[space] ?? '', part) as { area: string } | undefined
+    return row && (JSON.parse(row.area) as T)
+  }
+
+  private get readsText(): boolean {
+    return this.installed === 'text' || this.installed === 'all'
+  }
+
+  private canTellSound(words: string): boolean {
+    const { reader } = this.parts
+    return this.phase === 'on' && this.installed === 'all' && reader !== undefined && words.length >= 2 && this.hasVectors(reader.versions.sound)
   }
 
   private canTellMeaning(words: string): boolean {
@@ -171,7 +216,7 @@ export class LocalSearch {
     const installed = await reader.installed()
     this.error = ''
     if (installed === 'none') this.phase = 'downloading'
-    else this.beginReading(installed === 'all')
+    else this.beginReading(installed)
     if (installed !== 'all') this.install(reader)
   }
 
@@ -183,7 +228,7 @@ export class LocalSearch {
       .install((bytes) => (this.receivedBytes = bytes), attempt.signal)
       .then(
         () => {
-          if (!attempt.signal.aborted) this.beginReading(true)
+          if (!attempt.signal.aborted) this.beginReading('all')
         },
         (error: unknown) => {
           if (attempt.signal.aborted) return
@@ -197,10 +242,10 @@ export class LocalSearch {
       })
   }
 
-  private beginReading(readsText: boolean): void {
+  private beginReading(installed: InstalledModels): void {
     this.phase = 'on'
     this.error = ''
-    this.readsText = readsText
-    if (!this.isStopped) this.indexer?.start(readsText)
+    this.installed = installed
+    if (!this.isStopped) this.indexer?.start(installed)
   }
 }

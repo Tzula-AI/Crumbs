@@ -201,7 +201,7 @@ function named<T extends { id: string; name: string }>(groups: T[], wanted: stri
 function brief(item: Item) {
   return {
     id: item.id, type: item.type, title: item.title,
-    ...filled({ noteByPerson: item.note, summary: item.aiSummary, tags: item.tags, colors: item.colorsByDominance, url: item.url, source: item.source }),
+    ...filled({ noteByPerson: item.note, summary: item.aiSummary, tags: item.tags, soundsLike: item.soundWords, colors: item.colorsByDominance, url: item.url, source: item.source }),
     savedAt: new Date(item.createdAt).toISOString()
   }
 }

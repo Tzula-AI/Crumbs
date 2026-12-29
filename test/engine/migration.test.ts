@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { copyV3Library, exampleAi, fakeAi, fakePng, settled, testSpace, titles, v3SavedAt, type TestSpace } from './helpers'
+import { copyV3Library, exampleAi, fakeAi, fakePng, settled, testSpace, titles, v3SavedAt, withoutSounds, type TestSpace } from './helpers'
 
 const pictureId = '9041632a-c8a6-43e1-9609-e2d42266f8d6'
 const songId = '83c0e6fc-70bf-4b82-92fc-6c2869fa9067'
@@ -146,6 +146,7 @@ test('a library from before styles remembered their words keeps its thumbnails a
   db.exec(`
     INSERT INTO style_suggestions (id, name, description, item_seqs, look, state, offered_at)
       VALUES ('s1', 'Custody', 'Often tagged custody.', '[]', '{"namedFrom":["${letter.id}","${poster.id}"]}', 'accepted', 1);
+    ${withoutSounds}
     ALTER TABLE styles DROP COLUMN suggested_name;
     ALTER TABLE styles DROP COLUMN suggested_description;
     ALTER TABLE styles DROP COLUMN named_from;

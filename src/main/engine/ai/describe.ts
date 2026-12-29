@@ -33,12 +33,13 @@ Tags cover what applies: subject, style or aesthetic, mood, medium, materials, t
 The person's own note says why they saved it, so let it guide the title and tags.
 For a web page (kind link), describe what the page is about, using current_title and page_text. Its picture is only a preview, so mention it last.
 For a video, the picture is one still from it. For a component, describe what it is for, its shape and its type, using fonts and css.
-A sound or a file can not be opened here: use only its name, note and where it came from. For colours, name them and their mood.
+A sound or a file can not be opened here: use its name, note and where it came from. When there is sounds_like or spoken_words, a small program heard them in it: build the title and tags on them, but it can mishear, so skip what makes no sense. Never name a song or an artist from them. For colours, name them and their mood.
 In a screenshot of an app or website, describe the content being looked at rather than the browser or desktop around it.
 Say only what the data shows or what is well known about a named work. If little is known, keep it short and do not guess.`
 
 export async function describe(client: AiClient, row: ItemRow, pictureDataUrl: string, stopped: AbortSignal): Promise<Description> {
   const component = componentOf(row)
+  const sounds = JSON.parse(row.sound_words) as string[]
   const facts = {
     kind: row.type,
     current_title: row.title,
@@ -49,6 +50,8 @@ export async function describe(client: AiClient, row: ItemRow, pictureDataUrl: s
     page_text: row.readable_text.slice(0, maxPageTextSent) || undefined,
     file_name: row.file_name || undefined,
     seconds: row.duration_ms ? Math.round(row.duration_ms / 1000) : undefined,
+    sounds_like: sounds.length ? sounds : undefined,
+    spoken_words: (row.type !== 'file' && row.spoken_text.slice(0, maxPageTextSent)) || undefined,
     colours: row.type === 'colour' ? namedColors(row) : undefined,
     component: component
       ? { name: component.name, fonts: component.fonts, css: component.css.slice(0, maxCssSent) || undefined }
@@ -83,7 +86,8 @@ export function textToEmbed(row: ItemRow): string {
     (JSON.parse(row.tags) as string[]).join(', '),
     detailWords(row).replaceAll('\n', ', '),
     row.note.slice(0, 4000),
-    row.readable_text.slice(0, maxEmbeddedReadableText)
+    row.readable_text.slice(0, maxEmbeddedReadableText),
+    row.type === 'file' ? '' : row.spoken_text.slice(0, maxEmbeddedReadableText)
   ]
     .filter(Boolean)
     .join('\n')

@@ -95,7 +95,8 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     chatGptSession,
     limitRetryMs: internals.limitRetryMs ?? limitRetryMs,
     backoffMs: internals.aiBackoffMs ?? [2_000, 8_000, 30_000, 90_000],
-    changed: textChanged
+    changed: textChanged,
+    waitsForSound: () => local.soundsToHearFirst()
   })
   const pages = new PageReader({
     library,
@@ -121,7 +122,8 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     power: options.power,
     restShare: internals.localRestShare ?? localRestShare,
     retryAfterMs: internals.indexRetryMs ?? indexRetryMs,
-    changed: changes.report
+    changed: changes.report,
+    heard: (seq, hasNews) => enricher.heard(seq, hasNews)
   })
   const readSettings = (): Settings => ({ ...settings.read(), localSearch: local.state })
   const files = new FileTexts(library, media, textChanged)
@@ -398,6 +400,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     turnOffLocalSearch: () =>
       untilClosed(async () => {
         await local.turnOff()
+        enricher.wake()
         return readSettings()
       }),
     wordsIn: (id) => untilClosed(() => local.wordsIn(id)),

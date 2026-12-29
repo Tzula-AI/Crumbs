@@ -3,15 +3,16 @@ export interface Tensor {
   readonly data: Float32Array
 }
 
+type Numbers = Float32Array | BigInt64Array | Uint8Array
+
 export interface Session {
   readonly inputNames: readonly string[]
-  readonly outputNames: readonly string[]
   run(inputs: Record<string, Tensor>): Promise<Record<string, Tensor>>
 }
 
 interface OnnxRuntime {
   env: { logLevel: string; wasm: { numThreads: number; wasmPaths: string } }
-  Tensor: new (type: 'float32' | 'int64', data: Float32Array | BigInt64Array, dims: readonly number[]) => Tensor
+  Tensor: new (type: 'float32' | 'int64' | 'bool', data: Numbers, dims: readonly number[]) => Tensor
   InferenceSession: { create(address: string, options: { executionProviders: string[]; externalData?: { path: string; data: string }[] }): Promise<Session> }
 }
 
@@ -30,8 +31,8 @@ export function loadRuntime(): Promise<OnnxRuntime> {
   return runtime
 }
 
-interface Input {
-  data: Float32Array | BigInt64Array
+export interface Input {
+  data: Numbers
   dims: readonly number[]
 }
 
@@ -49,18 +50,27 @@ export class Model {
   ) {}
 
   async run(given: Input | Record<string, Input>): Promise<Tensor> {
+    const outputs = await this.runAll(given)
+    return outputs[this.shape.output ?? Object.keys(outputs).at(-1)!]
+  }
+
+  async runAll(given: Input | Record<string, Input>): Promise<Record<string, Tensor>> {
     const { Tensor, InferenceSession } = await loadRuntime()
-    const { externalData, output } = this.shape
+    const { externalData } = this.shape
     this.session ??= InferenceSession.create(`/models/${this.name}`, {
       executionProviders: ['wasm'],
       ...(externalData && { externalData: [{ path: externalData.path, data: `/models/${externalData.name}` }] })
     })
     const session = await this.session
     const inputs = isInput(given) ? { [session.inputNames[0]]: given } : given
-    const tensors = Object.entries(inputs).map(([name, { data, dims }]) => [name, new Tensor(data instanceof Float32Array ? 'float32' : 'int64', data, dims)])
-    const outputs = await session.run(Object.fromEntries(tensors) as Record<string, Tensor>)
-    return outputs[output ?? session.outputNames.at(-1)!]
+    const tensors = Object.entries(inputs).map(([name, { data, dims }]) => [name, new Tensor(typeOf(data), data, dims)])
+    return session.run(Object.fromEntries(tensors) as Record<string, Tensor>)
   }
+}
+
+function typeOf(data: Numbers): 'float32' | 'int64' | 'bool' {
+  if (data instanceof Float32Array) return 'float32'
+  return data instanceof BigInt64Array ? 'int64' : 'bool'
 }
 
 function isInput(given: Input | Record<string, Input>): given is Input {

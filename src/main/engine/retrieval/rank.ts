@@ -7,6 +7,7 @@ export interface Sources {
   loose: Scored[]
   topic: Found
   look: Found
+  sound: Found
   described: Found
   related: number[]
   colour: number[] | null
@@ -33,7 +34,7 @@ const itemsToTrustTypical = 50
 
 export function rank(sources: Sources, tuning: Tuning, mostPerSource: number | null): Ranked {
   const isQuestion = mostPerSource !== null
-  const { strict, loose, topic, look, described, related, colour, hasText, isUnderstood, isPending } = sources
+  const { strict, loose, topic, look, sound, described, related, colour, hasText, isUnderstood, isPending } = sources
   const strengths = new Map<number, number>()
   const reasons = new Map<number, MatchReason['by'][]>()
   const inColour = colour && new Set(colour)
@@ -57,6 +58,8 @@ export function rank(sources: Sources, tuning: Tuning, mostPerSource: number | n
   const looks = look.closest
     .map(({ seq, score, partScore }) => ({ seq, score: Math.max(score, partScore - tuning.partPenalty) }))
     .sort((one, other) => other.score - one.score || other.seq - one.seq)
+  const sounds = sound.closest.map(({ seq, partScore }) => ({ seq, score: partScore }))
+  addAbove('sound', sounds, tuning.soundFloor, tuning.soundSpan, tuning.soundReach, tuning.soundWeight)
   addAbove('topic', topics, tuning.topicFloor, tuning.topicSpan, tuning.topicReach, tuning.topicWeight)
   addAbove('look', looks, tuning.lookFloor, tuning.lookSpan, tuning.lookReach, tuning.lookWeight)
   if (described.closest.length) {

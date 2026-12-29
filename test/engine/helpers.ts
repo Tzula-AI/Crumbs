@@ -13,6 +13,8 @@ export function fakePng(width: number, height: number, colors: readonly Rgb[] = 
   return Uint8Array.from([...pngSignature, width >> 8, width & 255, height >> 8, height & 255, ...colors.flat()])
 }
 
+export const soundBytes = (content: string) => new TextEncoder().encode(`OggS ${content}`)
+
 export async function decodeFakePng(bytes: Uint8Array): Promise<DecodedImage> {
   const sampleRgba: number[] = []
   for (let at = 12; at + 2 < bytes.length; at += 3) sampleRgba.push(bytes[at], bytes[at + 1], bytes[at + 2], 255)
@@ -76,6 +78,8 @@ export function testSpace(defaults: Partial<EngineOptions> = {}): TestSpace {
     }
   }
 }
+
+export const withoutSounds = 'DROP TABLE sound_parts; ALTER TABLE items DROP COLUMN sound_words; ALTER TABLE items DROP COLUMN spoken_text;'
 
 export const v3SavedAt = 1798420156154
 

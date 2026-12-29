@@ -291,6 +291,11 @@ export function ItemView({ id }: { id: string }) {
           <div className={styles.tags}>{inStyles.map(style => <button key={style.id} type="button" className={styles.chip} onClick={() => navigate({ ...styleRoute(style.id), settings: false })}>{style.name}</button>)}</div>
         </section>}
 
+        {item.soundWords.length > 0 && <section className={styles.block}>
+          <h2>Sounds like</h2>
+          <p>{item.soundWords.join(', ')}</p>
+        </section>}
+
         {similar.length > 0 && <section className={styles.block}>
           <h2>Similar</h2>
           <div className={styles.similar}>
@@ -302,7 +307,7 @@ export function ItemView({ id }: { id: string }) {
         </section>}
 
         {item.readableText && <details className={styles.readable}>
-          <summary>Text from the page</summary>
+          <summary>{item.type === 'sound' ? 'Words spoken' : item.type === 'video' ? 'Words in the video' : 'Text from the page'}</summary>
           <p>{item.readableText}</p>
         </details>}
 

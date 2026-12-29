@@ -17,10 +17,22 @@ export interface PicturePart {
   vector: Float32Array
 }
 
-export type InstalledModels = 'none' | 'pictures' | 'all'
+export type InstalledModels = 'none' | 'pictures' | 'text' | 'all'
+
+export interface SoundWindow {
+  from: number
+  seconds: number
+  total: number
+}
+
+export interface HeardSound {
+  moments: { second: number; vector: Float32Array }[]
+  word: string
+  speech: string
+}
 
 export interface LocalReader {
-  readonly versions: { look: string; words: string; parts: string; text: string }
+  readonly versions: { look: string; words: string; parts: string; text: string; sound: string }
   readonly downloadBytes: number
   installed(): Promise<InstalledModels>
   install(received: (bytes: number) => void, stopped: AbortSignal): Promise<void>
@@ -31,6 +43,9 @@ export interface LocalReader {
   embedText(words: string): Promise<Float32Array>
   embedPassages(passages: readonly string[]): Promise<Float32Array[]>
   embedSearch(words: string): Promise<Float32Array>
+  durationOf(path: string): Promise<number>
+  hear(path: string, window: SoundWindow): Promise<HeardSound>
+  embedSound(words: string): Promise<Float32Array | null>
   close(): void
 }
 

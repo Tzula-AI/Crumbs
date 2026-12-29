@@ -1,4 +1,8 @@
 {
+ "soundFloor": 0.35,
+ "soundSpan": 0.3,
+ "soundReach": 0.4,
+ "soundWeight": 0.6,
  "usualTopic": 0.245,
  "partPenalty": 0.015,
  "topicFloor": 0.15,

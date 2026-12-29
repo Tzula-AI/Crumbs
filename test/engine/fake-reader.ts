@@ -1,4 +1,5 @@
-import type { InstalledModels, LocalReader, PicturePart } from '../../src/main/engine/contract'
+import { readFileSync } from 'node:fs'
+import type { HeardSound, InstalledModels, LocalReader, PicturePart, SoundWindow } from '../../src/main/engine/contract'
 
 const meanings: [words: RegExp, color: string, axis: number][] = [
   [/cat|pet/, '200,90,40', 0],
@@ -13,8 +14,12 @@ function topicOf(text: string, unknown: number): Float32Array {
   return Float32Array.from([0, 1, 2, 3], (axis) => (axis === (at < 0 ? unknown : at) ? 1 : 0))
 }
 
+const heardAs: [words: RegExp, axis: number][] = [[/rain/, 0], [/piano/, 1], [/voice/, 2]]
+
+export const axisVector = (axis: number) => Float32Array.from([0, 1, 2, 3], (at) => (at === axis ? 1 : 0))
+
 export class FakeReader implements LocalReader {
-  versions = { look: 'fake/1', words: 'fake-words/1', parts: 'fake-parts/1', text: 'fake-text/1' }
+  versions = { look: 'fake/1', words: 'fake-words/1', parts: 'fake-parts/1', text: 'fake-text/1', sound: 'fake-sound/1' }
   readonly downloadBytes = 100
   has: InstalledModels = 'none'
   closed = 0
@@ -24,6 +29,10 @@ export class FakeReader implements LocalReader {
   readonly passages: string[] = []
   partsOf: (bytes: Uint8Array) => PicturePart[] = () => []
   words: (bytes: Uint8Array) => string = () => ''
+  readonly heard: (SoundWindow & { content: string })[] = []
+  lengthMs = 20_000
+  beforeHearing: () => Promise<void> = async () => undefined
+  sounds: (content: string, window: SoundWindow) => Partial<HeardSound> = (content) => ({ word: heardAs.find(([known]) => known.test(content))?.[0].source })
   beforeReading: () => Promise<void> = async () => undefined
   beforeWords: () => Promise<void> = async () => undefined
   installation: (received: (bytes: number) => void, stopped: AbortSignal) => Promise<void> = async () => undefined
@@ -66,6 +75,20 @@ export class FakeReader implements LocalReader {
   }
   async embedSearch(words: string) {
     return topicOf(words, 3)
+  }
+  async durationOf() {
+    return this.lengthMs
+  }
+  async hear(path: string, window: SoundWindow) {
+    const content = readFileSync(path, 'utf8')
+    this.heard.push({ ...window, content })
+    await this.beforeHearing()
+    const axis = heardAs.find(([known]) => known.test(content))?.[1]
+    return { moments: axis === undefined ? [] : [{ second: Math.round(window.from), vector: axisVector(axis) }], word: '', speech: '', ...this.sounds(content, window) }
+  }
+  async embedSound(words: string) {
+    const axis = heardAs.find(([known]) => known.test(words))?.[1]
+    return axis === undefined ? null : axisVector(axis)
   }
   close() {
     this.closed++

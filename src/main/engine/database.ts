@@ -232,6 +232,17 @@ export const migrations = [
     SELECT item_seq, 'words', picture, 'ppocr5-latin/1', 'done' FROM views JOIN items ON seq = item_seq WHERE local_space <> '';
   INSERT INTO picture_texts (item_seq, picture, text) SELECT seq, '', local_text FROM items WHERE local_text <> '';
   DROP TABLE local_vectors;
+  `,
+  `
+  ALTER TABLE items ADD COLUMN sound_words TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE items ADD COLUMN spoken_text TEXT NOT NULL DEFAULT '';
+  CREATE TABLE sound_parts (
+    item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE,
+    part INTEGER NOT NULL,
+    word TEXT NOT NULL,
+    speech TEXT NOT NULL,
+    PRIMARY KEY (item_seq, part)
+  );
   `
 ]
 

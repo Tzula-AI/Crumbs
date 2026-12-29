@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { BrowserWindow, session, type Session } from 'electron'
-import type { InstalledModels, LocalReader, PicturePart } from '../engine/contract'
+import type { HeardSound, InstalledModels, LocalReader, PicturePart, SoundWindow } from '../engine/contract'
+import { byteRange } from '../media-range'
 import { downloadAll } from './download'
 import { installedIn, markVerified } from './installed'
 import { modelFiles, modelVersions } from './manifest'
@@ -20,9 +21,10 @@ interface ReaderPlaces {
 const origin = `${readerScheme}://page`
 const pictureLimitMs = 90_000
 const wordsLimitMs = 30_000
+const soundLimitMs = 180_000
 const closeAfterMs = 90_000
 const pageHeaders = {
-  'content-security-policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'",
+  'content-security-policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; media-src 'self'",
   'cross-origin-opener-policy': 'same-origin',
   'cross-origin-embedder-policy': 'require-corp',
   'cross-origin-resource-policy': 'same-origin',
@@ -38,6 +40,7 @@ export class OnDeviceReader implements LocalReader {
   private working = 0
   private isolated: Session | null = null
   private readonly pictures = new Map<string, Uint8Array>()
+  private readonly sounds = new Map<string, string>()
 
   constructor(
     private readonly places: ReaderPlaces,
@@ -85,6 +88,21 @@ export class OnDeviceReader implements LocalReader {
     return Float32Array.from(await this.ask<number[]>(`embedSearch(${JSON.stringify(words)})`, wordsLimitMs))
   }
 
+  async embedSound(words: string): Promise<Float32Array | null> {
+    const vector = await this.ask<number[] | null>(`embedSound(${JSON.stringify(words)})`, wordsLimitMs)
+    return vector && Float32Array.from(vector)
+  }
+
+  durationOf(path: string): Promise<number> {
+    return this.askAboutSound(path, (address) => `durationOf('${address}')`)
+  }
+
+  async hear(path: string, { from, seconds, total }: SoundWindow): Promise<HeardSound> {
+    type Told = Omit<HeardSound, 'moments'> & { moments: { second: number; vector: number[] }[] }
+    const { moments, ...heard } = await this.askAboutSound<Told>(path, (address) => `hear('${address}', ${from}, ${seconds}, ${total})`)
+    return { ...heard, moments: moments.map(({ second, vector }) => ({ second, vector: Float32Array.from(vector) })) }
+  }
+
   close(): void {
     clearTimeout(this.closing ?? undefined)
     const { window } = this
@@ -99,6 +117,16 @@ export class OnDeviceReader implements LocalReader {
       return await this.ask<T>(`${question}('/picture/${id}')`, pictureLimitMs)
     } finally {
       this.pictures.delete(id)
+    }
+  }
+
+  private async askAboutSound<T>(path: string, question: (address: string) => string): Promise<T> {
+    const id = randomUUID()
+    this.sounds.set(id, path)
+    try {
+      return await this.ask<T>(question(`/sound/${id}`), soundLimitMs)
+    } finally {
+      this.sounds.delete(id)
     }
   }
 
@@ -145,15 +173,17 @@ export class OnDeviceReader implements LocalReader {
     isolated.webRequest.onBeforeRequest(({ url }, answer) => answer({ cancel: !url.startsWith(`${origin}/`) && !url.startsWith(`blob:${origin}/`) }))
     isolated.setPermissionRequestHandler((_contents, _permission, answer) => answer(false))
     isolated.setPermissionCheckHandler(() => false)
-    isolated.protocol.handle(readerScheme, (request) => this.serve(new URL(request.url).pathname))
+    isolated.protocol.handle(readerScheme, (request) => this.serve(new URL(request.url).pathname, request.headers.get('range')))
     this.isolated = isolated
     return isolated
   }
 
-  private serve(path: string): Response {
+  private serve(path: string, range: string | null): Response | Promise<Response> {
     const [, folder, name = ''] = /^\/(?:([\w-]+)\/)?([\w.-]*)$/.exec(path) ?? []
     const picture = folder === 'picture' && this.pictures.get(name)
     if (picture) return new Response(new Uint8Array(picture), { headers: pageHeaders })
+    const sound = folder === 'sound' && this.sounds.get(name)
+    if (sound) return this.partOf(sound, range)
     if (path === '/reader-page.js') return this.file(this.places.page)
     if (path === '/') {
       return new Response('<!doctype html><meta charset="utf-8"><script type="module" src="/reader-page.js"></script>', {
@@ -162,6 +192,14 @@ export class OnDeviceReader implements LocalReader {
     }
     if ((folder === 'runtime' || folder === 'models') && /^\w/.test(name)) return this.file(join(this.places[folder], name))
     return new Response(null, { status: 404, headers: pageHeaders })
+  }
+
+  private async partOf(path: string, header: string | null): Promise<Response> {
+    const { size } = await stat(path)
+    const range = byteRange(header, size) ?? { start: 0, end: size - 1 }
+    if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: pageHeaders })
+    const body = Readable.toWeb(createReadStream(path, range)) as ReadableStream
+    return new Response(body, { status: 206, headers: { ...pageHeaders, 'accept-ranges': 'bytes', 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'content-length': String(range.end - range.start + 1) } })
   }
 
   private file(path: string): Response {

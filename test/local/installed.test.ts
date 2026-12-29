@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { installedIn, markVerified } from '../../src/main/local/installed'
-import { modelFiles, pictureFiles, type ModelFile } from '../../src/main/local/manifest'
+import { modelFiles, pictureFiles, textFiles, type ModelFile } from '../../src/main/local/manifest'
 
 let dir: string
 beforeEach(() => {
@@ -18,14 +18,18 @@ function place(files: readonly ModelFile[]): void {
   }
 }
 
-test('an installation from before the text model counts as having the picture models', async () => {
+test('an installation from before the text or sound models counts as having the ones it has', async () => {
   expect(await installedIn(dir)).toBe('none')
   place(pictureFiles)
   expect(await installedIn(dir)).toBe('none')
   writeFileSync(join(dir, 'verified.json'), JSON.stringify(pictureFiles.map(({ name, sha256 }) => [name, sha256])))
   expect(await installedIn(dir)).toBe('pictures')
-  place(modelFiles)
+  place([...pictureFiles, ...textFiles])
   expect(await installedIn(dir)).toBe('pictures')
+  writeFileSync(join(dir, 'verified.json'), JSON.stringify([...pictureFiles, ...textFiles].map(({ name, sha256 }) => [name, sha256])))
+  expect(await installedIn(dir)).toBe('text')
+  place(modelFiles)
+  expect(await installedIn(dir)).toBe('text')
   await markVerified(dir)
   expect(await installedIn(dir)).toBe('all')
   truncateSync(join(dir, 'meaning.onnx_data'), 10)

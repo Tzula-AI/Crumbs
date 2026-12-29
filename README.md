@@ -124,7 +124,7 @@ Everything is stored on your computer:
 | Mac | `~/Library/Application Support/Crumbs/library` |
 | Windows | `%APPDATA%\Crumbs\library` |
 
-When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries. A private save is never sent to AI, and "Send to agent" leaves private saves out.
+When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries. Sounds and videos themselves are never sent. With "Find by meaning on this computer" on, the words heard in them are. A private save is never sent to AI, and "Send to agent" leaves private saves out.
 
 ## Develop
 
@@ -174,6 +174,17 @@ npm run hooks
 `node design/demo/build.mjs` plays the real pages with the made-up library from `src/renderer/src/dev`, and writes `docs/demo.gif`, `docs/demo.mp4` and the screenshots. It needs ffmpeg, and Chromium from Playwright or the one named in `CHROMIUM`.
 
 </details>
+
+<details>
+<summary>How sounds are tested</summary>
+
+`scripts/eval-sounds.py` fetches the test sounds, `npm run eval:hear` reads them with the real models, `npm run eval:sounds` compares the search before and after, and `npm run eval:tune` sets the weights. `scripts/sound-words.py` fills in `src/main/local/page/sound-words.json`, the fixed list of words for sounds.
+
+All test sounds are CC0. Their labels come from [FSD50K](https://zenodo.org/records/4060432) by Fonseca and others and from the [FMA dataset](https://github.com/mdeff/fma) by Defferrard and others, both CC BY 4.0. The spoken sentences come from [Common Voice](https://commonvoice.mozilla.org), CC0.
+
+</details>
+
+Sounds are heard with [CLAP](https://huggingface.co/laion/clap-htsat-unfused) (Apache 2.0) and [Moonshine](https://huggingface.co/UsefulSensors/moonshine) (MIT), which the app downloads.
 
 Arc UI components in `src/renderer/src/components/arc` are MIT licensed copies, added with `node scripts/vendor-arc.mjs <name>`.
 
