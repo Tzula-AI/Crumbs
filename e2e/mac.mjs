@@ -93,9 +93,11 @@ try {
     const status = () => library.evaluate(() => window.crumbs.screenshotStatus())
     const arrives = async (what, take, isIt = () => true) => {
       const before = (await newest()).id
+      await library.evaluate((words) => { document.querySelector('h1').textContent = words }, what)
+      await sleep(300)
       await take()
       const taken = performance.now()
-      const item = await until(what, async () => { const found = await newest(); return found.id !== before && isIt(found) && found })
+      const item = await until(what, async () => { const found = await newest(); return found.id !== before && isIt(found) && found }).catch(async (error) => { throw new Error(`${error.message}; the Desktop has ${(await readdir(desktop)).join(', ')}`) })
       return `${what}: ${item.type} "${item.title}" ${item.width}x${item.height} after ${Math.round(performance.now() - taken)} ms`
     }
     execFileSync('defaults', ['write', 'com.apple.screencapture', 'show-thumbnail', '-bool', 'false'])
