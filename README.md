@@ -10,7 +10,7 @@
 <p align="center"><a href="https://github.com/Tzula-AI/crumbs/releases">Download for Mac, Windows and Linux</a></p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="A desktop fills with screenshots that all have the same kind of name. They are dropped on Crumbs. On a web page the parts light up under the pointer, and a card is saved with its fonts, colours and code. One screenshot is found by typing poster with a red circle, and all posters are grouped on one board with one sentence.">
+  <img src="docs/demo.avif" width="100%" alt="A desktop fills with screenshots that all have the same kind of name. They are dropped on Crumbs. On a web page the parts light up under the pointer, and a card is saved with its fonts, colours and code. One screenshot is found by typing poster with a red circle, and all posters are grouped on one board with one sentence.">
 </p>
 
 <p align="center"><a href="docs/demo.mp4">Watch the same film as a video</a></p>
@@ -184,7 +184,7 @@ npm run hooks
 <details>
 <summary>The demo film and screenshots</summary>
 
-`node design/demo/build.mjs` plays the real pages with the made-up library from `src/renderer/src/dev`, and writes `docs/demo.gif`, `docs/demo.mp4` and the screenshots. It needs ffmpeg, and Chromium from Playwright or the one named in `CHROMIUM`.
+`node design/demo/build.mjs` plays the real pages with the made-up library from `src/renderer/src/dev`, and writes `docs/demo.avif`, `docs/demo.mp4` and the screenshots. It needs ffmpeg, and Chromium from Playwright or the one named in `CHROMIUM`.
 
 </details>
 

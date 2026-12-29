@@ -10,8 +10,6 @@ import { createServer } from 'vite'
 import { CARRY_BRAND_MARKS, LIBRARY_PAGE } from './staging.mjs'
 
 const FPS = 30
-const GIF_FPS = 10
-const GIF_WIDTH = 880
 const SIZE = { width: 1200, height: 675 }
 const SHARPNESS = 1.6
 const FIRST_PORT = 5299
@@ -132,10 +130,7 @@ function ffmpeg(...options) {
 function encode(folder) {
   const frames = ['-framerate', `${FPS}`, '-i', join(folder, '%05d.png')]
   ffmpeg(...frames, '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(docs, 'demo.mp4'))
-  const small = `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos`
-  const palette = join(folder, 'palette.png')
-  ffmpeg(...frames, '-vf', `${small},palettegen=max_colors=128:stats_mode=diff`, palette)
-  ffmpeg(...frames, '-i', palette, '-lavfi', `${small}[film];[film][1:v]paletteuse=dither=none:diff_mode=rectangle`, join(docs, 'demo.gif'))
+  ffmpeg(...frames, '-c:v', 'libaom-av1', '-crf', '20', '-b:v', '0', '-cpu-used', '4', '-row-mt', '1', '-tiles', '2x2', '-g', '150', '-pix_fmt', 'yuv420p', '-loop', '0', join(docs, 'demo.avif'))
 }
 
 function contactSheet(folder, kept, file) {
