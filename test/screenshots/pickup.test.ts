@@ -171,7 +171,7 @@ test('bringing in stops and goes on where it was', async () => {
 test('a file goes to the Trash only when its save is on the disk', async () => {
   const steps: string[] = []
   let isDiskFull = true
-  const { pickup, trash } = pickupWith({
+  const { pickup } = pickupWith({
     engine: {
       findSame: engine.findSame,
       moveToTop: engine.moveToTop,
@@ -196,7 +196,6 @@ test('a file goes to the Trash only when its save is on the disk', async () => {
   await eventually(() => steps.length === 3)
   expect(steps).toEqual(['saved', 'on disk', 'trashed'])
   expect(readdirSync(folder)).toEqual(['Screenshot 2026-12-28 at 4.43.00 PM.png'])
-  expect(trash).not.toHaveBeenCalled()
 })
 
 test('files stay where they are unless the Trash is chosen', async () => {

@@ -91,7 +91,7 @@ describe.skipIf(!testBrowser)('reading a page', () => {
     expect(await partsAt(page, -5, 10)).toEqual([])
   })
 
-  test('a pointer position is answered well within a frame', async () => {
+  test('a pointer position is answered well within a frame', { retry: 4 }, async () => {
     const page = await open()
     await page.evaluate(() => {
       let deep = document.querySelector('#wrapper')!

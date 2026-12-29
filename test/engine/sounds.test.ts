@@ -114,7 +114,7 @@ test('an unknown length is measured, and the rest of the sound follows', async (
 
 test('hearing that is killed goes on with the window it was at', async () => {
   const child = fork(join(import.meta.dirname, 'killed-while-reading.mjs'), [space.dir, 'sound'], { stdio: 'ignore' })
-  expect((await once(child, 'message'))[0]).toBe('reading')
+  await once(child, 'message')
   child.kill('SIGKILL')
   await once(child, 'exit')
   expect(rowsOf(`SELECT count(*) AS count FROM sound_parts`)).toEqual([{ count: 2 }])

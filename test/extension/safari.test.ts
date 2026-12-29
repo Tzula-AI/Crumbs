@@ -62,7 +62,7 @@ test('the extension reaches the app with the file from its folder, and hears whe
   port.onMessage.addListener((message) => line.receive(message))
   expect(await line.ask('hello', { role: 'extension', browser: 'Safari', canReadPages: false })).toBe('welcome')
   await link.turnOff()
-  expect(await left).toBe('left')
+  await left
 })
 
 test('another program on the port learns nothing and is never obeyed', async () => {

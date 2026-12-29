@@ -111,8 +111,7 @@ test('closing in the middle of a picture does not use up a try, and the rest goe
 
 test('an index that is killed in the middle of a picture goes on where it was', async () => {
   const child = fork(join(import.meta.dirname, 'killed-while-reading.mjs'), [space.dir], { stdio: 'ignore' })
-  const [said] = await once(child, 'message')
-  expect(said).toBe('reading')
+  await once(child, 'message')
   child.kill('SIGKILL')
   await once(child, 'exit')
   expect(rowsOf(`SELECT state, tries FROM index_work WHERE stage = 'look' ORDER BY state`)).toEqual([

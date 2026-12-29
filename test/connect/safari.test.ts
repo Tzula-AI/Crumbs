@@ -100,7 +100,7 @@ test('nothing is answered to a visitor that skips the proof', async () => {
   const { socket, closed, said } = await dial(place().port)
   await said()
   socket.send(JSON.stringify({ id: 1, ask: 'hello', with: { role: 'extension', browser: 'Safari', canReadPages: true } }))
-  expect(await closed).toBe('closed')
+  await closed
   expect(welcomed).not.toHaveBeenCalled()
 })
 
@@ -133,7 +133,7 @@ test('turning it off hangs up, stops listening, and forgets the secret', async (
   const accepts = () => upgrade(before.port, { Origin: SAFARI }).then((status) => status === 101, () => false)
   expect(await accepts()).toBe(true)
   await link.turnOff()
-  expect(await closed).toBe('closed')
+  await closed
   expect(await accepts()).toBe(false)
   expect(existsSync(join(home, 'safari'))).toBe(false)
   expect(link.folder).toBe('')

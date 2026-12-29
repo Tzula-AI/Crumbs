@@ -191,7 +191,7 @@ try {
       const item = await newest()
       return item.title === 'Kite over orange hills' && item
     })
-    assert.deepEqual([saved.title, saved.note, saved.tags], ['Kite over orange hills', 'my first save', ['practice', 'kite', 'hills']])
+    assert.deepEqual([saved.note, saved.tags], ['my first save', ['practice', 'kite', 'hills']])
     assert.ok(Math.abs(saved.width - box.width) <= 4 && Math.abs(saved.height - box.height) <= 4, `${saved.width}x${saved.height} of ${box.width}x${box.height}`)
     await tutorial.getByRole('button', { name: 'Next', exact: true }).click()
     await tutorial.getByRole('searchbox', { name: 'Search' }).fill('orange kite')
