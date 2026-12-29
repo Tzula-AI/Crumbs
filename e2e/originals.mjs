@@ -44,7 +44,7 @@ async function checkFile(library, item, wanted) {
   assert.ok(Math.abs(played.duration - wanted.seconds) < 0.2)
 }
 
-export async function checkOriginals({ step, origin, site, library, open, pressMark, savedAfter, countOf, newestIs, dock, said, desktop, openOverlay, closeNote }) {
+export async function checkOriginals({ step, origin, site, library, open, pressMark, savedAfter, countOf, newestIs, dock, said, stop, until, incoming, desktop, openOverlay, closeNote }) {
   const expectWords = async (words) => { if (said) assert.match(await said(), words) }
   const full = { width: 1280, height: 720, seconds: 12 }
   const save = async (name, selector = '#film') => {
@@ -67,6 +67,7 @@ export async function checkOriginals({ step, origin, site, library, open, pressM
   await saves('a stream with an ordinary key is joined', 'hls-aes')
   await saves('a stream in byte ranges, named by its page, is joined', 'hls-bytes')
   await saves('a dash stream with its sound apart is joined in its best quality', 'dash')
+  await saves('a player inside a component of the page is reached', 'hidden', full, '#film video')
   await saves('the second of two players gives its own video', 'two', { ...full, seconds: 9 }, '#second')
   await saves('the first of two players gives its own video', 'two')
   await saves('a stream of two parts keeps both', 'joined', { ...full, seconds: 21 })
@@ -74,12 +75,25 @@ export async function checkOriginals({ step, origin, site, library, open, pressM
   site.failOnce('ts/list2.ts')
   await saves('a piece that fails twice is asked for again', 'hls-ts')
 
+  if (stop) await step('a save that takes long shows how far it is, and can be stopped', async () => {
+    await open(`${origin}/originals/slow.html`)
+    await sleep(500)
+    const before = await countOf()
+    await pressMark('#film')
+    await until('progress', async () => /^Saving the original, [1-9]\d?%$/.test(await said()))
+    await stop()
+    await until('stopped', async () => (await said()) === 'Stopped. Nothing was saved.')
+    await sleep(3000)
+    assert.equal(await countOf(), before)
+    assert.deepEqual(await incoming(), [])
+  })
+
   await step('a picture is saved in its largest version, and never as another one', async () => {
     await open(`${origin}/originals/pictures.html`)
     await sleep(500)
     const full = 'photo.png'
     const small = 'photo-400x250.png'
-    const wanted = { srcset: full, source: full, resized: full, swapped: small, linked: full, mislinked: small, lazy: full, moving: 'moving.gif' }
+    const wanted = { srcset: full, source: full, resized: full, cropped: full, swapped: small, linked: full, mislinked: small, lazy: full, moving: 'moving.gif' }
     for (const [name, file] of Object.entries(wanted)) {
       const before = await countOf()
       await pressMark(`#${name}`)

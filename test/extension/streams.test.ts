@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { readDash, secondsOf } from '../../extension/src/streams/dash'
 import { isStreamList, readHls, type Stream } from '../../extension/src/streams/lists'
-import { streamOf } from '../../extension/src/streams/match'
+import { streamOf, type Player } from '../../extension/src/streams/match'
 
 const HERE = 'https://video.example/show/list.mpd'
 const mpd = (inside: string, facts = 'type="static" mediaPresentationDuration="PT10S"') => `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" ${facts}>${inside}</MPD>`
@@ -53,7 +53,7 @@ test('an hls list tells its sizes, length, whether it is live and whether it is 
 })
 
 const stream = (name: string, duration: number, more: Partial<Stream> = {}): Stream => ({ address: `https://video.example/${name}.m3u8`, duration, isLive: false, isProtected: false, sizes: [{ width: 1920, height: 1080 }], inner: [], dash: null, ...more })
-const player = (duration: number, width = 1280, height = 720) => ({ duration, width, height })
+const player = (duration: Player['duration'], width = 1280, height = 720) => ({ duration, width, height })
 
 test('a stream is only taken when it can be no other', () => {
   const [one, two] = [stream('one', 60), stream('two', 90)]
@@ -72,8 +72,27 @@ test('the list inside another list is not a second stream, and live only matches
   const outer = stream('outer', 60, { inner: [inner.address] })
   expect(streamOf(player(60), [], [inner, outer], new Set())).toBe(outer)
   const live = stream('live', 12, { isLive: true })
-  expect(streamOf(player(Infinity), [], [live, outer], new Set())).toBe(live)
+  expect(streamOf(player('endless'), [], [live, outer], new Set())).toBe(live)
   expect(streamOf(player(12), [], [live], new Set())).toBeNull()
+})
+
+test('a player that has not played yet is matched by its own list, or when it is alone with one video', () => {
+  const [one, two] = [stream('one', 60), stream('two', 90)]
+  const unplayed = player('unknown', 0, 0)
+  expect(streamOf(unplayed, [], [one], new Set())).toBe(one)
+  expect(streamOf(unplayed, [], [one, two], new Set())).toBeNull()
+  expect(streamOf(unplayed, [unplayed], [one], new Set())).toBeNull()
+  expect(streamOf(unplayed, [unplayed], [one, two], new Set([two.address]))).toBe(two)
+})
+
+test('several lists of one video count as one, and one protected list protects it', () => {
+  const named = (path: string, more: Partial<Stream> = {}) => ({ ...stream('x', 60), address: `https://cdn.example/${path}`, ...more })
+  const id = 'ccfaa6de-0af0-44cb'
+  const large = named(`b/${id}/main.m3u8`, { sizes: [{ width: 3840, height: 2160 }] })
+  expect(streamOf(player(60), [], [named(`a/${id}/main.mpd`), large], new Set())).toBe(large)
+  const locked = named(`a/${id}/drm/main.mpd`, { isProtected: true })
+  expect(streamOf(player(60), [], [locked, large], new Set())).toBe(locked)
+  expect(streamOf(player(60), [], [named('account1234/one/main.m3u8'), named('account1234/two/main.m3u8'), { ...named('account1234/other/main.m3u8'), duration: 90 }], new Set())).toBeNull()
 })
 
 test('stream lists are known by their address', () => {

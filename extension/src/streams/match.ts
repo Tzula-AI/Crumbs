@@ -1,7 +1,7 @@
 import type { Stream } from './lists'
 
 export interface Player {
-  duration: number
+  duration: number | 'unknown' | 'endless'
   width: number
   height: number
 }
@@ -17,17 +17,31 @@ export function isSameShape(one: { width: number; height: number }, other: { wid
   return Math.abs(one.width / one.height / (other.width / other.height) - 1) <= SAME_SHAPE
 }
 
-function fits(player: Player, stream: Stream, isNear = false): boolean {
-  if (Number.isNaN(player.duration)) return isNear
-  if (stream.isLive || !Number.isFinite(player.duration)) return stream.isLive && !Number.isFinite(player.duration)
-  return isSameLength(player.duration, stream.duration) && (!stream.sizes.length || stream.sizes.some((size) => isSameShape(player, size)))
+function fits(player: Player, stream: Stream, mayBeUnplayed = false): boolean {
+  const { duration } = player
+  if (duration === 'unknown') return mayBeUnplayed
+  if (stream.isLive || duration === 'endless') return stream.isLive && duration === 'endless'
+  return isSameLength(duration, stream.duration) && (!stream.sizes.length || stream.sizes.some((size) => isSameShape(player, size)))
+}
+
+const idsIn = (address: string) => new Set((URL.parse(address)?.pathname ?? '').split(/[/=~,;&]+|%2F/i).filter((part) => part.length >= 8 && /\d/.test(part) && !/\.(m3u8|mpd)$/i.test(part)))
+const largestIn = ({ sizes }: Stream) => Math.max(0, ...sizes.map(({ width, height }) => width * height))
+
+function oneFilm(fitting: Stream[], known: Stream[]): Stream | null {
+  if (!fitting.length) return null
+  const elsewhere = new Set(known.filter((stream) => !fitting.includes(stream)).flatMap(({ address }) => [...idsIn(address)]))
+  const [first, ...rest] = fitting.map(({ address }) => idsIn(address))
+  const isOne = !rest.length || [...first].some((id) => !elsewhere.has(id) && rest.every((ids) => ids.has(id)))
+  if (!isOne) return null
+  return fitting.find(({ isProtected }) => isProtected) ?? fitting.reduce((best, stream) => (largestIn(stream) > largestIn(best) ? stream : best))
 }
 
 export function streamOf(player: Player, others: Player[], streams: Stream[], near: ReadonlySet<string>): Stream | null {
   const inner = new Set(streams.flatMap((stream) => stream.inner))
-  const fitting = streams.filter((stream) => !inner.has(stream.address) && fits(player, stream, near.has(stream.address)))
+  const known = streams.filter((stream) => !inner.has(stream.address))
+  const fitting = known.filter((stream) => fits(player, stream, near.has(stream.address) || !others.length))
   const close = fitting.filter(({ address }) => near.has(address))
-  if (close.length === 1) return close[0]
-  if (close.length || fitting.length !== 1 || others.some((other) => fits(other, fitting[0]))) return null
-  return fitting[0]
+  if (close.length) return oneFilm(close, known)
+  const found = oneFilm(fitting, known)
+  return found && !others.some((other) => fits(other, found)) ? found : null
 }

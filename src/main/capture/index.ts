@@ -813,7 +813,7 @@ export class Capture {
     const { promise, resolve } = Promise.withResolvers<SaveInput>()
     const { webContents } = this.button.window
     const asFile = setTimeout(() => finish({ kind: 'file', bytes, name, mime }), READ_MEDIA_DEADLINE_MS)
-    const onAnswer = (_event: unknown, answered: string, input: SaveInput) => { if (answered === request) finish(input) }
+    const onAnswer = (_event: unknown, answered: string, facts: object) => { if (answered === request) finish({ ...facts, bytes } as SaveInput) }
     const finish = (input: SaveInput) => {
       clearTimeout(asFile)
       webContents.ipc.off('media:facts', onAnswer)

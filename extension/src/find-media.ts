@@ -3,6 +3,7 @@ import type { MediaAround } from './page/loaded'
 import type { AskPage } from './files'
 import { bestVideo, pageDataNear, type PageData } from './original'
 import { betterFile } from './better-file'
+import { videoOriginals } from './larger'
 import { isStreamList, readStream, type Stream } from './streams/lists'
 import { streamOf } from './streams/match'
 
@@ -26,7 +27,7 @@ const OFF_LIMITS = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevi
 export const isOffLimits = (address: string) => OFF_LIMITS.test(URL.parse(address)?.hostname ?? '')
 
 async function streamFor(around: MediaAround, data: PageData | null): Promise<Stream | null> {
-  const near = new Set([...(isStreamList(around.own) ? [around.own] : []), ...(data?.near ?? [])])
+  const near = new Set([...[around.own, ...around.sources].filter(isStreamList), ...(data?.near ?? [])])
   const candidates = [...new Set([...near, ...around.loaded.toReversed(), ...(data?.mentioned ?? [])])].filter((address) => !isOffLimits(address)).slice(0, MOST_LISTS)
   const signal = AbortSignal.timeout(LISTS_DEADLINE_MS)
   const read = await Promise.all(candidates.map(async (address) => ({ address, stream: await readStream(address, signal) })))
@@ -54,6 +55,8 @@ export async function planOf(place: Place, pageUrl: string, ask: AskPage): Promi
   if (whole) return { ...facts, how: 'file', address: whole, mayRecord: true }
   const stream = await streamFor(around, data)
   if (stream?.isProtected) return { ...facts, how: 'protected' }
-  const isLive = stream?.isLive || around.player.duration === Infinity
+  const [original] = around.own || stream ? [] : videoOriginals(data?.poster ?? '')
+  if (original) return { ...facts, how: 'file', address: original, mayRecord: true }
+  const isLive = stream?.isLive || around.player.duration === 'endless'
   return stream && !stream.isLive ? { ...facts, how: 'stream', stream } : { ...facts, isLive }
 }

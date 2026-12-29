@@ -26,7 +26,7 @@ function factsOf(media: MediaElement): MediaFacts {
   const kind = media.localName === 'video' ? 'video' : 'sound'
   const metaPoster = document.querySelector<HTMLMetaElement>('meta[property="og:image"], meta[name="twitter:image"]')?.content ?? ''
   const poster = (media instanceof HTMLVideoElement && media.poster) || (metaPoster && URL.parse(metaPoster, document.baseURI)?.href) || ''
-  const address = media.srcObject ? '' : media.currentSrc || media.src || media.querySelector('source')?.src || ''
+  const address = media.srcObject ? '' : media.currentSrc || media.src || [...media.querySelectorAll('source')].map(({ src }) => src).toSorted((one, other) => Number(isStreamList(one)) - Number(isStreamList(other)))[0] || ''
   const isFile = /^(https?|blob|data):/.test(address) && !isStreamList(address)
   return { kind, how: isProtected(media) ? 'protected' : isFile ? 'file' : 'record', address: isFile ? address : '', poster }
 }

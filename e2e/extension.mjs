@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { mkdir, mkdtemp, readlink, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readlink, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
@@ -272,6 +272,16 @@ try {
     async open(address) {
       await page.goto(address)
       await page.evaluate(() => window.ready)
+    },
+    until,
+    incoming: () => readdir(join(userData, 'incoming')).catch(() => []),
+    async stop() {
+      const frame = page.frames().find((candidate) => candidate.url().includes('/panel.html'))
+      const { x, y, width, height } = await frame.getByRole('button', { name: 'Stop' }).boundingBox()
+      const corner = await contentCorner()
+      await moveTo({ x: Math.round(corner.x + x + width / 2), y: Math.round(corner.y + y + height / 2) })
+      await sleep(400)
+      desktop.input('click', 1)
     },
     said: async () => {
       await sleep(400)

@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
@@ -18,7 +19,7 @@ async function makePictures(dir) {
   const at = (name) => join(dir, name)
   const still = (picture, width, name) => ffmpeg('-f', 'lavfi', '-i', `${picture}=size=1600x1000`, '-frames:v', '1', '-vf', `scale=${width}:-1`, at(name))
   const moving = (picture, width, name) => ffmpeg('-f', 'lavfi', '-i', `${picture}=size=640x400:rate=5:duration=1`, '-vf', `scale=${width}:-1`, at(name))
-  await Promise.all([still('testsrc2', 1600, 'photo.png'), still('testsrc2', 400, 'photo-400x250.png'), still('mandelbrot', 1600, 'other.png'), moving('testsrc2', 200, 'moving-200x125.gif'), moving('testsrc2', 640, 'moving.gif'), still('testsrc2', 1600, 'moving-still.png')])
+  await Promise.all([still('testsrc2', 1600, 'photo.png'), still('testsrc2', 400, 'photo-400x250.png'), still('mandelbrot', 1600, 'other.png'), ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=1600x1000', '-frames:v', '1', '-vf', 'crop=1000:1000:120:0,scale=400:-1', at('top.png')), moving('testsrc2', 200, 'moving-200x125.gif'), moving('testsrc2', 640, 'moving.gif'), still('testsrc2', 1600, 'moving-still.png')])
   await writeFile(at('drawing.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200"><rect width="320" height="200" fill="teal"/><circle cx="160" cy="100" r="60" fill="gold"/></svg>')
 }
 
@@ -74,6 +75,7 @@ const pictures = {
   srcset: '<img id="srcset" src="photo-400x250.png?a" srcset="photo-400x250.png?a 1x, photo.png?a 4x">',
   source: '<picture><source srcset="photo.png?b 1600w, photo-400x250.png?b 400w" sizes="320px"><img id="source" src="photo-400x250.png?b"></picture>',
   resized: '<img id="resized" src="resized/photo.png?w=400&amp;q=50">',
+  cropped: '<img id="cropped" src="cropped/photo.png?rect=0,0,800,500&amp;w=400" style="object-fit:contain">',
   swapped: '<img id="swapped" src="swapped/photo.png?w=400">',
   linked: '<a href="photo.png?c"><img id="linked" src="photo-400x250.png?c&amp;s=0123456789abcdef0123"></a>',
   mislinked: '<a href="other.png"><img id="mislinked" src="photo-400x250.png?d&amp;s=0123456789abcdef0123"></a>',
@@ -90,17 +92,24 @@ const SYNTH = `const player = new AudioContext()
 const PAGES = {
   sound: page('', SYNTH.replace('EXTRA', '')),
   sounds: page('', SYNTH.replace('EXTRA', ", 'other.mp3'")),
-  pictures: `<!doctype html><meta charset="utf-8"><title>Pictures</title><style>body{margin:10px;display:grid;grid-template-columns:repeat(3,320px);gap:12px}img{width:320px;height:200px;display:block}</style>${Object.values(pictures).join('')}`,
+  pictures: `<!doctype html><meta charset="utf-8"><title>Pictures</title><style>body{margin:10px;display:grid;grid-template-columns:repeat(4,256px);gap:12px}img{width:256px;height:160px;display:block}</style>${Object.values(pictures).join('')}`,
   'two-sizes': page('<video id="film" muted><source src="small.mp4" type="video/mp4"><source src="large.mp4" type="video/mp4"></video>'),
   'hls-ts': page(one, "await play('film', 'ts/list.m3u8', 'large.whole.mp4')"),
   'hls-parts': page(one, "await play('film', 'fmp4/main.m3u8', 'large.whole.mp4')"),
   'hls-aes': page(one, "await play('film', 'aes/list.m3u8', 'large.whole.mp4')"),
   'hls-bytes': page('<div data-player="{&quot;src&quot;:&quot;/originals/bytes/list.m3u8&quot;}"><video id="film" muted></video></div>'.replace('/originals', '//HOST/originals'), "await play('film', '', 'large.whole.mp4')"),
   dash: page(one, "await play('film', 'dash/list.mpd', 'large.whole.mp4')"),
+  hidden: page('<div id="film" style="position:absolute;left:40px;top:30px;width:480px;height:270px"></div>', `
+    const inside = document.getElementById('film').attachShadow({ mode: 'open' })
+    inside.innerHTML = '<style>video{width:480px;height:270px}</style><video id="inner" muted></video>'
+    const real = document.getElementById.bind(document)
+    document.getElementById = (id) => id === 'film' ? inside.getElementById('inner') : real(id)
+    await play('film', 'ts/list.m3u8', 'large.whole.mp4')`),
   two: page(`${one}<video id="second" muted playsinline></video>`, "await play('film', 'ts/list.m3u8', 'large.whole.mp4'); await play('second', 'other/list.m3u8', 'other.whole.mp4')"),
   twins: page(`${one}<video id="second" muted playsinline></video>`, "await play('film', 'ts/list.m3u8', 'other.whole.mp4'); await play('second', 'other/list.m3u8', 'other.whole.mp4')"),
   joined: page(one, "await play('film', 'ts/joined.m3u8', 'large.whole.mp4', 21)"),
   live: page(one, "await play('film', 'live/list.m3u8', 'large.whole.mp4', Infinity)"),
+  slow: page(one, "await play('film', 'slow/list.m3u8', 'large.whole.mp4')"),
   locked: page(one, "await play('film', 'locked/list.m3u8', 'large.whole.mp4')"),
   member: page(one, "document.cookie = 'member=yes; path=/'; await play('film', 'member/list.m3u8', 'large.whole.mp4')")
 }
@@ -122,12 +131,14 @@ export async function openMediaSite() {
       if (isMember && !/member=yes/.test(request.headers.cookie ?? '')) return response.writeHead(403).end(), true
       const left = failing.get(name) ?? 0
       if (left > 0) return failing.set(name, left - 1), response.writeHead(503).end(), true
-      if (/^(resized|swapped)\//.test(name)) {
+      if (/^(resized|swapped|cropped)\//.test(name)) {
         const isSmall = new URL(request.url, 'http://localhost').searchParams.has('w')
-        const picture = await readFile(join(dir, isSmall ? 'photo-400x250.png' : name.startsWith('swapped') ? 'other.png' : 'photo.png'))
+        const picture = await readFile(join(dir, isSmall ? (name.startsWith('cropped') ? 'top.png' : 'photo-400x250.png') : name.startsWith('swapped') ? 'other.png' : 'photo.png'))
         return response.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': picture.length }).end(picture), true
       }
-      const path = join(dir, isMember ? name.replace('member/', 'ts/') : name)
+      const isSlow = name.startsWith('slow/')
+      if (isSlow && name.endsWith('.ts')) await sleep(1500)
+      const path = join(dir, isMember || isSlow ? name.replace(/^(member|slow)\//, 'ts/') : name)
       const found = await stat(path).catch(() => null)
       if (!found?.isFile()) return response.writeHead(404).end(), true
       const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '') ?? []

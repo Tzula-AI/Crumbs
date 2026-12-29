@@ -29,7 +29,8 @@ export function watchLoading(): void {
   }).observe({ type: 'resource', buffered: true })
 }
 
-const playerOf = (media: HTMLMediaElement): Player => ({ duration: media.duration, width: media instanceof HTMLVideoElement ? media.videoWidth : 0, height: media instanceof HTMLVideoElement ? media.videoHeight : 0 })
+const lengthOf = ({ duration }: HTMLMediaElement) => (Number.isNaN(duration) ? 'unknown' : duration === Infinity ? 'endless' : duration)
+const playerOf = (media: HTMLMediaElement): Player => ({ duration: lengthOf(media), width: media instanceof HTMLVideoElement ? media.videoWidth : 0, height: media instanceof HTMLVideoElement ? media.videoHeight : 0 })
 
 function playersIn(root: Document | ShadowRoot): HTMLMediaElement[] {
   return [...root.querySelectorAll('*')].flatMap((element) => [
@@ -63,7 +64,7 @@ export function aroundMedia(media: HTMLMediaElement): MediaAround {
   const own = media.srcObject ? '' : media.currentSrc || media.src
   return {
     frame: location.href, own, player: playerOf(media), loaded: [...lists],
-    others: playersIn(document).filter((other) => other !== media && other.readyState > 0).map(playerOf),
+    others: playersIn(document).filter((other) => other !== media).map(playerOf),
     sources: [...media.querySelectorAll('source')].map(({ src }) => src).filter((address) => /^https?:/.test(address))
   }
 }

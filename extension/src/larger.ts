@@ -15,6 +15,11 @@ function arenaFile({ pathname }: URL): string | null {
   }
 }
 
+export function videoOriginals(address: string): string[] {
+  const [, before, file] = /^https:\/\/(?:upload|thumb)\.wikimedia\.org(\/wikipedia\/[\w-]+)\/(?:transcoded|(?:[\w-]+\/)?thumb)(\/\w\/\w\w\/[^/]+\.(?:webm|ogv|mp4|mov))\/[^/]+$/i.exec(address) ?? []
+  return file ? [`https://upload.wikimedia.org${before}${file}`] : []
+}
+
 const RULES: [RegExp, Rule][] = [
   [/^pbs\.twimg\.com$/, (address) => {
     if (/^\/(media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\//.test(address.pathname)) return ['orig', '4096x4096'].map((size) => changed(address, (next) => next.searchParams.set('name', size)))

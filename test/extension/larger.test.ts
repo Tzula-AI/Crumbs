@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { largerFirst } from '../../extension/src/larger'
+import { largerFirst, videoOriginals } from '../../extension/src/larger'
 
 const first = (address: string) => largerFirst([address])[0]?.address
 
@@ -20,6 +20,13 @@ test('sites for designers give their full picture', () => {
   const arena = (what: object) => `https://images.are.na/${btoa(JSON.stringify(what))}?bc=0`
   expect(first(arena({ bucket: 'arena_images', key: '3235876/original_76ead3.png', edits: {} }))).toBe('https://d2w9rnfcy7mm78.cloudfront.net/3235876/original_76ead3.png')
   for (const what of [{ bucket: 'other', key: '1/original_a.png' }, { bucket: 'arena_images', key: '../secret' }]) expect(largerFirst([arena(what)])).toHaveLength(1)
+})
+
+test('a smaller Wikimedia film and its poster lead to the original film', () => {
+  const film = 'https://upload.wikimedia.org/wikipedia/commons/7/7c/Film.webm'
+  expect(videoOriginals('https://upload.wikimedia.org/wikipedia/commons/transcoded/7/7c/Film.webm/Film.webm.480p.vp9.webm')).toEqual([film])
+  expect(videoOriginals('https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Film.webm/960px--Film.webm.jpg?utm=1')).toEqual([film])
+  expect(videoOriginals('https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Photo.jpg/960px-Photo.jpg')).toEqual([])
 })
 
 test('an address is also asked for without its resizing', () => {
