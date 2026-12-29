@@ -73,7 +73,9 @@ export async function sendAddress(line: Line, address: string, kind: FileKind, a
       size = 0
       for (let from = 0; from < whole.length; from += CHUNK_BYTES) await add(base64(whole.subarray(from, from + CHUNK_BYTES)))
     }
-    for await (const part of body as unknown as AsyncIterable<Uint8Array>) {
+    const reader = body.getReader()
+    for (let next = await reader.read(); !next.done; next = await reader.read()) {
+      const part = next.value
       held.push(part)
       size += part.length
       if (size >= CHUNK_BYTES) await flush()

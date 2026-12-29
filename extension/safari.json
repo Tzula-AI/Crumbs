@@ -1,0 +1,12 @@
+{
+  "manifest_version": 2,
+  "minimum_chrome_version": null,
+  "key": null,
+  "action": null,
+  "optional_host_permissions": null,
+  "browser_action": { "default_title": "Crumbs", "default_popup": "popup.html", "default_icon": { "16": "icon-16.png", "32": "icon-32.png" } },
+  "background": { "scripts": ["background.js"], "persistent": true },
+  "permissions": ["scripting", "activeTab", "<all_urls>"],
+  "web_accessible_resources": ["panel.html"],
+  "browser_specific_settings": { "safari": { "strict_min_version": "18.4" } }
+}

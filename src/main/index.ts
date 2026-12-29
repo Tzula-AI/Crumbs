@@ -295,8 +295,8 @@ function connectPages(): void {
   })
   for (const name of connectMethods) if (name !== 'showExtensionFolder') handle(name, (...args) => (connect[name] as (...rest: unknown[]) => unknown)(...args))
   handle('showExtensionFolder', (kind: ExtensionKind) => {
-    const { chromium, firefox } = connect.extensionStatus().paths
-    shell.showItemInFolder(kind === 'firefox' ? firefox : join(chromium, 'manifest.json'))
+    const { paths } = connect.extensionStatus()
+    shell.showItemInFolder(kind === 'firefox' ? paths.firefox : join(paths[kind], 'manifest.json'))
   })
   handle('openFile', async (id: string) => {
     const copy = await originalOf(id)
@@ -466,6 +466,8 @@ function createConnect(): Connect {
     engine,
     builtBridge: join(import.meta.dirname, '../bridge'),
     builtExtension: join(import.meta.dirname, '../extension'),
+    builtSafariExtension: join(import.meta.dirname, '../extension-safari'),
+    hasSafari: process.platform === 'darwin',
     builtFirefox: join(import.meta.dirname, '../firefox'),
     version: app.getVersion(),
     runtime,

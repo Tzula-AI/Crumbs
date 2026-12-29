@@ -1,5 +1,6 @@
 import { icon, make, type IconName } from './make'
 import { askBackground, plainMessage } from './messages'
+import { EVERY_PAGE } from './safari'
 
 interface Status {
   state: 'missing' | 'off' | 'closed' | 'ready'
@@ -32,7 +33,7 @@ function recordArea(): void {
 }
 
 function showMenu({ canReadPages }: Status): void {
-  const allow = () => void chrome.permissions.request({ origins: ['<all_urls>'] }).then((isAllowed) => isAllowed && void show())
+  const allow = () => void chrome.permissions.request(EVERY_PAGE).then((isAllowed) => isAllowed && void show())
   main.replaceChildren(make('div', { class: 'menu', role: 'menu', 'aria-label': 'Crumbs' },
     item('page', 'Save this page', savePage),
     item('record', 'Record an area', recordArea),
@@ -54,7 +55,7 @@ async function show(): Promise<void> {
   switch (status.state) {
     case 'ready': return showMenu(status)
     case 'closed': return ask('Crumbs is not open.', { label: 'Open Crumbs', run: () => void openCrumbs() })
-    default: return ask('Turn on the browser extension in Crumbs, under Settings.')
+    default: return ask('Open Crumbs and turn on the browser extension, under Settings.')
   }
 }
 

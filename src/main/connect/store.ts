@@ -6,9 +6,13 @@ export interface Connections {
   isHttpOn: boolean
   httpPort: number
   tokenHash: string
+  safariPort: number
+  safariSecret: string
 }
 
 const DEFAULT_PORT = 47620
+const DEFAULT_SAFARI_PORT = 47660
+const portOr = (port: number | undefined, other: number) => (Number.isInteger(port) && port! > 1023 && port! < 65536 ? port! : other)
 
 export class ConnectStore {
   private kept: Connections
@@ -21,12 +25,14 @@ export class ConnectStore {
     } catch {
       found = {}
     }
-    const { isExtensionOn, isHttpOn, httpPort, tokenHash } = found
+    const { isExtensionOn, isHttpOn, httpPort, tokenHash, safariPort, safariSecret } = found
     this.kept = {
       isExtensionOn: isExtensionOn === true,
       isHttpOn: isHttpOn === true,
-      httpPort: Number.isInteger(httpPort) && httpPort! > 1023 && httpPort! < 65536 ? httpPort! : DEFAULT_PORT,
-      tokenHash: typeof tokenHash === 'string' ? tokenHash : ''
+      httpPort: portOr(httpPort, DEFAULT_PORT),
+      tokenHash: typeof tokenHash === 'string' ? tokenHash : '',
+      safariPort: portOr(safariPort, DEFAULT_SAFARI_PORT),
+      safariSecret: typeof safariSecret === 'string' ? safariSecret : ''
     }
   }
 
