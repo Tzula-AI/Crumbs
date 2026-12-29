@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { ExtensionKind } from '@shared/types'
+import type { HostKind } from '@shared/types'
 
 export type System = 'linux' | 'darwin' | 'win32'
 
@@ -12,7 +12,7 @@ export interface Homes {
 
 export interface LocalBrowser {
   name: string
-  kind: ExtensionKind
+  kind: HostKind
   address: string
   hostFolders: string[]
   isClosedOff: boolean

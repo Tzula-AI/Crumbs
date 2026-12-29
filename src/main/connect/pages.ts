@@ -14,7 +14,7 @@ interface FrontWindow {
 }
 
 const SAME_WINDOW_OVERLAP = 0.7
-const BROWSER_NAMES = /chrom|brave|edge|vivaldi|opera|comet|atlas|helium|thorium|firefox|librewolf|waterfox|floorp|^(arc|dia|zen)\b/i
+const BROWSER_NAMES = /chrom|brave|edge|vivaldi|opera|comet|atlas|helium|thorium|firefox|librewolf|waterfox|floorp|safari|^(arc|dia|zen)\b/i
 const plain = (title: string) => title.replace(/\s+/g, ' ').trim()
 const areaOf = ({ width, height }: Rect) => width * height
 

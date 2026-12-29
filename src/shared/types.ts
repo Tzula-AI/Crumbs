@@ -241,7 +241,8 @@ export interface ScreenshotStatus {
   failed: number
 }
 
-export type ExtensionKind = 'chromium' | 'firefox'
+export type HostKind = 'chromium' | 'firefox'
+export type ExtensionKind = HostKind | 'safari'
 
 export interface BrowserFound {
   name: string

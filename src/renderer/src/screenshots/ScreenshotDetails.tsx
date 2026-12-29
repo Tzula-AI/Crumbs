@@ -23,8 +23,8 @@ export function ScreenshotDetails({ screenshots }: { screenshots: Screenshots })
   if (status.state === 'refused') return <div className={styles.problem} role="alert">
     <p>Crumbs is not allowed to open the {folder} folder. {window.crumbs.platform === 'darwin' && 'Allow it in System Settings under Files and Folders, then try again.'}</p>
     <div className={styles.actions}>
-      <Button variant="secondary" size="sm" onClick={lookAgain}>Try again</Button>
-      {window.crumbs.platform === 'darwin' && <Button variant="ghost" size="sm" onClick={() => void window.crumbs.openFolderPermissionSettings()}>Open System Settings</Button>}
+      {window.crumbs.platform === 'darwin' && <Button variant="secondary" size="sm" onClick={() => void window.crumbs.openFolderPermissionSettings()}>Open System Settings</Button>}
+      <Button variant={window.crumbs.platform === 'darwin' ? 'ghost' : 'secondary'} size="sm" onClick={lookAgain}>Try again</Button>
     </div>
   </div>
   if (status.state !== 'ready') return <p className={styles.plain}>{window.crumbs.platform === 'darwin' ? 'If your Mac asks, allow Crumbs to open the folder.' : 'Looking for screenshots.'}</p>

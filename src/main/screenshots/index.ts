@@ -4,8 +4,8 @@ import { extname, join, parse } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { SaveInput } from '@shared/types'
 import type { DecodedImage, Engine } from '../engine/contract'
-import { droppedFileType } from '../engine/filetypes'
 import { sniffPicture } from '../engine/media'
+import type { readFromFolder } from '../folders'
 import { run } from '../updates/install'
 import { markReader, ScreenshotFinder, windowTitleIn, type Screenshot } from './files'
 import { screenshotFolder, type Places } from './folder'
@@ -36,6 +36,7 @@ export function createPickup(options: Options): ScreenshotPickup {
     finder: new ScreenshotFinder(markReader(places.platform, run)),
     engine: {
       findSame: engine.findSame,
+      moveToTop: engine.moveToTop,
       putOnDisk: engine.putOnDisk,
       async save(input) {
         const item = await options.untilDone(engine.save(input))
@@ -44,7 +45,7 @@ export function createPickup(options: Options): ScreenshotPickup {
       }
     },
     folder: async () => options.onlyFolder ?? screenshotFolder(places, run),
-    toInput: (bytes, file) => toInput(bytes, file, options),
+    toInput: (read, file) => toInput(read, file, options),
     isAlreadyCaptured: async (input, takenAt) => {
       if (input.kind !== 'image') return false
       const { items } = await engine.query({ types: ['image', 'component'], limit: newestCompared })
@@ -62,9 +63,8 @@ export function createPickup(options: Options): ScreenshotPickup {
   })
 }
 
-async function toInput(bytes: Uint8Array, { path, name, kind }: Screenshot, { places, toPng, readMedia }: Options): Promise<SaveInput> {
+async function toInput({ bytes, name, mime }: Awaited<ReturnType<typeof readFromFolder>>, { path, kind }: Screenshot, { places, toPng, readMedia }: Options): Promise<SaveInput> {
   const pageTitle = parse(name).name
-  const { mime } = droppedFileType(name, '')
   if (kind === 'recording') {
     const read = await readMedia(bytes, mime, name)
     return read.kind === 'video' ? read : { kind: 'video', bytes, mime, pageTitle, poster: new Uint8Array(), durationMs: 0, width: 0, height: 0 }

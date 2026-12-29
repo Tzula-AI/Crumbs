@@ -7,7 +7,7 @@ import type { PartSource } from '../capture/parts'
 import type { SeenWindow } from '../capture/window-source'
 import type { FrontPage } from '../desktop-context'
 import { pageInWindow, pageWithoutWindows, type OpenPage } from './pages'
-import type { Guest } from './server'
+import type { Guest } from './guest-line'
 import { SharedLibrary, type LibraryReader } from './shared-library'
 import { Uploads } from './uploads'
 

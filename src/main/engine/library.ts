@@ -293,6 +293,10 @@ export class Library {
       .all(bytes) as Pick<ItemRow, 'id' | 'media_ext' | 'file_ext' | 'binned_at'>[]
   }
 
+  moveToTop(id: string, at: number): void {
+    this.db.prepare('UPDATE items SET created_at = max(created_at, min(?, ?)) WHERE id = ?').run(at, this.now(), id)
+  }
+
   picturesWithoutSize(): { seq: number; id: string; ext: MediaExt }[] {
     return this.db
       .prepare(`SELECT seq, id, media_ext AS ext FROM items WHERE size_bytes = 0 AND media_ext <> ''`)

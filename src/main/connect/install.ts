@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { EXTENSION_ID, FIREFOX_ID, HOST_NAME, type BridgePlace } from '@shared/bridge'
-import type { BrowserFound, ExtensionKind } from '@shared/types'
+import type { BrowserFound, HostKind } from '@shared/types'
 import { homesOf, KnownBrowsers, type Homes } from './known-browsers'
 import { addHostToRegistry, pipeFor, removeHostFromRegistry, windowsLauncher } from './windows-browsers'
 
@@ -50,7 +50,7 @@ export class Installation {
     })
   }
 
-  pathFor(kind: ExtensionKind): string {
+  pathFor(kind: HostKind): string {
     const { extensionFolder } = this.options
     return kind === 'firefox' ? join(`${extensionFolder}-firefox`, FIREFOX_FILE) : extensionFolder
   }
@@ -111,11 +111,11 @@ export class Installation {
       mkdirSync(folder, { recursive: true })
       writeFileSync(join(folder, HOST_FILE), this.hostManifest(kind))
       return [kind, join(folder, HOST_FILE)]
-    })) as Record<ExtensionKind, string>
+    })) as Record<HostKind, string>
     addHostToRegistry(files)
   }
 
-  private hostManifest(kind: ExtensionKind): string {
+  private hostManifest(kind: HostKind): string {
     return JSON.stringify({
       name: HOST_NAME, description: 'Connects the browser to Crumbs', path: join(this.options.dir, launcherName('crumbs-host')), type: 'stdio',
       ...(kind === 'firefox' ? { allowed_extensions: [FIREFOX_ID] } : { allowed_origins: [`chrome-extension://${EXTENSION_ID}/`] })
@@ -134,7 +134,7 @@ export class Installation {
   }
 }
 
-function copyFolder(from: string, to: string): void {
+export function copyFolder(from: string, to: string): void {
   mkdirSync(to, { recursive: true })
   for (const entry of readdirSync(from, { withFileTypes: true })) {
     if (entry.isDirectory()) copyFolder(join(from, entry.name), join(to, entry.name))

@@ -10,7 +10,7 @@
 <p align="center"><a href="https://github.com/Tzula-AI/crumbs/releases">Download for Mac, Windows and Linux</a></p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="A desktop fills with screenshots that all have the same kind of name. They are dropped on Crumbs, one is found by typing poster with a red circle, and all posters are grouped on one board with one sentence.">
+  <img src="docs/demo.gif" width="100%" alt="A desktop fills with screenshots that all have the same kind of name. They are dropped on Crumbs. On a web page the parts light up under the pointer, and a card is saved with its fonts, colours and code. One screenshot is found by typing poster with a red circle, and all posters are grouped on one board with one sentence.">
 </p>
 
 <p align="center"><a href="docs/demo.mp4">Watch the same film as a video</a></p>
@@ -79,6 +79,7 @@ From 0.1.3, Crumbs looks for a new release when it starts and every six hours, a
 The extension saves pictures in their full size, videos on X as their original file, and whole scrolling pages. Turn it on in the tutorial or in Settings. Crumbs then shows the steps for each browser it finds on your computer.
 
 - **Chrome, Edge, Brave, Vivaldi, Opera, Arc, Dia, Comet, ChatGPT Atlas, Helium, Thorium and Chromium.** The extension stays after a restart. After an update of Crumbs, press the reload arrow on its card on the extensions page once.
+- **Safari** on a Mac, version 18.4 or newer. Safari removes the extension when you quit Safari, and after 24 hours, so you add it again each time.
 - **Firefox, Zen, LibreWolf, Waterfox and Floorp**, version 140 or newer. Firefox removes the extension when it closes, so you add it again after each restart. That ends once Mozilla has [signed it](docs/extension-signing.md).
 - **Safari** is not supported.
 

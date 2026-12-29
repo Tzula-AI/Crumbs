@@ -233,12 +233,13 @@ const BROWSERS: Record<string, BrowserFound> = {
   arc: { name: 'Arc', kind: 'chromium', address: 'arc://extensions', isLasting: true, isClosedOff: false },
   firefox: { name: 'Firefox', kind: 'firefox', address: 'about:debugging#/runtime/this-firefox', isLasting: false, isClosedOff: false },
   signed: { name: 'Firefox', kind: 'firefox', address: 'about:addons', isLasting: true, isClosedOff: false },
+  safari: { name: 'Safari', kind: 'safari', address: '', isLasting: false, isClosedOff: false },
   flatpak: { name: 'Brave', kind: 'chromium', address: '', isLasting: true, isClosedOff: true }
 }
 const browsersHere = (params.get('browsers') ?? 'chrome').split(',').flatMap(name => BROWSERS[name] ?? [])
 const connectedHere = [{ browser: browsersHere[0]?.name ?? 'Google Chrome', canReadPages: !scenario.has('extensionblind') }]
 let extension: ExtensionStatus = {
-  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), paths: { chromium: `${home}/browser-extension`, firefox: `${home}/browser-extension-firefox/crumbs.xpi` }, browsersFound: scenario.has('nobrowser') ? [] : browsersHere,
+  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), paths: { chromium: `${home}/browser-extension`, firefox: `${home}/browser-extension-firefox/crumbs.xpi`, safari: `${home}/browser-extension-safari` }, browsersFound: scenario.has('nobrowser') ? [] : browsersHere,
   connected: scenario.has('extension') ? connectedHere : []
 }
 let agents: AgentConnection = {

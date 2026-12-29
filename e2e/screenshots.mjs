@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export async function checkScreenshots({ session, step, until, items, newest, countOf, folder }) {
+export async function checkScreenshots({ session, step, until, items, newest, countOf, folder, restart }) {
   await step('screenshots come in by themselves, and the ones already there with one click', async () => {
     const draw = (width, height, colour) => session.library.evaluate(async ([w, h, fill]) => {
       const canvas = new OffscreenCanvas(w, h)
@@ -48,9 +48,53 @@ export async function checkScreenshots({ session, step, until, items, newest, co
     assert.equal(all.filter(({ createdAt }) => createdAt === taken.getTime()).length, 30)
     assert.deepEqual(await readdir(folder), ['Holiday.png'])
     assert.equal(await session.app.evaluate(() => globalThis.trashed.length), 31)
+    if (process.platform !== 'win32') {
+      await chmod(folder, 0)
+      await session.library.evaluate(() => window.crumbs.lookForScreenshots())
+      await until('the refusal', async () => (await status()).state === 'refused')
+      await chmod(folder, 0o755)
+      await session.library.evaluate(() => window.crumbs.lookForScreenshots())
+      await until('the folder open again', async () => (await status()).state === 'ready')
+    }
     await session.library.evaluate(async (ids) => {
       await window.crumbs.updateSettings({ addsScreenshots: false, trashesScreenshots: false })
       await window.crumbs.moveToBin(ids)
     }, all.filter(({ title }) => title === 'Screenshot').map(({ id }) => id))
+  })
+
+  await step('quitting while old screenshots come in ends in time, and the rest come in later', async () => {
+    const before = await countOf()
+    const taken = new Date('2025-07-01T10:00:00Z')
+    const pictures = await session.library.evaluate(() => Promise.all(Array.from({ length: 40 }, async (_, at) => {
+      const canvas = new OffscreenCanvas(1600, 900 + at)
+      const pen = canvas.getContext('2d')
+      for (let each = 0; each < 900; each++) {
+        pen.fillStyle = `hsl(${each * 37 + at} 60% 50%)`
+        pen.fillRect((each * 97) % 1600, (each * 61) % 900, 70, 30)
+      }
+      return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())]
+    })))
+    for (const [at, picture] of pictures.entries()) {
+      const path = join(folder, `Screenshot 2025-07-01 at 10.00.${at + 10}.png`)
+      await writeFile(path, Uint8Array.from(picture))
+      await utimes(path, taken, taken)
+    }
+    await session.library.evaluate(() => window.crumbs.updateSettings({ addsScreenshots: true }))
+    const status = () => session.library.evaluate(() => window.crumbs.screenshotStatus())
+    await until('the pile', async () => (await status()).waiting === 40)
+    await session.library.evaluate(() => window.crumbs.bringInScreenshots())
+    await until('some of them', async () => (await status()).done >= 2)
+    const started = performance.now()
+    session = await restart()
+    console.log(`    quit and open again: ${Math.round(performance.now() - started)} ms`)
+    const left = await until('the pile again', async () => { const { state, waiting } = await status(); return state === 'ready' && waiting })
+    assert.ok(left < 40 && (await countOf()) === before + 40 - left, `${left} left, ${await countOf()} saved`)
+    await session.library.evaluate(() => window.crumbs.bringInScreenshots())
+    await until('all of them', async () => (await countOf()) === before + 40)
+    await session.library.evaluate(async (from) => {
+      await window.crumbs.updateSettings({ addsScreenshots: false })
+      const { items } = await window.crumbs.query({})
+      await window.crumbs.moveToBin(items.filter(({ createdAt }) => createdAt === from).map(({ id }) => id))
+    }, taken.getTime())
   })
 }

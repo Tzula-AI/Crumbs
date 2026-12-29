@@ -260,7 +260,7 @@ function thumbOf(element: Element): Thumb {
   const canvas = make('canvas', { width: '120', height: '80' })
   const scale = Math.max(120 / width, 80 / height)
   try {
-    canvas.getContext('2d')!.drawImage(source, (width - 120 / scale) / 2, (height - 80 / scale) / 2, 120 / scale, 80 / scale, 0, 0, 120, 80)
+    canvas.getContext('2d', { willReadFrequently: true })!.drawImage(source, (width - 120 / scale) / 2, (height - 80 / scale) / 2, 120 / scale, 80 / scale, 0, 0, 120, 80)
     return { ...thumb, address: canvas.toDataURL('image/jpeg', 0.85) }
   } catch {
     return thumb

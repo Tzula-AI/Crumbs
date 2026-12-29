@@ -1,16 +1,17 @@
 import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs'
-import { readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { rename, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { SaveInput, ScreenshotStatus } from '@shared/types'
 import type { Engine } from '../engine/contract'
+import { readFromFolder } from '../folders'
 import { isWhole, type Screenshot, type ScreenshotFinder } from './files'
 
 interface PickupParts {
   stateFile: string
   finder: Pick<ScreenshotFinder, 'find'>
-  engine: Pick<Engine, 'save' | 'findSame' | 'putOnDisk'>
+  engine: Pick<Engine, 'save' | 'findSame' | 'moveToTop' | 'putOnDisk'>
   folder(): Promise<string>
-  toInput(bytes: Uint8Array, file: Screenshot): Promise<SaveInput>
+  toInput(read: Awaited<ReturnType<typeof readFromFolder>>, file: Screenshot): Promise<SaveInput>
   isAlreadyCaptured(input: SaveInput, takenAt: number): Promise<boolean>
   trash(path: string): Promise<void>
   lookEveryMs?: number
@@ -30,7 +31,6 @@ interface Remembered {
 const mostRemembered = 20_000
 const restBetweenLooksMs = 500
 const givenUpAfterMs = 60_000
-const largestFile = 500 * 1024 * 1024
 const refusals = new Set(['EPERM', 'EACCES'])
 
 export class ScreenshotPickup {
@@ -209,18 +209,19 @@ export class ScreenshotPickup {
 
   private async take(file: Screenshot): Promise<'added' | 'skipped' | 'failed' | 'later'> {
     try {
-      if (file.bytes > largestFile) throw new Error('This file is larger than 500 MB.')
       if (!(await this.isFinished(file))) return this.takeLater(file)
-      const bytes = await readFile(file.path)
+      const read = await readFromFolder(file.path)
       if (!this.isOn) return 'later'
       const { engine } = this.parts
-      const same = await engine.findSame(bytes)
-      if (same) {
+      const same = await engine.findSame(read.bytes)
+      const isFresh = file.takenAt >= (this.since ?? Infinity)
+      if (same && !(isFresh && same.isBinned)) {
+        if (isFresh) await engine.moveToTop(same.id, file.takenAt)
         this.finish(file)
         if (!same.isBinned) await this.tidy(file)
         return 'skipped'
       }
-      const input = await this.parts.toInput(bytes, file)
+      const input = await this.parts.toInput(read, file)
       if (!this.isOn) return 'later'
       if (await this.parts.isAlreadyCaptured(input, file.takenAt)) {
         this.finish(file)

@@ -47,7 +47,7 @@ function pickupWith({ marked = [] as string[], ...changes }: Partial<Constructor
     finder: new ScreenshotFinder(async (path) => marked.some((name) => path.endsWith(name))),
     engine,
     folder: folderAsked,
-    toInput: async (bytes, { name }) => ({ kind: 'image', bytes, pageTitle: name.replace(/\.\w+$/, '') }),
+    toInput: async ({ bytes, name }) => ({ kind: 'image', bytes, pageTitle: name.replace(/\.\w+$/, '') }),
     isAlreadyCaptured: async () => false,
     trash,
     lookEveryMs: 40,
@@ -147,7 +147,7 @@ test('bringing in stops and goes on where it was', async () => {
   let saves = 0
   const { pickup } = pickupWith({
     engine: {
-      findSame: engine.findSame, putOnDisk: engine.putOnDisk,
+      findSame: engine.findSame, moveToTop: engine.moveToTop, putOnDisk: engine.putOnDisk,
       async save(input) {
         if (++saves === 4) await gate.promise
         return engine.save(input)
@@ -174,6 +174,7 @@ test('a file goes to the Trash only when its save is on the disk', async () => {
   const { pickup, trash } = pickupWith({
     engine: {
       findSame: engine.findSame,
+      moveToTop: engine.moveToTop,
       async save(input) {
         if (isDiskFull) throw new Error('The disk is full.')
         const item = await engine.save(input)
@@ -267,4 +268,47 @@ test('the name of the window is read from the picture when it is there', () => {
   const start = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
   expect(windowTitleIn(Buffer.concat([start, chunk('IHDR', 'x'.repeat(13)), chunk('tEXt', 'Title\0Chair shop'), chunk('IDAT', '')]))).toBe('Chair shop')
   expect(windowTitleIn(Buffer.concat([start, chunk('IHDR', 'x'.repeat(13)), chunk('IDAT', '')]))).toBe('')
+})
+
+test('a new screenshot that is already saved moves that save to the top, and its file goes to the Trash', async () => {
+  const old = await engine.save({ kind: 'image', bytes: png(1), createdAt: lastYear.getTime() })
+  await engine.save({ kind: 'image', bytes: png(2), createdAt: lastYear.getTime() + 1000 })
+  const { pickup, trash } = pickupWith()
+  pickup.apply({ addsScreenshots: true, trashesScreenshots: true })
+  await isReady(pickup)
+  const path = put('Screenshot 2026-12-28 at 4.43.00 PM.png', png(1))
+  await eventually(() => trash.mock.calls.length === 1)
+  expect(trash).toHaveBeenCalledWith(path)
+  expect((await saved()).map(({ id }) => id)[0]).toBe(old.id)
+  expect(await saved()).toHaveLength(2)
+})
+
+test('a new screenshot of something in the bin is saved again', async () => {
+  const old = await engine.save({ kind: 'image', bytes: png(1) })
+  await engine.moveToBin([old.id])
+  const { pickup } = pickupWith()
+  pickup.apply(on)
+  await isReady(pickup)
+  put('Screenshot 2026-12-28 at 4.43.00 PM.png', png(1))
+  await eventually(async () => (await saved()).length === 1)
+})
+
+test('closing ends while the folder is watched and while old ones come in', async () => {
+  for (let shade = 0; shade < 20; shade++) put(`Screenshot 2025-06-01 at 10.00.${10 + shade}.png`, png(shade), lastYear)
+  const { pickup } = pickupWith()
+  pickup.apply(on)
+  await isReady(pickup)
+  await pickup.close()
+  const again = pickupWith().pickup
+  again.apply(on)
+  await isReady(again)
+  again.bringIn()
+  await eventually(() => again.status().done >= 2)
+  const started = performance.now()
+  await again.close()
+  expect(performance.now() - started).toBeLessThan(500)
+  const kept = (await saved()).length
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  expect(await saved()).toHaveLength(kept)
+  expect(kept).toBeLessThan(20)
 })

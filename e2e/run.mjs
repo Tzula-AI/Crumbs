@@ -30,7 +30,10 @@ const until = async (what, check) => {
 
 const step = async (name, run) => {
   const started = performance.now()
-  await run()
+  await run().catch((error) => {
+    screenShot('failed')
+    throw error
+  })
   console.log(`ok  ${name} (${Math.round(performance.now() - started)} ms)`)
 }
 
@@ -100,6 +103,7 @@ const drag = async (from, to) => {
   await pointAt(...to)
   await mouse('up')
 }
+const KEYBOARD_ARRIVES_MS = 150
 const openOverlay = async () => {
   if (desktop) press('ctrl+shift+1')
   else await session.button.evaluate(() => window.crumbs.capture.open())
@@ -111,6 +115,7 @@ const openOverlay = async () => {
 const untilNoteIsReady = async () => {
   await session.dock.getByRole('textbox', { name: 'Note' }).waitFor()
   await until('note focused', () => session.dock.evaluate(() => document.hasFocus() && document.activeElement?.tagName === 'INPUT'))
+  await sleep(KEYBOARD_ARRIVES_MS)
 }
 const closeNote = async (note = '') => {
   await untilNoteIsReady()
@@ -251,9 +256,11 @@ try {
   })
 
   await captureStep('a drag saves exactly that area', async () => {
+    const before = await countOf()
     await openOverlay()
     await drag([420, 70], [600, 220])
     await closeNote()
+    await until('saved', async () => (await countOf()) > before)
     const item = await newest()
     assert.deepEqual([item.width, item.height], [180, 150])
     const { rgba } = await pixelsOf(item.image)
@@ -530,7 +537,10 @@ try {
     assert.deepEqual(kinds, ['file', 'image', 'link', 'note', 'sound'])
   })
 
-  await checkScreenshots({ session, step, until, items, newest, countOf, folder: screenshots })
+  await checkScreenshots({ session, step, until, items, newest, countOf, folder: screenshots, restart: async () => {
+    await session.app.close()
+    return (session = await launch())
+  } })
 
   await checkClipboard({
     session, desktop, step, until, press, items, newest, countOf, isShown, screenShot, useTheme, untilNoteIsReady, closeNote, folder: userData
