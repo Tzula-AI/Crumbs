@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { mkdir, mkdtemp, readlink, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readlink, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
@@ -9,6 +9,8 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron, chromium } from 'playwright'
 import { testBrowser } from '../test/extension/browser.mjs'
+import { openMediaSite } from './media-site.mjs'
+import { checkOriginals } from './originals.mjs'
 import { openPrivateDesktop } from './private-desktop.mjs'
 
 const EXTENSION = 'chrome-extension://ncgnajpbkkcggjcmgpohpmdggbaaldlg'
@@ -19,7 +21,9 @@ if (process.platform !== 'linux') throw new Error('This check runs on Linux.')
 if (!testBrowser) throw new Error('This check needs Chromium.')
 await mkdir(shots, { recursive: true })
 
+const media = await openMediaSite()
 const site = createServer(async (request, response) => {
+  if (await media.answer(request, response)) return
   const path = normalize(new URL(request.url, 'http://localhost').pathname)
   const file = path === '/feed.html' ? join(root, 'test/extension/feed.html') : join(import.meta.dirname, 'site', path)
   const found = await stat(file).catch(() => null)
@@ -261,6 +265,32 @@ try {
     desktop.input('key', 'ctrl+z')
     await until('taken back', async () => (await countOf()) === before + 1)
     await sleep(2500)
+  })
+
+  await checkOriginals({
+    step, origin, library, site: media, pressMark, savedAfter, countOf, desktop, openOverlay, closeNote,
+    async open(address) {
+      await page.goto(address)
+      await page.evaluate(() => window.ready)
+    },
+    until,
+    incoming: () => readdir(join(userData, 'incoming')).catch(() => []),
+    async stop() {
+      const frame = page.frames().find((candidate) => candidate.url().includes('/panel.html'))
+      const { x, y, width, height } = await frame.getByRole('button', { name: 'Stop' }).boundingBox()
+      const corner = await contentCorner()
+      await moveTo({ x: Math.round(corner.x + x + width / 2), y: Math.round(corner.y + y + height / 2) })
+      await sleep(400)
+      desktop.input('click', 1)
+    },
+    said: async () => {
+      await sleep(400)
+      const panel = page.frames().find((frame) => frame.url().includes('/panel.html'))
+      return panel ? panel.locator('p[role]').first().textContent({ timeout: 500 }).catch(() => '') : ''
+    },
+    newestIs: async (id) => assert.equal((await newest()).id, id),
+    dock: { stopRecording: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#dock'))
+      .webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(({ textContent }) => textContent === 'Stop').click()`)) }
   })
 
   await step('a hostile page learns nothing from the mark and can not press it', async () => {
@@ -595,6 +625,7 @@ try {
   if (left) process.kill(left)
   await sleep(500)
   site.close()
+  await media.close()
   await desktop.close()
   await rm(userData, { recursive: true, force: true })
 }

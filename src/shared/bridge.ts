@@ -6,6 +6,7 @@ export const EXTENSION_ID = 'ncgnajpbkkcggjcmgpohpmdggbaaldlg'
 export const FIREFOX_ID = 'crumbs@tzula.ai'
 export const CHUNK_BYTES = 384 * 1024
 export const LARGEST_FILE_BYTES = 500 * 1024 * 1024
+export const TOO_LARGE = 'This file is larger than 500 MB, so it was not saved.'
 export const NOT_OPEN = 'Crumbs is not open.'
 
 export interface BridgePlace {

@@ -9,6 +9,8 @@ import { dirname, extname, join, normalize } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron } from 'playwright'
 import { Marionette } from './marionette.mjs'
+import { openMediaSite } from './media-site.mjs'
+import { checkOriginals } from './originals.mjs'
 import { openPrivateDesktop } from './private-desktop.mjs'
 
 const ADDON = 'crumbs@tzula.ai'
@@ -20,7 +22,9 @@ if (process.platform !== 'linux') throw new Error('This check runs on Linux.')
 if (!program) throw new Error('This check needs Firefox.')
 await mkdir(shots, { recursive: true })
 
+const media = await openMediaSite()
 const site = createServer(async (request, response) => {
+  if (await media.answer(request, response)) return
   const path = normalize(new URL(request.url, 'http://localhost').pathname)
   const file = path === '/feed.html' ? join(root, 'test/extension/feed.html') : join(import.meta.dirname, 'site', path)
   const found = await stat(file).catch(() => null)
@@ -100,7 +104,7 @@ const countOf = async () => (await items()).total
 const savedAfter = (before) => until('saved', async () => {
   const { items: [item], total } = await items({ limit: 1 })
   return total > before && item
-}, 150)
+}, 300)
 const hosts = () => { try { return execFileSync('pgrep', ['-f', `${userData}/bridge/host.cjs`]).toString().trim().split('\n').length } catch { return 0 } }
 const contentCorner = () => driver.inBrowser(() => {
   const { x, y } = gBrowser.selectedBrowser.getBoundingClientRect()
@@ -216,6 +220,17 @@ try {
     desktop.input('key', 'ctrl+z')
     await until('taken back', async () => (await countOf()) === before + 1)
     await sleep(2500)
+  })
+
+  await checkOriginals({
+    step, origin, library, site: media, pressMark, savedAfter, countOf, desktop, openOverlay, closeNote,
+    async open(address) {
+      await driver.goTo(address)
+      await driver.inPage(() => Promise.resolve(window.ready).then(() => null))
+    },
+    newestIs: async (id) => assert.equal((await items({ limit: 1 })).items[0].id, id),
+    dock: { stopRecording: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#dock'))
+      .webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(({ textContent }) => textContent === 'Stop').click()`)) }
   })
 
   await step('the overlay outlines the exact card under the pointer and saves it with its css', async () => {
@@ -446,6 +461,7 @@ try {
   await app?.close().catch(() => {})
   await sleep(500)
   site.close()
+  await media.close()
   await desktop.close()
   await rm(userData, { recursive: true, force: true })
 }

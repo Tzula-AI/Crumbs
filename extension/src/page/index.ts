@@ -2,14 +2,17 @@ import type { Described, PageFacts, WebPart } from '@shared/bridge'
 import type { Point, Rect } from '@shared/capture'
 import { answerWith, askBackground, isCall } from '../messages'
 import { describeComponent } from './describe'
+import { aroundMedia, soundsHere, watchLoading } from './loaded'
 import { Mark } from './mark'
-import { isMedia, LoopPlayer, planFor, watchForProtection, type MediaFacts } from './media'
+import { isMedia, isProtected, LoopPlayer, planFor, watchForProtection, type MediaFacts } from './media'
+import { offeredPicture, type OfferedPicture } from './offered'
 import { frameDocument, isElement, partsAt, pictureAddress } from './parts'
+import type { SoundsHere } from '../playing-sound'
 import type { PanelNews } from '../panel-messages'
 import { ScreenMap } from './screen'
 import { ScrollingPicture, scrollerAt, type StitchPlan } from './scroll'
 
-export type DescribedHere = Exclude<Described, { as: 'picture' }> | { as: 'picture'; address: string; page: PageFacts }
+export type DescribedHere = Exclude<Described, { as: 'picture' }> | { as: 'picture'; offered: OfferedPicture; page: PageFacts }
 
 const PIECE_BYTES = 384 * 1024
 const NOT_HERE = 'This part of the page is gone.'
@@ -20,10 +23,11 @@ const elements = new Map<string, WeakRef<Element>>()
 const blobs = new Map<string, Blob>()
 let player: LoopPlayer | null = null
 let scrolling: ScrollingPicture | null = null
+const thisPage = crypto.getRandomValues(new Uint32Array(2)).join('-')
 let count = 0
 
 const mark = new Mark({
-  howToSave: async (element) => (isMedia(element) ? (await planFor(element)).how : 'file'),
+  howToSave: async (element) => (isMedia(element) ? await askBackground<'file' | 'record' | 'protected'>('how-to-save', { id: idOf(element) }) : 'file'),
   save: (element, thumb) => askBackground('start-save', { id: idOf(element), thumb })
 })
 const isOwn = (element: Element) => element === mark.host
@@ -31,7 +35,7 @@ const isOwn = (element: Element) => element === mark.host
 function idOf(element: Element): string {
   let id = ids.get(element)
   if (!id) {
-    id = String(++count)
+    id = `${thisPage}-${++count}`
     ids.set(element, id)
     elements.set(id, new WeakRef(element))
   }
@@ -51,6 +55,11 @@ function mediaOf(id: string) {
   return element
 }
 
+function withHosts(element: Element): Element[] {
+  const root = element.getRootNode()
+  return root instanceof ShadowRoot ? [element, ...withHosts(root.host)] : [element]
+}
+
 function pageFacts(): PageFacts {
   const siteName = document.querySelector<HTMLMetaElement>('meta[property="og:site_name"], meta[name="application-name"]')?.content.trim() ?? ''
   return { url: location.href, title: document.title, siteName: siteName.slice(0, 80) }
@@ -62,7 +71,7 @@ function describe(id: string, wantsText: boolean): DescribedHere {
   if (element === document.documentElement) return { as: 'page', page }
   if (wantsText) return { as: 'text', text: (element as HTMLElement).innerText?.trim() || element.textContent?.trim() || '', page }
   const isPicture = ['img', 'picture'].includes(element.localName) || (!element.childElementCount && !element.textContent?.trim() && pictureAddress(element) !== '' && element.localName !== 'svg')
-  if (isPicture) return { as: 'picture', address: pictureAddress(element), page }
+  if (isPicture) return { as: 'picture', offered: offeredPicture(element), page }
   if (isMedia(element) || element.localName === 'canvas' || frameDocument(element)) return { as: 'page', page }
   const part = names.get(element) ?? 'Part'
   return { as: 'component', component: describeComponent(element, part, page.siteName || location.hostname.replace(/^www\./, '')), page }
@@ -104,13 +113,18 @@ const handlers = {
     scrolling?.end()
     scrolling = null
   },
-  picture: ({ id }: { id: string }) => pictureAddress(elementOf(id)),
+  picture: ({ id }: { id: string }) => offeredPicture(elementOf(id)),
   media: ({ id }: { id: string }): Promise<MediaFacts> | null => {
     const element = elementOf(id)
     return isMedia(element) ? planFor(element) : null
   },
-  'media-tag': ({ id, attribute, tag }: { id: string; attribute: string; tag: string }) => elementOf(id).setAttribute(attribute, tag),
-  'media-untag': ({ id, attribute }: { id: string; attribute: string }) => elementOf(id).removeAttribute(attribute),
+  'media-around': ({ id }: { id: string }) => aroundMedia(mediaOf(id)),
+  'media-tag'({ id, attribute, tag }: { id: string; attribute: string; tag: string }) {
+    for (const element of withHosts(elementOf(id))) element.setAttribute(attribute, tag)
+  },
+  'media-untag'({ id, attribute }: { id: string; attribute: string }) {
+    for (const element of withHosts(elementOf(id))) element.removeAttribute(attribute)
+  },
   async 'media-prepare'({ id, zoom }: { id: string; zoom: number }) {
     player?.restore()
     mark.setConcealed(true)
@@ -143,9 +157,10 @@ const handlers = {
   'blob-close': ({ address }: { address: string }) => void blobs.delete(address)
 }
 
-const started = globalThis as { crumbsStarted?: boolean }
+const started = globalThis as { crumbsStarted?: boolean; crumbsSounds?: () => SoundsHere }
 if (!started.crumbsStarted) {
   started.crumbsStarted = true
+  started.crumbsSounds = () => soundsHere(isProtected)
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || !isCall(message) || !Object.hasOwn(handlers, message.crumbs)) return
     const run = handlers[message.crumbs as keyof typeof handlers] as (value: unknown) => unknown
@@ -154,5 +169,6 @@ if (!started.crumbsStarted) {
   })
   map.watch()
   watchForProtection()
+  watchLoading()
   void askBackground<boolean>('may-show-mark').then((mayShow) => { if (mayShow && isElement(document.documentElement)) mark.watch() }, () => {})
 }

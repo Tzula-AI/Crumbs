@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { BoardChoice, BrowserPage, Described, Handlers, Hello, Line, MediaOutcome, PageFacts, PageSave, WebPart } from '@shared/bridge'
 import type { Part, PickMode, PlayingSong, Point, Rect } from '@shared/capture'
 import type { Board, Item, SaveInput } from '@shared/types'
-import type { BrowserLink, PageMedia } from '../capture'
+import type { BrowserLink, PageMedia } from '../capture/browser-link'
 import type { PartSource } from '../capture/parts'
 import type { SeenWindow } from '../capture/window-source'
 import type { FrontPage } from '../desktop-context'
@@ -41,6 +41,7 @@ interface Browser {
 const LOOK_DEADLINE_MS = 400
 const PARTS_DEADLINE_MS = 250
 const PLAN_DEADLINE_MS = 1500
+const MEDIA_PLAN_DEADLINE_MS = 5000
 const DESCRIBE_DEADLINE_MS = 5000
 const PICTURE_DEADLINE_MS = 20_000
 const SCROLL_DEADLINE_MS = 60_000
@@ -124,17 +125,25 @@ export class Browsers implements BrowserLink {
     if (!given || (part.kind !== 'video' && part.kind !== 'sound')) return null
     const { page, webId } = given
     const target = { tabId: page.tabId, id: webId }
-    const plan = await page.line.ask<PageMedia['how'] | null>('media-plan', target, PLAN_DEADLINE_MS).catch(() => null)
+    const plan = await page.line.ask<PageMedia['how'] | null>('media-plan', target, MEDIA_PLAN_DEADLINE_MS).catch(() => null)
     if (!plan) return null
     return {
       how: plan,
-      save: async () => {
-        const { itemId, message } = await page.line.ask<MediaOutcome>('save-media', target, 0)
-        const item = await this.actions.item(itemId)
-        if (!item) throw new Error('This could not be saved.')
-        return { item, message }
-      }
+      save: () => this.savedBy(page.line, 'save-media', target)
     }
+  }
+
+  async playingSound(): Promise<PageMedia | null> {
+    const found = await Promise.all([...this.browsers].map(async ({ line }) => ({ line, sound: await line.ask<unknown>('playing-sound', undefined, PLAN_DEADLINE_MS).catch(() => null) })))
+    const [only, ...others] = found.filter(({ sound }) => sound)
+    return only && !others.length ? { how: 'file', save: () => this.savedBy(only.line, 'save-sound', only.sound) } : null
+  }
+
+  private async savedBy(line: Line, ask: string, target: unknown): Promise<{ item: Item; message: string }> {
+    const { itemId, message } = await line.ask<MediaOutcome>(ask, target, 0)
+    const item = await this.actions.item(itemId)
+    if (!item) throw new Error('This could not be saved.')
+    return { item, message }
   }
 
   private async begin(): Promise<void> {

@@ -1,4 +1,5 @@
 import type { Rect } from '@shared/capture'
+import { isStreamList } from '../streams/lists'
 
 export type MediaElement = HTMLVideoElement | HTMLAudioElement
 
@@ -11,7 +12,6 @@ export interface MediaFacts {
 
 const LONGEST_MS = 60_000
 const SEEK_DEADLINE_MS = 2000
-const STREAM_LIST = /\.(m3u8|mpd)(\?|#|$)/i
 const encrypted = new WeakSet<Element>()
 
 export const isMedia = (element: Element | undefined): element is MediaElement => element?.localName === 'video' || element?.localName === 'audio'
@@ -20,14 +20,15 @@ export function watchForProtection(): void {
   addEventListener('encrypted', ({ target, isTrusted }) => { if (isTrusted && target instanceof Element) encrypted.add(target) }, true)
 }
 
+export const isProtected = (media: HTMLMediaElement) => !!media.mediaKeys || encrypted.has(media)
+
 function factsOf(media: MediaElement): MediaFacts {
   const kind = media.localName === 'video' ? 'video' : 'sound'
   const metaPoster = document.querySelector<HTMLMetaElement>('meta[property="og:image"], meta[name="twitter:image"]')?.content ?? ''
   const poster = (media instanceof HTMLVideoElement && media.poster) || (metaPoster && URL.parse(metaPoster, document.baseURI)?.href) || ''
-  const isProtected = !!media.mediaKeys || encrypted.has(media)
-  const address = media.srcObject ? '' : media.currentSrc || media.src || media.querySelector('source')?.src || ''
-  const isFile = /^(https?|blob|data):/.test(address) && !STREAM_LIST.test(address)
-  return { kind, how: isProtected ? 'protected' : isFile ? 'file' : 'record', address: isFile ? address : '', poster }
+  const address = media.srcObject ? '' : media.currentSrc || media.src || [...media.querySelectorAll('source')].map(({ src }) => src).toSorted((one, other) => Number(isStreamList(one)) - Number(isStreamList(other)))[0] || ''
+  const isFile = /^(https?|blob|data):/.test(address) && !isStreamList(address)
+  return { kind, how: isProtected(media) ? 'protected' : isFile ? 'file' : 'record', address: isFile ? address : '', poster }
 }
 
 export async function planFor(media: MediaElement): Promise<MediaFacts> {
