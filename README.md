@@ -25,7 +25,7 @@
 
 **Get ideas.** Tell the chat "create a moodboard for a slow Sunday morning". It picks what fits from your library, puts it on a board, names the direction and adds ideas to take it further. It can also group, tag and rename things, and every change has an undo. This needs an AI service.
 
-**Look.** Click a picture or press F to see it in full size. On a video, F or the button makes it full screen.
+**Look.** Click a picture or press F to see it in full size. On a video, F or the button makes it full screen. Copy gives you the picture, or the file of a video, a sound or a document, to paste into another app.
 
 **Arrange.** Put anything on a board, move it around and export the board as a picture.
 

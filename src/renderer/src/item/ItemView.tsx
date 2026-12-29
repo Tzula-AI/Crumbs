@@ -86,6 +86,7 @@ export function ItemView({ id }: { id: string }) {
   const [note, setNote] = useState<{ id: string; text: string } | null>(null)
   const [noteSave] = useState(() => new DelayedSave(500))
   const isPicture = !!item?.image && item.type !== 'sound' && !(item.type === 'video' && item.media)
+  const hasFile = isPicture || !!item?.media
   const previous = itemSequence.neighbour(id, -1), next = itemSequence.neighbour(id, 1)
   const failed = useCallback((error: unknown) => toast({ type: 'error', title: 'Could not save your change', description: problemText(error) }), [toast])
 
@@ -172,11 +173,11 @@ export function ItemView({ id }: { id: string }) {
       else if (event.key === 'ArrowLeft') go(previous)
       else if (event.key === 'ArrowRight') go(next)
       else if (event.key === 'Backspace' || event.key === 'Delete') moveToBin()
-      else if (event.key === 'c' && (event.metaKey || event.ctrlKey) && item?.image && !String(getSelection())) void window.crumbs.copyImage(id)
+      else if (event.key === 'c' && (event.metaKey || event.ctrlKey) && hasFile && !String(getSelection())) void window.crumbs.copyItem(id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [close, go, id, isPicture, item?.image, moveToBin, next, previous])
+  }, [close, go, hasFile, id, isPicture, moveToBin, next, previous])
 
   useEffect(() => { if (missing) navigate({ item: '' }, 'replace') }, [missing])
 
@@ -191,7 +192,7 @@ export function ItemView({ id }: { id: string }) {
   const showInFolder = (target: Item) => void window.crumbs.showInFolder(target.id).catch(fileProblem)
   const copyPicture = (target: Item) => (event: React.MouseEvent) => {
     event.preventDefault()
-    showMenu({ x: event.clientX, y: event.clientY }, [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(target.id) }])
+    showMenu({ x: event.clientX, y: event.clientY }, [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyItem(target.id) }])
   }
 
   return <section ref={root} className={styles.view} role="dialog" aria-label={item?.title || 'Saved item'}>
@@ -201,11 +202,10 @@ export function ItemView({ id }: { id: string }) {
         <Button ref={back} variant="ghost" size="sm" onClick={close}><Icon icon={ArrowLeft01Icon} />Back</Button>
         <span className={styles.steps}>
           {isPicture && <Tooltip content="Full size"><Button variant="ghost" size="sm" iconOnly aria-label="Full size" onClick={() => setIsFull(true)}><Icon icon={FullScreenIcon} /></Button></Tooltip>}
-          {item && (isPicture || words) && <CopyButton key={item.id} copy={() => isPicture ? window.crumbs.copyImage(item.id) : navigator.clipboard.writeText(words)} />}
+          {item && (hasFile || words) && <CopyButton key={item.id} copy={() => hasFile ? window.crumbs.copyItem(item.id) : navigator.clipboard.writeText(words)} />}
           {item && item.type !== 'file' && (item.media || item.image) && <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [
             { label: 'Open', onSelect: () => openFile(item) },
-            { label: 'Show in folder', onSelect: () => showInFolder(item) },
-            ...(item.image && !isPicture ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : [])
+            { label: 'Show in folder', onSelect: () => showInFolder(item) }
           ])}><Icon icon={MoreHorizontalIcon} /></Button></Tooltip>}
           <Tooltip content="Move to bin"><Button variant="ghost" size="sm" iconOnly aria-label="Move to bin" onClick={moveToBin}><Icon icon={Delete02Icon} /></Button></Tooltip>
           <Tooltip content="Previous"><Button variant="ghost" size="sm" iconOnly aria-label="Previous" disabled={!previous} onClick={() => go(previous)}><Icon icon={ArrowLeft01Icon} /></Button></Tooltip>

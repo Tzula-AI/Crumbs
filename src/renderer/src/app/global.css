@@ -18,6 +18,7 @@ input, textarea { user-select: text; }
 img { display: block; }
 [data-drag] { -webkit-app-region: drag; }
 [data-drag] :is(button, a, input, textarea, [role='group'], [data-no-drag]) { -webkit-app-region: no-drag; }
+body :is([role='dialog'], [role='menu'], [role='listbox'], [data-radix-popper-content-wrapper]) { -webkit-app-region: no-drag; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :root, :root[data-theme='dark'] { --link-accent: var(--foreground); }
 :root {

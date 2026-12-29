@@ -30,6 +30,7 @@ import type { TileActions } from './Tile'
 import { useSelectAll } from './useSelectAll'
 import styles from './Library.module.css'
 
+const COPY_LABELS: Partial<Record<Item['type'], string>> = { video: 'Copy video', sound: 'Copy sound', file: 'Copy file' }
 const NO_FILTERS = { q: '', kind: '', color: '', tag: '' } as const
 
 export function useTileActions(items: Item[], extra?: (item: Item) => { label: string; onSelect(): void }[]): TileActions {
@@ -55,7 +56,7 @@ export function useTileActions(items: Item[], extra?: (item: Item) => { label: s
         { label: 'Add to board', onSelect: () => latest.current.pickBoard(chosen, at) },
         { label: 'Add to style', onSelect: () => latest.current.pickStyle(chosen, at) },
         ...(chosen.some(({ isPrivate }) => !isPrivate) ? [{ label: 'Send to agent', onSelect: () => void latest.current.pickAgent(targets, at) }] : []),
-        ...(item.image ? [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyImage(item.id) }] : []),
+        ...(item.image || item.media ? [{ label: COPY_LABELS[item.type] ?? 'Copy picture', onSelect: () => void window.crumbs.copyItem(item.id) }] : []),
         ...(item.type === 'file' ? [{ label: 'Show in folder', onSelect: () => void window.crumbs.showInFolder(item.id) }] : []),
         ...(item.url ? [{ label: 'Open original page', onSelect: () => void window.crumbs.openUrl(item.url) }] : []),
         { label: selection.has(item.id) ? 'Deselect' : 'Select', onSelect: () => selection.toggle(item.id) },

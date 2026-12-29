@@ -711,7 +711,7 @@ const api: CrumbsApi = {
   },
 
   async openUrl(url) { Object.assign(window, { __crumbsOpened: url }) },
-  async copyImage() {},
+  async copyItem() {},
   async agentApps() { return ['claude', 'claude-code', 'codex'] },
   async sendToAgent(_target, ids) { return { sent: ids.length, keptPrivate: 0 } },
   startDrag() {},

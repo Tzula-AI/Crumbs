@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -123,6 +123,37 @@ try {
       execFileSync('defaults', ['delete', 'com.apple.screencapture', 'location'])
     }
     return `\n    ${results.join('\n    ')}`
+  })
+
+  await step('a copied file is a file for the other apps', async () => {
+    await library.evaluate(async () => window.crumbs.copyItem((await window.crumbs.save({ kind: 'file', name: 'price list.txt', mime: 'text/plain', bytes: new TextEncoder().encode('chairs') })).id))
+    const pasted = execFileSync('osascript', ['-e', 'POSIX path of (the clipboard as «class furl»)'], { encoding: 'utf8' }).trim()
+    assert.equal(await readFile(pasted, 'utf8'), 'chairs')
+    return pasted.split('/').at(-1)
+  })
+
+  await step('the cross of the settings closes them in a low window', async () => {
+    await library.getByRole('button', { name: 'Skip tutorial' }).click()
+    const resize = (bounds) => app.evaluate(({ BrowserWindow }, next) => {
+      const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes('library.html'))
+      window.setBounds(next)
+      window.focus()
+      return window.getContentBounds()
+    }, bounds)
+    const content = await resize({ ...libraryBounds, height: 520 })
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.flatMap(({ submenu }) => submenu.items).find(({ label }) => label.startsWith('Settings')).click())
+    const settings = library.getByRole('dialog', { name: 'Settings' })
+    const cross = settings.getByRole('button', { name: 'Close dialog' })
+    await cross.waitFor()
+    await sleep(800)
+    const box = await cross.boundingBox()
+    shoot('settings')
+    system('click', content.x + box.x + box.width / 2, content.y + box.y + box.height / 2)
+    await settings.waitFor({ state: 'detached', timeout: 3000 }).finally(async () => {
+      await library.keyboard.press('Escape')
+      await resize(libraryBounds)
+    })
+    return `the cross was ${Math.round(box.y + box.height / 2)} px below the top`
   })
 
   await library.evaluate(() => window.crumbs.updateSettings({ addsScreenshots: false }))

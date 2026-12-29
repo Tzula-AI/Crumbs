@@ -11,6 +11,6 @@ export const connectMethods = [
   'extensionStatus', 'setExtensionOn', 'showExtensionFolder', 'agentConnection', 'setAgentHttpOn', 'makeAgentToken', 'revokeAgentToken'
 ] as const
 
-export const shellMethods = ['exportBoard', 'screenPermission', 'openScreenPermissionSettings', 'screenshotStatus', 'lookForScreenshots', 'bringInScreenshots', 'stopBringingInScreenshots', 'openFolderPermissionSettings', 'openUrl', 'copyImage', 'openFile', 'showInFolder', 'agentApps', 'sendToAgent', 'shortcutProblems', 'setRecordingShortcut', 'saveCopied', 'copiedLink', 'isCopySecret'] as const
+export const shellMethods = ['exportBoard', 'screenPermission', 'openScreenPermissionSettings', 'screenshotStatus', 'lookForScreenshots', 'bringInScreenshots', 'stopBringingInScreenshots', 'openFolderPermissionSettings', 'openUrl', 'copyItem', 'openFile', 'showInFolder', 'agentApps', 'sendToAgent', 'shortcutProblems', 'setRecordingShortcut', 'saveCopied', 'copiedLink', 'isCopySecret'] as const
 
 export type Reply = { ok: true; value: unknown } | { ok: false; message: string }

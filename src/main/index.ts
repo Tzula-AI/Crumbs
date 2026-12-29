@@ -13,7 +13,7 @@ import type { ExtensionKind, SaveInput, Settings, SettingsPatch } from '@shared/
 import { Capture } from './capture'
 import { sniffPicture } from './engine/media'
 import { Connect } from './connect'
-import { copyPicture, isClipboardSecret, linkOnClipboard, readCopied } from './copied'
+import { copyFileAt, copyPicture, isClipboardSecret, linkOnClipboard, readCopied } from './copied'
 import { CaptureMemory } from './capture/memory'
 import { createEngine } from './engine'
 import type { Engine } from './engine/contract'
@@ -273,7 +273,9 @@ function lockDownPages(): void {
     respond(isOwnPage(contents.getURL()) && (permission === 'clipboard-sanitized-write' || (permission === 'fullscreen' && contents === library?.webContents) || (capture.isRecorder(contents) && (permission === 'media' || permission === 'display-capture')))))
 }
 
-async function copyImage(id: string): Promise<void> {
+async function copyItem(id: string): Promise<void> {
+  const isPlayedOrRead = ['video', 'sound', 'file'].includes((await engine.get(id))?.type ?? '')
+  if (isPlayedOrRead && engine.mediaFile('media', id)) return copyFileAt(await originalOf(id))
   const file = engine.mediaFile('item', id)
   if (!file) throw new Error('This has no picture.')
   await copyPicture(await toPng(await readFile(file.path)))
@@ -343,7 +345,7 @@ function connectPages(): void {
   handle('stopBringingInScreenshots', () => pickup?.stopBringingIn())
   handle('openFolderPermissionSettings', () => shell.openExternal(FOLDERS_PANE))
   handle('openUrl', openInBrowser)
-  handle('copyImage', copyImage)
+  handle('copyItem', copyItem)
   ipcMain.on('drag', (event, id: string) => {
     const file = engine.mediaFile('item', id)
     if (!file) return
@@ -450,7 +452,7 @@ async function start(): Promise<void> {
     untilDone,
     readCopied: () => readCopied(readMedia),
     copyPicture,
-    copyImage,
+    copyItem,
     openItem: (id) => navigate({ view: 'item', id }),
     openSettings: () => navigate({ view: 'settings' })
   })

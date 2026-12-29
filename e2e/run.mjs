@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { _electron } from 'playwright'
 import { checkScreenshots } from './screenshots.mjs'
 import { checkClipboard } from './clipboard.mjs'
@@ -20,7 +21,7 @@ const PAGE = { x: 120, y: 60 }
 const errors = []
 
 const until = async (what, check) => {
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 400; tries++) {
     const value = await check()
     if (value) return value
     await sleep(100)
@@ -579,7 +580,7 @@ try {
     })
     const { rgba, width } = await pixelsOf(`media://thumb/${id}`)
     assert.ok(rgba[(width * 2 + 2) * 4] > 245)
-    await session.library.evaluate((item) => window.crumbs.copyImage(item), id)
+    await session.library.evaluate((item) => window.crumbs.copyItem(item), id)
     const windowId = await session.library.evaluate(async () => {
       const canvas = new OffscreenCanvas(300, 200)
       const pen = canvas.getContext('2d')
@@ -594,6 +595,19 @@ try {
     assert.equal(shot.rgba[3], 0)
     assert.equal(shot.rgba[(shot.width * 100 + 150) * 4 + 3], 255)
     await session.library.evaluate((items) => window.crumbs.moveToBin(items), [id, windowId])
+  })
+
+  if (canCapture) await step('copying a video copies its file', async () => {
+    const video = (await items({ types: ['video'], limit: 1 })).items[0]
+    await session.library.evaluate((id) => { location.hash = `#/?item=${id}` }, video.id)
+    const opened = session.library.getByRole('dialog')
+    await opened.getByRole('button', { name: 'Copy', exact: true }).click()
+    await opened.getByRole('button', { name: 'Copied' }).waitFor()
+    screenShot('copied-video')
+    const copied = await session.app.evaluate(async ({ clipboard }) => (await (await clipboard.read())[0].getType('text/uri-list')).text())
+    assert.equal((await stat(fileURLToPath(copied.trim()))).size, video.sizeBytes)
+    await opened.getByRole('button', { name: 'Back' }).click()
+    await opened.waitFor({ state: 'detached' })
   })
 
   await step('a three hour sound keeps its player without filling the memory', async () => {

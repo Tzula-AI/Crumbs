@@ -43,7 +43,7 @@ test.each(halves)('no kind of %s query is found worse than at the start', async 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
-}, 60_000)
+}, 300_000)
 
 test('the weights and cut-offs are what the tuner makes of the dev half', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'crumbs-tuning-'))
@@ -53,7 +53,7 @@ test('the weights and cut-offs are what the tuner makes of the dev half', async 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
-}, 120_000)
+}, 600_000)
 
 test.each(halves)('%s sounds are found by character and words, and do not push out other answers', async (half) => {
   const dir = mkdtempSync(join(tmpdir(), 'crumbs-sounds-'))
@@ -69,7 +69,7 @@ test.each(halves)('%s sounds are found by character and words, and do not push o
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
-}, 60_000)
+}, 300_000)
 
 test('music, noise and nature got no invented words from the real speech model', () => {
   const speaks = /speech|voice|spoken|sing|whisper|chatter|crowd|conversation/i

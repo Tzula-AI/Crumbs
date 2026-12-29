@@ -363,7 +363,7 @@ export interface CrumbsApi extends UpdatesApi {
   revokeAgentToken(): Promise<AgentConnection>
 
   openUrl(url: string): Promise<void>
-  copyImage(id: string): Promise<void>
+  copyItem(id: string): Promise<void>
   openFile(id: string): Promise<'opened' | 'shown-in-folder'>
   showInFolder(id: string): Promise<void>
   startDrag(id: string): void

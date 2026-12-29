@@ -57,7 +57,7 @@ export interface CaptureOptions {
   untilDone<T>(work: Promise<T>): Promise<T>
   readCopied(): Promise<Copied>
   copyPicture(png: Uint8Array): Promise<void>
-  copyImage(id: string): Promise<void>
+  copyItem(id: string): Promise<void>
   openItem(id: string): void
   openSettings(): void
 }
@@ -388,7 +388,7 @@ export class Capture {
       const { note } = this
       if (!note) return
       if (mode === 'text') return void this.readWords(note)
-      const copying = mode === 'scrolling' ? saving.then(({ id }) => this.options.copyImage(id)) : copyWhatWasTaken()
+      const copying = mode === 'scrolling' ? saving.then(({ id }) => this.options.copyItem(id)) : copyWhatWasTaken()
       copying.then(() => { if (this.note === note) this.dock.send('dock:copied') }, () => {})
     } catch (error) {
       this.stage = 'resting'

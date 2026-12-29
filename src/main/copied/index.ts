@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url'
 import { clipboard, ClipboardItem } from 'electron'
 import type { SavedLook } from '@shared/capture'
 import type { Item, SaveInput } from '@shared/types'
@@ -31,6 +32,8 @@ export async function copyPicture(png: Uint8Array): Promise<void> {
   if (!png.length) throw new Error('This picture could not be copied.')
   await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
 }
+
+export const copyFileAt = (path: string): Promise<void> => clipboard.write([new ClipboardItem({ 'text/uri-list': pathToFileURL(path).href })])
 
 export async function readCopied(readMedia: ReadMedia): Promise<Copied> {
   const choice = await chooseCopied(await lookAtClipboard(), process.platform)
