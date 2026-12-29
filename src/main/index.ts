@@ -13,6 +13,7 @@ import type { ExtensionKind, SaveInput, Settings, SettingsPatch } from '@shared/
 import { Capture } from './capture'
 import { sniffPicture } from './engine/media'
 import { Connect } from './connect'
+import { isClipboardSecret, linkOnClipboard, readCopied } from './copied'
 import { CaptureMemory } from './capture/memory'
 import { createEngine } from './engine'
 import type { Engine } from './engine/contract'
@@ -167,6 +168,10 @@ function captureItem(settings: Settings): Electron.MenuItemConstructorOptions {
   return { label: 'Save something', accelerator: settings.shortcutCapture, registerAccelerator: false, click: () => void capture.open() }
 }
 
+function copiedItem(settings: Settings): Electron.MenuItemConstructorOptions {
+  return { label: 'Save what you copied', accelerator: settings.shortcutCopied, registerAccelerator: false, click: () => void capture.saveCopied() }
+}
+
 function buildMenus(settings: Settings): void {
   const openSettings: Electron.MenuItemConstructorOptions = { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => navigate({ view: 'settings' }) }
   const toggleButton: Electron.MenuItemConstructorOptions = {
@@ -175,6 +180,7 @@ function buildMenus(settings: Settings): void {
   }
   trayMenu = Menu.buildFromTemplate([
     captureItem(settings),
+    copiedItem(settings),
     { type: 'separator' },
     { label: 'Search', accelerator: settings.shortcutSearch, registerAccelerator: false, click: () => navigate({ view: 'search' }) },
     { label: 'Open Crumbs', click: () => void showLibrary() },
@@ -188,7 +194,7 @@ function buildMenus(settings: Settings): void {
     ...(process.platform === 'darwin'
       ? [{ label: 'Crumbs', submenu: [{ role: 'about' }, { type: 'separator' }, openSettings, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] } as Electron.MenuItemConstructorOptions]
       : []),
-    { label: 'File', submenu: [captureItem(settings), { type: 'separator' }, { role: 'close' }] },
+    { label: 'File', submenu: [captureItem(settings), copiedItem(settings), { type: 'separator' }, { role: 'close' }] },
     { role: 'editMenu' },
     { label: 'View', submenu: [{ role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const, { role: 'reload' } as const])] },
     { role: 'windowMenu' }
@@ -218,6 +224,7 @@ function buildTray(): void {
   tray.setToolTip('Crumbs')
 }
 
+const readMedia = (bytes: Uint8Array, mime: string, name: string) => capture.readMedia(bytes, mime, name)
 const surfacePages = () => session.fromPartition('surfaces')
 const dockPages = () => session.fromPartition('dock')
 const ownPages = () => [session.defaultSession, surfacePages(), dockPages()]
@@ -272,6 +279,12 @@ function connectPages(): void {
     return settings
   })
   handle('save', (input: SaveInput) => capture.remember(engine.save(input)))
+  handle('saveCopied', async (boardId?: string) => {
+    const copied = await readCopied(readMedia)
+    return Promise.all(copied.saveWith((input) => capture.remember(engine.save({ ...input, boardId }))))
+  })
+  handle('copiedLink', linkOnClipboard)
+  handle('isCopySecret', isClipboardSecret)
   handle('exportBoard', async (name: string, png: Uint8Array) => {
     const fileName = `${name.replace(/[/\\:*?"<>|]/g, ' ').trim() || 'Board'}.png`
     const options = { defaultPath: join(app.getPath('pictures'), fileName), filters: [{ name: 'PNG picture', extensions: ['png'] }] }
@@ -282,8 +295,8 @@ function connectPages(): void {
   })
   for (const name of connectMethods) if (name !== 'showExtensionFolder') handle(name, (...args) => (connect[name] as (...rest: unknown[]) => unknown)(...args))
   handle('showExtensionFolder', (kind: ExtensionKind) => {
-    const { chromium, firefox } = connect.extensionStatus().paths
-    shell.showItemInFolder(kind === 'firefox' ? firefox : join(chromium, 'manifest.json'))
+    const { paths } = connect.extensionStatus()
+    shell.showItemInFolder(kind === 'firefox' ? paths.firefox : join(paths[kind], 'manifest.json'))
   })
   handle('openFile', async (id: string) => {
     const copy = await originalOf(id)
@@ -409,7 +422,7 @@ async function start(): Promise<void> {
   connect = createConnect()
   const memory = new CaptureMemory(join(app.getPath('userData'), 'capture.json'))
   shortcuts = new Shortcuts({
-    actions: { shortcutCapture: () => void capture.open(), shortcutSearch: () => navigate({ view: 'search' }) },
+    actions: { shortcutCapture: () => void capture.open(), shortcutSearch: () => navigate({ view: 'search' }), shortcutCopied: () => void capture.saveCopied() },
     problemsChanged: (problems) => {
       if (!quitting && library && !library.isDestroyed()) library.webContents.send('shortcuts:problems', problems)
     }
@@ -425,6 +438,7 @@ async function start(): Promise<void> {
     surfacePages: surfacePages(),
     dockPages: dockPages(),
     untilDone,
+    readCopied: () => readCopied(readMedia),
     openItem: (id) => navigate({ view: 'item', id }),
     openSettings: () => navigate({ view: 'settings' })
   })
@@ -452,6 +466,8 @@ function createConnect(): Connect {
     engine,
     builtBridge: join(import.meta.dirname, '../bridge'),
     builtExtension: join(import.meta.dirname, '../extension'),
+    builtSafariExtension: join(import.meta.dirname, '../extension-safari'),
+    hasSafari: process.platform === 'darwin',
     builtFirefox: join(import.meta.dirname, '../firefox'),
     version: app.getVersion(),
     runtime,

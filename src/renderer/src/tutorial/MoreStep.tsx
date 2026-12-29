@@ -4,6 +4,7 @@ import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
 import { Kbd } from '@/components/arc/kbd/kbd'
 import { CrumbsMark } from '@/capture/mark'
+import { acceleratorToShortcut } from '@/app/shortcuts'
 import { PRACTICE } from './practice'
 import { Step } from './Step'
 import styles from './Tutorial.module.css'
@@ -21,7 +22,8 @@ const WAYS: { name: string; letter?: string; demo: ReactNode }[] = [
   { name: 'Files', demo: <span className={styles.drop}><span className={styles.file}><Icon icon={File01Icon} size={20} /></span><span className={styles.orb}><CrumbsMark size={14} /></span></span> }
 ]
 
-export function MoreStep({ hasExtension, onNext }: { hasExtension: boolean; onNext(): void }) {
+export function MoreStep({ shortcutCopied, hasExtension, onNext }: { shortcutCopied: string; hasExtension: boolean; onNext(): void }) {
+  const { platform } = window.crumbs
   return <Step title="The overlay saves more" stageLabel="Other things to save"
     actions={<Button onClick={onNext}>Next</Button>}
     stage={<ul className={styles.ways}>
@@ -31,6 +33,7 @@ export function MoreStep({ hasExtension, onNext }: { hasExtension: boolean; onNe
       </li>)}
     </ul>}>
     <p>Press a letter in the overlay to save a video, a sound, a colour or text. Drop files on the floating button or in the window.</p>
+    {shortcutCopied && <p>Copied something in another app? <Kbd keys={acceleratorToShortcut(shortcutCopied, platform)} platform={platform === 'darwin' ? 'mac' : 'pc'} size="sm" /> saves it.</p>}
     {hasExtension && <p className={styles.aside}>The scrolling page needs the browser extension.</p>}
   </Step>
 }

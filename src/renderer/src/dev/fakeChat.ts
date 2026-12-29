@@ -23,19 +23,19 @@ export function makeFakeChat({ scenario, items, matches, aiReady, changed, makeB
   const chatRuns = new Map<string, { stop(): void }>()
   const failedOnce = new Set<string>()
   const KEEP_SAVING = ['player', 'glass', 'press', 'keys', 'no-soft', 'index', 'stack', 'sofa', 'vases', 'desk', 'rain']
-  const SLOW_MORNING = ['sofa', 'vases', 'rain', 'palette', 'bedroom', 'desk', 'hills']
-  const startedAt = Date.now()
   const WARMER = ['sofa', 'vases', 'desk', 'dial', 'clay']
 
   function replyTo(question: ChatQuestion, earlier: ChatMessage[]): Pick<ChatMessage, 'text' | 'items'> & Partial<ChatMessage> {
     const asked = question.text.toLowerCase()
-    if (/moodboard/.test(asked) && !question.about) {
-      const chosen = [...items().filter(item => item.createdAt > startedAt), ...picked(SLOW_MORNING)]
-      const id = makeBoard('Slow Sunday morning', chosen.map(item => item.id))
+    const wanted = /^group all my (\w+?)s?\b/.exec(asked)?.[1]
+    const grouped = wanted ? items().filter(item => item.tags.includes(wanted)) : []
+    if (wanted && grouped.length) {
+      const name = `${wanted[0].toUpperCase()}${wanted.slice(1)}s`
+      const id = makeBoard(name, grouped.map(item => item.id))
       return {
-        text: 'Rust and ochre lead, sage cools them down, and everything sits in low morning light.\n\nThree ideas of mine to take it further:\n\n- **One low lamp** by the chair, and no ceiling light.\n- **Raw linen** at the window, so the light turns soft.\n- **Rain on a tin roof** playing quietly. You already saved the sound.',
-        items: chosen,
-        changes: [{ id: `x${++counter}`, text: `Made the board Slow Sunday morning with ${chosen.length} things`, group: { kind: 'board', id, name: 'Slow Sunday morning' }, isUndone: false }]
+        text: `All ${grouped.length} are on one board now, from the **${grouped[0].title.toLowerCase()}** to the **${grouped.at(-1)!.title.toLowerCase()}**. Heavy type and one strong colour run through most of them.`,
+        items: grouped,
+        changes: [{ id: `x${++counter}`, text: `Made the board ${name} with ${grouped.length} things`, group: { kind: 'board', id, name }, isUndone: false }]
       }
     }
     if (question.itemIds?.length || question.about) {

@@ -2,19 +2,19 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { HOST_NAME } from '@shared/bridge'
-import type { ExtensionKind } from '@shared/types'
+import type { HostKind } from '@shared/types'
 
-const REGISTRY_BRANCHES: Record<ExtensionKind, string[]> = {
+const REGISTRY_BRANCHES: Record<HostKind, string[]> = {
   chromium: ['Google\\Chrome', 'Chromium', 'BraveSoftware\\Brave-Browser', 'Microsoft\\Edge', 'Vivaldi', 'Thorium'],
   firefox: ['Mozilla']
 }
 export const registryKeys = Object.entries(REGISTRY_BRANCHES).flatMap(([kind, branches]) =>
-  branches.map((branch) => ({ kind: kind as ExtensionKind, key: `HKCU\\Software\\${branch}\\NativeMessagingHosts\\${HOST_NAME}` })))
+  branches.map((branch) => ({ kind: kind as HostKind, key: `HKCU\\Software\\${branch}\\NativeMessagingHosts\\${HOST_NAME}` })))
 const reg = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'reg.exe')
 
 export const pipeFor = (dir: string) => `\\\\.\\pipe\\crumbs-${createHash('sha256').update(dir.toLowerCase()).digest('hex').slice(0, 32)}`
 
-export function addHostToRegistry(manifests: Record<ExtensionKind, string>): void {
+export function addHostToRegistry(manifests: Record<HostKind, string>): void {
   for (const { kind, key } of registryKeys) execFileSync(reg, ['add', key, '/ve', '/t', 'REG_SZ', '/d', manifests[kind], '/f'], { windowsHide: true, stdio: 'ignore' })
 }
 

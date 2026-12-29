@@ -7,6 +7,7 @@ import { Icon } from '@/components/arc/lib/icons'
 import arc from '@/components/arc/dropdown-menu/dropdown-menu.module.css'
 import { Button } from '@/components/arc/button/button'
 import { Input } from '@/components/arc/input/input'
+import { Kbd } from '@/components/arc/kbd/kbd'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/arc/popover/popover'
 import { close, show } from './menuState'
 import type { Shown } from './menuState'
@@ -27,6 +28,7 @@ interface MenuEntry {
   separatorBefore?: boolean
   checked?: boolean
   disabled?: boolean
+  keys?: string
 }
 
 export type Anchor = { x: number; y: number } | Element
@@ -110,6 +112,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
               onSelect={() => entry.onSelect?.()}>
               {entry.icon && <span className={arc.icon} aria-hidden="true"><Icon icon={entry.icon} /></span>}
               <span className={styles.label}>{entry.label}</span>
+              {entry.keys && <Kbd keys={entry.keys} platform={window.crumbs.platform === 'darwin' ? 'mac' : 'pc'} size="sm" />}
               {anyChecked && <span className={styles.check}>{entry.checked && <Icon icon={Tick02Icon} />}</span>}
             </DropdownPrimitive.Item>
           </div>)}

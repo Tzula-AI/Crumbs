@@ -17,7 +17,7 @@ const bundle = (entry, folder, name, format) => build({
   }
 })
 
-for (const folder of ['bridge', 'extension', 'extension-firefox', 'firefox']) {
+for (const folder of ['bridge', 'extension', 'extension-firefox', 'extension-safari', 'firefox']) {
   await rm(join(out, folder), { recursive: true, force: true })
   await mkdir(join(out, folder), { recursive: true })
 }
@@ -33,9 +33,9 @@ for (const name of await readdir(from)) await copyFile(join(from, name), join(ou
 const readJson = async (path) => JSON.parse(await readFile(join(root, path), 'utf8'))
 const manifest = { ...(await readJson('extension/manifest.json')), version }
 const writeManifest = (folder, facts) => writeFile(join(out, folder, 'manifest.json'), JSON.stringify(facts, null, 2))
-await cp(join(out, 'extension'), join(out, 'extension-firefox'), { recursive: true })
+for (const kind of ['firefox', 'safari']) await cp(join(out, 'extension'), join(out, `extension-${kind}`), { recursive: true })
 await writeManifest('extension', manifest)
-await writeManifest('extension-firefox', Object.fromEntries(Object.entries({ ...manifest, ...(await readJson('extension/firefox.json')) }).filter(([, value]) => value !== null)))
+for (const kind of ['firefox', 'safari']) await writeManifest(`extension-${kind}`, Object.fromEntries(Object.entries({ ...manifest, ...(await readJson(`extension/${kind}.json`)) }).filter(([, value]) => value !== null)))
 
 const firefox = join(out, 'extension-firefox')
 const names = await readdir(firefox)

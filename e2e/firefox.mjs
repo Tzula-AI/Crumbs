@@ -420,7 +420,7 @@ try {
     await until('no host', () => hosts() === 0)
     assert.equal(existsSync(manifestFile), false)
     await popup()
-    await until('the popup to say it', () => driver.inPage(() => document.body.innerText.includes('Turn on the browser extension')))
+    await until('the popup to say it', () => driver.inPage(() => document.body.innerText.includes('turn on the browser extension')))
     await sleep(2500)
     assert.deepEqual([hosts(), (await status()).connected.length], [0, 0])
     const socket = connect(join(userData, 'bridge/app.sock'))

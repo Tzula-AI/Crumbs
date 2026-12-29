@@ -1,12 +1,15 @@
+import { connectSafari, EVERY_PAGE, isSafari } from './safari'
 import { HOST_NAME, Line, NOT_OPEN, type Handlers, type Hello } from '@shared/bridge'
 
 export type State = 'missing' | 'off' | 'closed' | 'ready'
 
 const FIRST_NEWS_MS = 3000
+const SAFARI_RETRY_MS = 10_000
 
-export const mayReadPages = () => chrome.permissions.contains({ origins: ['<all_urls>'] })
+export const mayReadPages = () => chrome.permissions.contains(EVERY_PAGE)
 
 async function browserName(): Promise<string> {
+  if (isSafari) return 'Safari'
   const info = await chrome.runtime.getBrowserInfo?.()
   if (info) return info.name
   const { brands = [] } = (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData ?? {}
@@ -40,13 +43,14 @@ export class Connection {
   connect(): void {
     if (this.port) return
     this.news = Promise.withResolvers<void>()
-    const port = chrome.runtime.connectNative(HOST_NAME)
+    const port = isSafari ? connectSafari() : chrome.runtime.connectNative(HOST_NAME)
     this.port = port
     port.onMessage.addListener((message) => this.receive(port, message))
     port.onDisconnect.addListener(() => {
       void chrome.runtime.lastError
       this.port = null
       this.become('missing')
+      if (isSafari) setTimeout(() => this.connect(), SAFARI_RETRY_MS)
     })
   }
 

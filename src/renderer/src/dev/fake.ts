@@ -215,7 +215,7 @@ let settings: Settings = {
   aiAccess: scenario.has('signedin') || scenario.has('signedout') ? 'account' : 'key', aiAccountName: scenario.has('signedin') ? ACCOUNT : '',
   aiBaseUrl: providerPresets.openai.baseUrl, aiModel: providerPresets.openai.model, embedModel: providerPresets.openai.embedModel,
   hasKey: !unset && !scenario.has('private') && !scenario.has('signedin') && !scenario.has('signedout'),
-  shortcutCapture: 'CommandOrControl+Shift+1', shortcutSearch: 'Alt+Shift+F',
+  shortcutCapture: 'CommandOrControl+Shift+1', shortcutSearch: 'Alt+Shift+F', shortcutCopied: 'CommandOrControl+Shift+2',
   showButton: true, openAtLogin: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system'
 }
 
@@ -227,12 +227,13 @@ const BROWSERS: Record<string, BrowserFound> = {
   arc: { name: 'Arc', kind: 'chromium', address: 'arc://extensions', isLasting: true, isClosedOff: false },
   firefox: { name: 'Firefox', kind: 'firefox', address: 'about:debugging#/runtime/this-firefox', isLasting: false, isClosedOff: false },
   signed: { name: 'Firefox', kind: 'firefox', address: 'about:addons', isLasting: true, isClosedOff: false },
+  safari: { name: 'Safari', kind: 'safari', address: '', isLasting: false, isClosedOff: false },
   flatpak: { name: 'Brave', kind: 'chromium', address: '', isLasting: true, isClosedOff: true }
 }
 const browsersHere = (params.get('browsers') ?? 'chrome').split(',').flatMap(name => BROWSERS[name] ?? [])
 const connectedHere = [{ browser: browsersHere[0]?.name ?? 'Google Chrome', canReadPages: !scenario.has('extensionblind') }]
 let extension: ExtensionStatus = {
-  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), paths: { chromium: `${home}/browser-extension`, firefox: `${home}/browser-extension-firefox/crumbs.xpi` }, browsersFound: scenario.has('nobrowser') ? [] : browsersHere,
+  isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), paths: { chromium: `${home}/browser-extension`, firefox: `${home}/browser-extension-firefox/crumbs.xpi`, safari: `${home}/browser-extension-safari` }, browsersFound: scenario.has('nobrowser') ? [] : browsersHere,
   connected: scenario.has('extension') ? connectedHere : []
 }
 let agents: AgentConnection = {
@@ -666,6 +667,9 @@ const api: CrumbsApi = {
     return 'opened'
   },
   async showInFolder(id) { Object.assign(window, { __crumbsOpened: `folder:${id}` }) },
+  async saveCopied(boardId) { return [await api.save({ kind: 'text', text: 'Leave room around the title', boardId })] },
+  async copiedLink() { return 'https://example.com/chairs' },
+  async isCopySecret() { return false },
   async shortcutProblems() { return scenario.has('shortcuttaken') ? ['shortcutCapture'] : [] },
   onShortcutProblemsChange() { return () => undefined },
   async setRecordingShortcut() {},

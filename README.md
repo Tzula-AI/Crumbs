@@ -5,19 +5,19 @@
   </picture>
 </h1>
 
-<p align="center">Save what you see, hear or copy on your computer and find it again.</p>
+<p align="center">Your screenshots pile up on the desktop with names you can't search. Crumbs keeps them in one place, finds them by what's in them, and groups them.</p>
 
 <p align="center"><a href="https://github.com/Tzula-AI/crumbs/releases">Download for Mac, Windows and Linux</a></p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="A picture on a web page is saved with one click. Then one sentence, create a moodboard for a slow Sunday morning, turns saved rooms, colours and a sound into a board with three new ideas.">
+  <img src="docs/demo.gif" width="100%" alt="A desktop fills with screenshots that all have the same kind of name. They are dropped on Crumbs. On a web page the parts light up under the pointer, and a card is saved with its fonts, colours and code. One screenshot is found by typing poster with a red circle, and all posters are grouped on one board with one sentence.">
 </p>
 
 <p align="center"><a href="docs/demo.mp4">Watch the same film as a video</a></p>
 
 ## What it does
 
-**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them.
+**Save.** Press Ctrl+Shift+1 (⇧⌘1 on a Mac), or click the floating button, then point and click to save the part under the pointer, or drag to save an area. The same overlay saves a window, the whole screen, a scrolling page, a video, sound, the song that is playing, a colour or a palette, and text. You can also drop files, pictures, text and links on the floating button or into the window, or paste them. The plus button writes a note, adds a link or adds files. Ctrl+Shift+2 (⇧⌘2) saves what you copied in any app: a picture, files, a link, text or a colour. Crumbs reads the clipboard only when you ask, and never saves what a password manager marked as secret.
 
 **Find.** Search by words, meaning, type or colour, or press Return to ask a question about what you saved. Alt+Shift+F (⌥⇧F) searches from anywhere.
 
@@ -74,11 +74,22 @@ From 0.1.3, Crumbs looks for a new release when it starts and every six hours, a
 
 ## Browser extension
 
-The extension saves pictures in their full size, videos on X as their original file, and whole scrolling pages. Turn it on in the tutorial or in Settings. Crumbs then shows the steps for each browser it finds on your computer.
+The extension finds where a picture, video or sound on a page comes from and saves that file, not a picture of the screen. It also saves whole scrolling pages. Turn it on in the tutorial or in Settings. Crumbs then shows the steps for each browser it finds on your computer.
+
+| On the page | What is saved |
+|---|---|
+| A video or sound file | The file, in the largest version the page lists |
+| A streamed video (HLS or DASH) | One MP4 or WebM file in the best quality, joined without encoding it again |
+| A picture | The largest version that is really the same picture. SVG stays SVG and moving pictures keep moving |
+| A sound that plays without a player | The file, with Sound in the overlay, when the page loaded only one |
+| A live video, YouTube, or a video whose file is not certain | A recording of up to one minute |
+| A protected video | Its link, title and poster |
+
+A file can be up to 500 MB. The extension uses only what the page gives you while you are signed in as usual. It does not get around copy protection, sign-in or signed addresses.
 
 - **Chrome, Edge, Brave, Vivaldi, Opera, Arc, Dia, Comet, ChatGPT Atlas, Helium, Thorium and Chromium.** The extension stays after a restart. After an update of Crumbs, press the reload arrow on its card on the extensions page once.
+- **Safari** on a Mac, version 18.4 or newer. Safari removes the extension when you quit Safari, and after 24 hours, so you add it again each time.
 - **Firefox, Zen, LibreWolf, Waterfox and Floorp**, version 140 or newer. Firefox removes the extension when it closes, so you add it again after each restart. That ends once Mozilla has [signed it](docs/extension-signing.md).
-- **Safari** is not supported.
 
 On Linux, a browser from Flatpak or a Chromium browser from Snap cannot reach Crumbs. Use the normal version of that browser.
 
@@ -89,6 +100,7 @@ Chromium and Firefox are tested on Linux. The others are set up from the folders
 | Anywhere | Does |
 |---|---|
 | Ctrl+Shift+1 (⇧⌘1) | Open the overlay to save something |
+| Ctrl+Shift+2 (⇧⌘2) | Save what you copied |
 | Alt+Shift+F (⌥⇧F) | Search |
 
 | In the overlay | Does |
@@ -111,7 +123,7 @@ Chromium and Firefox are tested on Linux. The others are set up from the folders
 
 - After a save, type a note or press Tab for a board. Shift+Tab goes to the lock: a private save is never sent to AI. The same shortcut stops a recording.
 - Drag across empty space to select several things, Shift-click to pick them one by one, ⌘A or Ctrl+A for all. Hold Shift to start dragging on a picture.
-- A moving video is recognised as a video, also without the browser extension. With the extension on, a video on X is saved as its original file instead of a screen recording.
+- A moving video is recognised as a video, also without the browser extension. With the extension on, its original file is saved instead of a screen recording.
 
 ## Privacy
 
