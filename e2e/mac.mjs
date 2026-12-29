@@ -158,7 +158,13 @@ try {
     return JSON.stringify(states.at(-1))
   })
 } finally {
-  await app.evaluate(({ app: running }) => running.exit(0)).catch(() => {})
+  const running = app.process()
+  const hasQuit = await Promise.race([app.close().then(() => true), sleep(15_000, false)])
+  if (!hasQuit) {
+    failures++
+    console.log('BAD Crumbs did not quit')
+    running.kill('SIGKILL')
+  }
   try { execFileSync('killall', ['TextEdit']) } catch { console.log('    TextEdit was already closed') }
   await rm(place, { recursive: true, force: true })
 }

@@ -43,7 +43,7 @@ const launch = async () => {
     ...(packaged ? { executablePath: packaged, args } : { args: [...args, appDir] }),
     env: { ...(desktop?.env ?? process.env), CRUMBS_USER_DATA: userData, CRUMBS_SCREENSHOTS: screenshots }
   }
-  const app = process.platform === 'win32'
+  const app = process.platform !== 'linux'
     ? await _electron.launch({ ...options, timeout: 20_000 }).catch(() => {
       console.log('    the test tool did not attach, starting again')
       return _electron.launch(options)
@@ -138,7 +138,7 @@ const openTestPage = () => session.app.evaluate(async ({ BrowserWindow }, { file
 const inTestPage = (code) => session.app.evaluate(({ BrowserWindow }, script) =>
   BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('page.html')).webContents.executeJavaScript(script, true), code)
 const useTheme = async (theme) => {
-  await Promise.all(session.app.windows().map((window) => window.emulateMedia({ colorScheme: theme })))
+  await Promise.all(session.app.windows().filter((window) => !window.url().startsWith('data:')).map((window) => window.emulateMedia({ colorScheme: theme })))
   await sleep(450)
 }
 const countOf = async () => (await items()).total
