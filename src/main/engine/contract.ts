@@ -7,6 +7,7 @@ export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   wordsIn(id: string): Promise<string>
   saveHeld(input: SaveInput): Promise<Item>
   findSame(bytes: Uint8Array): Promise<{ id: string; isBinned: boolean } | null>
+  binnedSizes(): Promise<Set<number>>
   moveToTop(id: string, at: number): Promise<void>
   putOnDisk(): Promise<boolean>
   holdAi(id: string): void

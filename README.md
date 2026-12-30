@@ -64,11 +64,17 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.14-linux-x64.tar.gz
-./Crumbs-0.1.14-linux-x64/install.sh
+tar -xzf Crumbs-0.1.15-linux-x64.tar.gz
+./Crumbs-0.1.15-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
+
+## In the background
+
+Closing the window leaves Crumbs running, so the shortcuts, the floating button and new screenshots keep working. On a Mac, ⌘Q closes the window too. To stop Crumbs, choose "Quit Crumbs" from its icon in the menu bar or tray. With "Open Crumbs at login" in Settings, Crumbs starts without opening its window.
+
+Deleting a screenshot from the bin in Crumbs also moves its file from the screenshot folder to the Trash, while "Add my screenshots to Crumbs" is on. A file you changed since stays where it is.
 
 ## Updates
 

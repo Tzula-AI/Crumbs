@@ -9,7 +9,7 @@ import { isWhole, type Screenshot, type ScreenshotFinder } from './files'
 interface PickupParts {
   stateFile: string
   finder: Pick<ScreenshotFinder, 'find'>
-  engine: Pick<Engine, 'save' | 'findSame' | 'moveToTop' | 'putOnDisk'>
+  engine: Pick<Engine, 'save' | 'findSame' | 'binnedSizes' | 'moveToTop' | 'putOnDisk'>
   folder(): Promise<string>
   toInput(read: Awaited<ReturnType<typeof readFromFolder>>, file: Screenshot): Promise<SaveInput>
   isAlreadyCaptured(input: SaveInput, takenAt: number): Promise<boolean>
@@ -91,6 +91,12 @@ export class ScreenshotPickup {
 
   stopBringingIn(): void {
     this.isBringingIn = false
+  }
+
+  async deleteWithFiles(ids: readonly string[] | 'all', deleteItems: () => Promise<void>): Promise<void> {
+    const files = this.isOn ? await this.filesInBin(ids).catch(() => []) : []
+    await deleteItems()
+    for (const file of files) await this.moveToTrash(file)
   }
 
   status(): ScreenshotStatus {
@@ -258,7 +264,23 @@ export class ScreenshotPickup {
   }
 
   private async tidy(file: Screenshot): Promise<void> {
-    if (!this.trashes || !(await this.parts.engine.putOnDisk())) return
+    if (this.trashes && (await this.parts.engine.putOnDisk())) await this.moveToTrash(file)
+  }
+
+  private async filesInBin(ids: readonly string[] | 'all'): Promise<Screenshot[]> {
+    const { engine, finder, folder } = this.parts
+    const sizes = await engine.binnedSizes()
+    const files: Screenshot[] = []
+    for (const file of await finder.find(await folder())) {
+      if (!sizes.has(file.bytes)) continue
+      const read = await readFromFolder(file.path).catch(() => null)
+      const same = read && (await engine.findSame(read.bytes))
+      if (same?.isBinned && (ids === 'all' || ids.includes(same.id))) files.push(file)
+    }
+    return files
+  }
+
+  private async moveToTrash(file: Screenshot): Promise<void> {
     const now = await stat(file.path).catch(() => null)
     if (now?.size !== file.bytes || !file.version.endsWith(`:${now.ctimeMs}`)) return
     await this.parts.trash(file.path).catch((error: unknown) => console.error('A screenshot could not be moved to the Trash:', error instanceof Error ? error.message : error))

@@ -188,6 +188,27 @@ try {
     assert.ok(states.every(({ library, other }) => library === -1 || other < library), JSON.stringify(states))
     return JSON.stringify(states.at(-1))
   })
+
+  await step('the real ⌘Q closes the window and Crumbs keeps working', async () => {
+    const isRunning = () => app.process().exitCode === null && app.process().signalCode === null
+    const bundle = process.env.CRUMBS_APP.replace(/\/Contents\/MacOS\/[^/]+$/, '')
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((window) => { if (/#(overlay|dock)/.test(window.webContents.getURL())) window.hide() }))
+    execFileSync('open', [bundle])
+    await until('Crumbs in front', async () => system('front') === 'Crumbs' && await boundsOf('library.html'))
+    await sleep(600)
+    system('command-q')
+    await until('the window closed', async () => !(await boundsOf('library.html')))
+    await sleep(3000)
+    assert.ok(isRunning(), 'Crumbs quit')
+    shoot('closed-with-keys')
+    assert.ok(await boundsOf('#button'), 'the floating button went away')
+    const saved = await library.evaluate(async () => (await window.crumbs.save({ kind: 'text', text: 'saved in the background' })).id)
+    assert.ok(saved)
+    execFileSync('open', [bundle])
+    await until('the window open again', () => boundsOf('library.html'))
+    assert.equal(await app.evaluate(() => process.pid), crumbsPid)
+    return 'still running, and the same Crumbs opened again'
+  })
 } finally {
   const running = app.process()
   const hasQuit = await Promise.race([app.close().then(() => true), sleep(15_000, false)])

@@ -7,7 +7,7 @@ import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import { ScrollArea } from '@/components/arc/scroll-area/scroll-area'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
 import { problemText } from '@/app/actions'
-import { useItems } from '@/app/data'
+import { useAppData, useItems } from '@/app/data'
 import { selection, useSelectedCount } from '@/app/selection'
 import page from '@/boards/BoardsPage.module.css'
 import lib from '@/library/Library.module.css'
@@ -26,6 +26,8 @@ export function BinPage() {
   const { toast } = useToastStack()
   const found = useItems(IN_BIN)
   const count = useSelectedCount()
+  const { settings } = useAppData()
+  const alsoTrashed = settings?.addsScreenshots ? ` Screenshots also leave your screenshot folder and go to the ${window.crumbs.platform === 'win32' ? 'Recycle Bin' : 'Trash'}.` : ''
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
   const [asking, setAsking] = useState<'empty' | 'chosen' | null>(null)
   const ids = useMemo(() => found.items.map(item => item.id), [found.items])
@@ -76,7 +78,7 @@ export function BinPage() {
     </div>}
     <Confirm open={asking !== null} onClose={() => setAsking(null)} onConfirm={remove}
       title={asking === 'chosen' ? 'Delete forever?' : 'Empty the bin?'}
-      warning={asking === 'chosen' ? 'What you selected is deleted from this computer. This cannot be undone.' : 'Everything in the bin is deleted from this computer. This cannot be undone.'}
+      warning={`${asking === 'chosen' ? 'What you selected' : 'Everything in the bin'} is deleted from Crumbs. This cannot be undone.${alsoTrashed}`}
       action={asking === 'chosen' ? 'Delete forever' : 'Empty bin'} />
   </TileActionsContext.Provider>
 }

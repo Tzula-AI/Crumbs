@@ -295,6 +295,11 @@ export class Library {
       .all(bytes) as Pick<ItemRow, 'id' | 'media_ext' | 'file_ext' | 'binned_at'>[]
   }
 
+  binnedSizes(): Set<number> {
+    const rows = this.db.prepare('SELECT DISTINCT size_bytes FROM items WHERE binned_at IS NOT NULL').all() as Pick<ItemRow, 'size_bytes'>[]
+    return new Set(rows.map(({ size_bytes }) => size_bytes))
+  }
+
   moveToTop(id: string, at: number): void {
     this.db.prepare('UPDATE items SET created_at = max(created_at, min(?, ?)) WHERE id = ?').run(at, this.now(), id)
   }

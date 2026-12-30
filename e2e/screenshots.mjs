@@ -98,3 +98,22 @@ export async function checkScreenshots({ session, step, until, items, newest, co
     }, taken.getTime())
   })
 }
+
+export async function checkEmptyBin({ session, step, until, folder }) {
+  await step('emptying the bin also moves the screenshot files to the Trash', async () => {
+    const { library } = session
+    const old = (names) => names.filter((name) => name.startsWith('Screenshot 2025-07-01'))
+    assert.equal(old(await readdir(folder)).length, 40)
+    await session.app.evaluate(({ shell }) => { shell.trashItem = async (path) => process.getBuiltinModule('node:fs').rmSync(path) })
+    await library.evaluate(async () => { await window.crumbs.updateSettings({ addsScreenshots: true }); location.hash = '#/bin' })
+    await library.reload()
+    await until('the folder read', async () => (await library.evaluate(() => window.crumbs.screenshotStatus())).state === 'ready')
+    await library.getByRole('button', { name: 'Empty bin' }).click()
+    await library.getByText('go to the').waitFor()
+    await library.screenshot({ path: join(import.meta.dirname, 'shots/empty-bin.png') })
+    await library.getByRole('dialog').or(library.getByRole('alertdialog')).getByRole('button', { name: 'Empty bin' }).click()
+    await until('the files gone', async () => !old(await readdir(folder)).length)
+    assert.ok((await readdir(folder)).includes('Holiday.png'))
+    await library.evaluate(async () => { await window.crumbs.updateSettings({ addsScreenshots: false }); location.hash = '#/' })
+  })
+}

@@ -273,6 +273,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     save: (input) => untilClosed(() => save(input, false)),
     saveHeld: (input) => untilClosed(() => save(input, true)),
     findSame: (bytes) => untilClosed(() => findSame(bytes)),
+    binnedSizes: async () => library.binnedSizes(),
     async moveToTop(id, at) {
       library.moveToTop(id, at)
       changes.report()

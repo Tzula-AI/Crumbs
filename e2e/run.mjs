@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron } from 'playwright'
-import { checkScreenshots } from './screenshots.mjs'
+import { checkEmptyBin, checkScreenshots } from './screenshots.mjs'
 import { checkClipboard } from './clipboard.mjs'
 import { openPrivateDesktop } from './private-desktop.mjs'
 
@@ -38,10 +38,10 @@ const step = async (name, run) => {
   console.log(`ok  ${name} (${Math.round(performance.now() - started)} ms)`)
 }
 
-const launch = async () => {
+const launch = async (startedWith = [], opensLibrary = true) => {
   const args = process.platform === 'linux' ? ['--disable-gpu', '--password-store=basic', ...(process.env.CRUMBS_NO_SANDBOX ? ['--no-sandbox'] : [])] : []
   const options = {
-    ...(packaged ? { executablePath: packaged, args } : { args: [...args, appDir] }),
+    ...(packaged ? { executablePath: packaged, args: [...args, ...startedWith] } : { args: [...args, appDir, ...startedWith] }),
     env: { ...(desktop?.env ?? process.env), CRUMBS_USER_DATA: userData, CRUMBS_SCREENSHOTS: screenshots }
   }
   const app = process.platform !== 'linux'
@@ -57,7 +57,7 @@ const launch = async () => {
     return window
   }
   return {
-    app, library: await page('library.html'), button: await page('#button'), overlay: await page('#overlay'),
+    app, library: opensLibrary ? await page('library.html') : null, button: await page('#button'), overlay: await page('#overlay'),
     get dock() { return app.windows().find((window) => window.url().includes('#dock')) }
   }
 }
@@ -763,6 +763,20 @@ try {
     const [board] = await session.library.evaluate(() => window.crumbs.boards())
     assert.deepEqual([board.name, board.count], ['Posters', 1])
   })
+
+  await step('Crumbs opened at login stays in the background until it is opened', async () => {
+    await session.library.evaluate(() => window.crumbs.updateSettings({ hasFinishedSetup: true, showButton: true }))
+    await session.app.close()
+    session = await launch(['--at-login'], false)
+    await until('the floating button', () => isShown('#button'))
+    await sleep(1500)
+    assert.ok(!session.app.windows().some((window) => window.url().includes('library.html')), 'the window opened by itself')
+    await session.app.evaluate(({ app }) => void app.emit('second-instance'))
+    await until('the window', () => isShown('library.html'))
+  })
+
+  session.library = session.app.windows().find((window) => window.url().includes('library.html'))
+  await checkEmptyBin({ session, step, until, folder: screenshots })
 
   assert.deepEqual(errors, [])
   console.log('All app checks passed')

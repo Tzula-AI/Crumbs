@@ -38,6 +38,7 @@ const LAST_STEP_MS = 1500
 const PAGE_SAVE_LIMIT_MS = 2000
 const SENT_KEPT_FOR_DAYS = 30
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
+const AT_LOGIN = '--at-login'
 const FOLDERS_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 
 if (process.platform === 'win32') app.setAppUserModelId('ai.tzula.crumbs')
@@ -150,7 +151,7 @@ function applySettings(settings: Settings): void {
   nativeTheme.themeSource = settings.theme
   capture.setButtonVisible(settings.showButton)
   capture.playsSound = settings.playsSound
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.openAtLogin })
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.openAtLogin, args: [AT_LOGIN] })
   shortcuts.apply(settings)
   if (!quitting) pickup?.apply(settings)
   buildMenus(settings)
@@ -198,7 +199,7 @@ function buildMenus(settings: Settings): void {
   tray?.setContextMenu(trayMenu)
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin'
-      ? [{ label: 'Crumbs', submenu: [{ role: 'about' }, { type: 'separator' }, openSettings, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] } as Electron.MenuItemConstructorOptions]
+      ? [{ label: 'Crumbs', submenu: [{ role: 'about' }, { type: 'separator' }, openSettings, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { label: 'Close Crumbs', accelerator: 'Command+Q', click: () => library?.close() }, { label: 'Quit Crumbs', accelerator: 'Command+Alt+Q', click: () => app.quit() }] } as Electron.MenuItemConstructorOptions]
       : []),
     { label: 'File', submenu: [captureItem(settings), copiedItem(settings), { type: 'separator' }, { role: 'close' }] },
     { role: 'editMenu' },
@@ -284,9 +285,11 @@ async function copyItem(id: string): Promise<void> {
 
 function connectPages(): void {
   for (const name of dataMethods) {
-    if (!['updateSettings', 'save', 'signInToAi'].includes(name)) handle(name, (...args) => (engine[name] as (...rest: unknown[]) => unknown)(...args))
+    if (!['updateSettings', 'save', 'signInToAi', 'deleteForever', 'emptyBin'].includes(name)) handle(name, (...args) => (engine[name] as (...rest: unknown[]) => unknown)(...args))
   }
   handle('updateSettings', updateSettings)
+  handle('deleteForever', (ids: string[]) => untilDone(pickup!.deleteWithFiles(ids, () => engine.deleteForever(ids))))
+  handle('emptyBin', () => untilDone(pickup!.deleteWithFiles('all', () => engine.emptyBin())))
   handle('signInToAi', async (provider: SignInProvider) => {
     const settings = await engine.signInToAi(provider)
     showLibrary()
@@ -404,6 +407,7 @@ function sealKey(plain: string): Uint8Array {
 }
 
 async function start(): Promise<void> {
+  const startsAtLogin = process.argv.includes(AT_LOGIN) || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin)
   engine = await createEngine({
     dir: join(app.getPath('userData'), 'library'),
     privateAi: readPrivateAi(app.getPath('userData')),
@@ -479,7 +483,7 @@ async function start(): Promise<void> {
   void removeOldCopies(copiesFolder())
   void removeOldCopies(sentFolder(), SENT_KEPT_FOR_DAYS)
   await connect.start().catch((error) => console.error('Browsers and agents can not connect:', plainMessage(error)))
-  showLibrary()
+  if (!startsAtLogin || !settings.hasFinishedSetup) showLibrary()
   void updates?.start().catch((error) => console.error('Updates can not be checked:', plainMessage(error)))
   const taken = shortcuts.problems.map((name) => settings[name]).join()
   if (taken && taken !== memory.current.toldTaken) capture.tellTakenShortcut(settings[shortcuts.problems[0]])

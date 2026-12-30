@@ -147,7 +147,9 @@ test('bringing in stops and goes on where it was', async () => {
   let saves = 0
   const { pickup } = pickupWith({
     engine: {
-      findSame: engine.findSame, moveToTop: engine.moveToTop, putOnDisk: engine.putOnDisk,
+      findSame: engine.findSame,
+      binnedSizes: engine.binnedSizes,
+      moveToTop: engine.moveToTop, putOnDisk: engine.putOnDisk,
       async save(input) {
         if (++saves === 4) await gate.promise
         return engine.save(input)
@@ -174,6 +176,7 @@ test('a file goes to the Trash only when its save is on the disk', async () => {
   const { pickup } = pickupWith({
     engine: {
       findSame: engine.findSame,
+      binnedSizes: engine.binnedSizes,
       moveToTop: engine.moveToTop,
       async save(input) {
         if (isDiskFull) throw new Error('The disk is full.')
@@ -310,4 +313,41 @@ test('closing ends while the folder is watched and while old ones come in', asyn
   await new Promise((resolve) => setTimeout(resolve, 60))
   expect(await saved()).toHaveLength(kept)
   expect(kept).toBeLessThan(20)
+})
+
+test('deleting a screenshot for good moves its file to the Trash, and only that file', async () => {
+  const { pickup, trash } = pickupWith()
+  pickup.apply(on)
+  await isReady(pickup)
+  const paths = [1, 2, 3, 4].map((shade) => put(`Screenshot 2026-12-28 at 4.43.0${shade} PM.png`, png(shade)))
+  put('Holiday.png', png(1))
+  await eventually(async () => (await saved()).length === 4)
+  const idOf = async (shade: number) => (await engine.findSame(png(shade)))!.id
+  const [first, second, third] = [await idOf(1), await idOf(2), await idOf(3)]
+  await engine.moveToBin([first, second, third])
+  await pickup.deleteWithFiles([first], () => engine.deleteForever([first]))
+  expect(trash.mock.calls).toEqual([[paths[0]]])
+  writeFileSync(paths[1], png(9))
+  await pickup.deleteWithFiles('all', () => engine.emptyBin())
+  expect(trash.mock.calls).toEqual([[paths[0]], [paths[2]]])
+  expect(readdirSync(folder).sort()).toEqual(['Holiday.png', 'Screenshot 2026-12-28 at 4.43.02 PM.png', 'Screenshot 2026-12-28 at 4.43.04 PM.png'])
+})
+
+test('files stay when the items could not be deleted, when a copy is still in the library, and while it is off', async () => {
+  const { pickup, trash, folderAsked } = pickupWith()
+  pickup.apply(on)
+  await isReady(pickup)
+  put('Screenshot 2026-12-28 at 4.43.01 PM.png', png(1))
+  await eventually(async () => (await saved()).length === 1)
+  const [{ id }] = await saved()
+  await engine.moveToBin([id])
+  await expect(pickup.deleteWithFiles([id], async () => { throw new Error('The disk is full.') })).rejects.toThrow('The disk is full.')
+  await engine.save({ kind: 'image', bytes: png(1) })
+  await pickup.deleteWithFiles('all', () => engine.emptyBin())
+  await engine.moveToBin((await saved()).map((item) => item.id))
+  pickup.apply(off)
+  folderAsked.mockClear()
+  await pickup.deleteWithFiles('all', () => engine.emptyBin())
+  expect(folderAsked).not.toHaveBeenCalled()
+  expect(trash).not.toHaveBeenCalled()
 })

@@ -36,6 +36,7 @@ export function createPickup(options: Options): ScreenshotPickup {
     finder: new ScreenshotFinder(markReader(places.platform, run)),
     engine: {
       findSame: engine.findSame,
+      binnedSizes: engine.binnedSizes,
       moveToTop: engine.moveToTop,
       putOnDisk: engine.putOnDisk,
       async save(input) {
