@@ -1,10 +1,11 @@
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi, type Mock } from 'vitest'
 import { linuxInstaller, windowsInstaller, type Run } from '../../src/main/updates/install'
-import { macInstaller, swapFolders } from '../../src/main/updates/mac'
+import { macInstaller, openOnMac, swapFolders } from '../../src/main/updates/mac'
 
 let dir: string
 let bundle: string
@@ -57,6 +58,25 @@ test('a Mac app that can not be opened again is put back', async () => {
   await installer.prepare('/download.zip', '0.1.3')
   await expect(installer.finish()).rejects.toThrow('no shell')
   expect(versionIn(bundle)).toBe('old')
+})
+
+const starts = 'rm -rf "$OLD"'
+test.each([
+  { macOS: 'refuses twice, then starts it', answers: ['exit 1', 'exit 1', starts], stays: 'new', asked: 3 },
+  { macOS: 'says it refused, but starts it', answers: [`${starts}; exit 1`], stays: 'new', asked: 1 },
+  { macOS: 'says it started, but starts nothing', answers: ['exit 0', starts], stays: 'new', asked: 2 },
+  { macOS: 'always refuses', answers: ['exit 1', 'exit 1', 'exit 1', starts], stays: 'old', asked: 4 }
+])('after an update macOS $macOS', ({ answers, stays, asked }) => {
+  const [old, open, count] = ['old.app', 'open', 'count'].map((name) => join(dir, name))
+  makeFolder(old, 'old')
+  makeFolder(bundle, 'new')
+  writeFileSync(count, '')
+  const cases = answers.map((answer, at) => `${at + 1}) ${answer};;`).join('\n')
+  writeFileSync(open, `#!/bin/sh\nprintf x >> "$COUNT"\ncase $(wc -c < "$COUNT" | tr -d ' ') in\n${cases}\nesac\n`, { mode: 0o755 })
+  const { pid: ended } = spawnSync('true')
+  spawnSync('/bin/sh', ['-c', openOnMac, 'crumbs-update', String(ended), bundle, old, open, '0', '0', '0'], { env: { ...process.env, OLD: old, COUNT: count } })
+  expect(versionIn(bundle)).toBe(stays)
+  expect(readFileSync(count, 'utf8')).toHaveLength(asked)
 })
 
 test.each([{ id: 'com.example.other' }, { version: '0.1.2' }])('a Mac download with %o is refused', async (wrong) => {

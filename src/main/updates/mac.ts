@@ -7,10 +7,21 @@ const BUNDLE_ID = 'ai.tzula.crumbs'
 const QUARANTINE = 'com.apple.quarantine'
 const advice = 'Crumbs can not replace itself in this folder. Open the download, then move Crumbs to Applications.'
 
-const openOnMac = [
+const OPEN = '/usr/bin/open'
+const PAUSES = ['1', '2', '3', '5', '8']
+
+export const openOnMac = [
   waitForExit,
-  'app=$1; old=$2',
-  'if ! /usr/bin/open "$app"; then rm -rf "$app" && mv "$old" "$app" && /usr/bin/open "$app"; fi'
+  'app=$1; old=$2; open=$3; shift 3',
+  'for pause in "$@"; do',
+  '  opened=; "$open" "$app" && opened=yes',
+  '  sleep "$pause"',
+  '  [ -d "$old" ] || exit 0',
+  'done',
+  '[ -z "$opened" ] || exit 0',
+  'mv "$app" "$old.refused" || exit 1',
+  'mv "$old" "$app" || mv "$old.refused" "$app"',
+  '"$open" "$app"'
 ].join('\n')
 
 export async function swapFolders(current: string, next: string, old: string): Promise<void> {
@@ -49,7 +60,7 @@ export function macInstaller(executable: string, remove: Remove, run: Run = runC
     async finish() {
       await swapFolders(bundle, next, old)
       try {
-        await startLater('/bin/sh', ['-c', openOnMac, 'crumbs-update', String(process.pid), bundle, old])
+        await startLater('/bin/sh', ['-c', openOnMac, 'crumbs-update', String(process.pid), bundle, old, OPEN, ...PAUSES])
       } catch (error) {
         await rename(bundle, next)
         await rename(old, bundle)
