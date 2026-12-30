@@ -1,8 +1,8 @@
 import { join } from 'node:path'
-import type { Hello, Line } from '@shared/bridge'
-import type { AgentConnection, ExtensionStatus, Item, SaveInput } from '@shared/types'
+import type { AgentCapabilities, Hello, Line } from '@shared/bridge'
+import type { AgentConnection, ExtensionStatus, Settings } from '@shared/types'
 import { ACCESS_OFF } from '../../bridge/mcp'
-import type { AgentAccess } from '../../bridge/tools'
+import { allowsTool, denied } from '../../bridge/tools'
 import { LibraryDesk, type DeskOptions } from './agent-desk'
 import { AddressTaken, AgentHttp, hashOf, MCP_PATH, newToken } from './agent-http'
 import { Browsers, type BrowserActions } from './browsers'
@@ -19,7 +19,8 @@ export interface ConnectOptions extends Omit<InstallOptions, 'dir' | 'extensionF
   hasSafari: boolean
   engine: DeskOptions['engine']
   actions: BrowserActions
-  saveForAgent(input: SaveInput): Promise<Item>
+  saveForAgent: DeskOptions['engine']['saveForAgent']
+  desktop: Pick<NonNullable<DeskOptions['desktop']>, 'screenPermission' | 'original' | 'show' | 'capture'>
   smallPicture: DeskOptions['smallPicture']
   extensionChanged(status: ExtensionStatus): void
 }
@@ -37,11 +38,14 @@ export class Connect {
   private readonly http: AgentHttp
   private readonly desk: LibraryDesk
   private readonly leaveExtension = new Set<() => void>()
-  private readonly agentLines = new Set<Line>()
-  private access: AgentAccess = 'off'
+  private readonly agentLines = new Map<Line, boolean>()
+  private capabilities: AgentCapabilities = { access: 'off', capture: false }
+  private setup = false
+  private updating = false
+  private stopped = false
   private httpProblem = ''
 
-  constructor(options: ConnectOptions) {
+  constructor(private readonly options: ConnectOptions) {
     const { userData, engine, actions } = options
     const dir = join(userData, 'bridge')
     this.store = new ConnectStore(join(userData, 'connect.json'))
@@ -49,7 +53,13 @@ export class Connect {
     const incoming = join(dir, 'incoming')
     emptyIncoming(incoming)
     this.browsers = new Browsers(actions, incoming, () => options.extensionChanged(this.extensionStatus()))
-    this.desk = new LibraryDesk({ engine, save: options.saveForAgent, smallPicture: options.smallPicture })
+    this.desk = new LibraryDesk({
+      engine, smallPicture: options.smallPicture,
+      desktop: {
+        ...options.desktop, version: options.version, saveForAgent: options.saveForAgent,
+        browserConnected: () => this.browsers.connected.length > 0, unavailable: () => this.unavailable()
+      }
+    })
     this.server = new BridgeServer(this.installation.socket, (hello, leave) => this.welcome(hello, leave))
     this.safari = options.hasSafari ? new SafariLink({
       builtExtension: options.builtSafariExtension, folder: join(userData, 'browser-extension-safari'), store: this.store, welcome: (hello, leave) => this.welcome(hello, leave)
@@ -59,14 +69,19 @@ export class Connect {
 
   async start(): Promise<void> {
     if (!isSupported) return
-    this.access = await this.desk.access()
+    this.capabilities = await this.desk.access()
+    this.setup = (await this.options.engine.settings()).hasFinishedSetup
+    this.announce()
     if (this.store.current.isExtensionOn) {
       this.installation.addExtension()
       await this.safari?.turnOn()
-    } else if (this.access !== 'off') this.installation.refreshBridge()
+    } else if (this.capabilities.access !== 'off') this.installation.refreshBridge()
     await this.server.start()
-    this.installation.announceOpen()
     await this.followHttp()
+  }
+
+  refuseAgents(): void {
+    this.stopped = true
   }
 
   stop(): void {
@@ -100,6 +115,7 @@ export class Connect {
     const { isHttpOn, httpPort, tokenHash } = this.store.current
     return {
       claudeCommand: `claude mcp add --scope user crumbs -- ${inShell(command)}`,
+      antigravityCommand: `agy mcp add --type stdio crumbs ${inShell(command)}`,
       codexCommand: `codex mcp add crumbs -- ${inShell(command)}`,
       config: JSON.stringify({ mcpServers: { crumbs: isWindows ? { command: 'cmd', args: ['/c', command] } : { command, args: [] } } }, null, 2),
       http: { isOn: isHttpOn, address: `http://127.0.0.1:${httpPort}${MCP_PATH}`, hasToken: tokenHash !== '', problem: this.httpProblem }
@@ -107,7 +123,7 @@ export class Connect {
   }
 
   async setAgentHttpOn(isOn: boolean): Promise<AgentConnection> {
-    if (isOn && this.access === 'off') throw new Error('Let agents use Crumbs first.')
+    if (isOn && this.capabilities.access === 'off') throw new Error('Let agents use Crumbs first.')
     await this.store.change({ isHttpOn: isOn })
     await this.followHttp()
     return this.agentConnection()
@@ -127,18 +143,39 @@ export class Connect {
     return this.agentConnection()
   }
 
-  async accessChanged(access: AgentAccess): Promise<void> {
-    if (!isSupported || access === this.access) return
-    this.access = access
-    if (access !== 'off') this.installation.refreshBridge()
-    for (const line of this.agentLines) line.tell('access', access)
+  private unavailable(): string {
+    if (this.capabilities.access === 'off') return ACCESS_OFF
+    if (!this.setup) return 'Open Crumbs and finish setup before using agents.'
+    if (this.updating) return 'Crumbs is installing an update. Try again after it reopens.'
+    return this.stopped ? 'Crumbs is closing. Try again in a moment.' : ''
+  }
+
+  private announce(): void {
+    const reason = this.unavailable()
+    this.installation.announceOpen({ ...this.capabilities, wake: !reason, reason: reason || undefined })
+  }
+
+  installing(updating: boolean): void {
+    if (this.updating === updating) return
+    this.updating = updating
+    this.announce()
+  }
+
+  async accessChanged({ agentAccess: access, agentCapture: capture, hasFinishedSetup }: Settings): Promise<void> {
+    if (!isSupported || (access === this.capabilities.access && capture === this.capabilities.capture && this.setup === hasFinishedSetup)) return
+    const enabling = this.capabilities.access === 'off' && access !== 'off'
+    this.capabilities = { access, capture }
+    this.setup = hasFinishedSetup
+    this.announce()
+    if (enabling) this.installation.refreshBridge()
+    for (const [line, modern] of this.agentLines) line.tell('access', this.greeting(modern))
     await this.followHttp()
   }
 
   private async followHttp(): Promise<void> {
     const { isHttpOn, httpPort, tokenHash } = this.store.current
     this.httpProblem = ''
-    if (!isHttpOn || this.access === 'off') return this.http.stop()
+    if (!isHttpOn || this.capabilities.access === 'off') return this.http.stop()
     try {
       const port = await this.http.start(httpPort, !tokenHash)
       if (port !== httpPort) await this.store.change({ httpPort: port })
@@ -149,7 +186,7 @@ export class Connect {
   }
 
   private welcome(hello: Hello, leave: () => void): Guest {
-    return hello.role === 'extension' ? this.welcomeExtension(hello, leave) : this.welcomeAgent()
+    return hello.role === 'extension' ? this.welcomeExtension(hello, leave) : this.welcomeAgent(hello.version === 2)
   }
 
   private welcomeExtension(hello: Extract<Hello, { role: 'extension' }>, leave: () => void): Guest {
@@ -168,19 +205,25 @@ export class Connect {
     }
   }
 
-  private welcomeAgent(): Guest {
+  private greeting(modern: boolean) {
+    const { access } = this.capabilities
+    return modern ? this.capabilities : access === 'organise' ? 'read-and-save' : access
+  }
+
+  private welcomeAgent(modern: boolean): Guest {
     let agentLine: Line | undefined
     return {
-      greeting: this.access,
+      greeting: this.greeting(modern),
       handlers: {
         call: ({ tool, args, agent }: { tool: string; args: Record<string, unknown>; agent: string }) => {
-          if (this.access === 'off') throw new Error(ACCESS_OFF)
+          if (!modern && !['get', 'find', 'describe_style', 'save'].includes(tool)) throw new Error(denied(tool))
+          if (!allowsTool(this.capabilities, tool)) throw new Error(this.capabilities.access === 'off' ? ACCESS_OFF : denied(tool))
           return this.desk.call(tool, args, agent)
         }
       },
       joined: (line) => {
         agentLine = line
-        this.agentLines.add(line)
+        this.agentLines.set(line, modern)
       },
       left: () => {
         if (agentLine) this.agentLines.delete(agentLine)

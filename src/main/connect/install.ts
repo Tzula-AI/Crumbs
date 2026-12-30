@@ -27,6 +27,7 @@ const launcherName = (name: string) => (isWindows ? `${name}.cmd` : name)
 
 export class Installation {
   private isExtensionOn = false
+  private agent?: BridgePlace['agent']
   private readonly known: KnownBrowsers
 
   constructor(private readonly options: InstallOptions) {
@@ -84,14 +85,15 @@ export class Installation {
     for (const folder of this.known.everyHostFolder()) rmSync(join(folder, HOST_FILE), { force: true })
   }
 
-  announceOpen(): void {
+  announceOpen(agent: BridgePlace['agent']): void {
+    this.agent = agent
     this.writePlace()
   }
 
   private writePlace(): void {
     const { dir, open } = this.options
     const path = join(dir, 'place.json')
-    writeFileSync(`${path}.new`, JSON.stringify({ socket: this.socket, isExtensionOn: this.isExtensionOn, open } satisfies BridgePlace), { mode: 0o600 })
+    writeFileSync(`${path}.new`, JSON.stringify({ socket: this.socket, isExtensionOn: this.isExtensionOn, agent: this.agent, open } satisfies BridgePlace), { mode: 0o600 })
     renameSync(`${path}.new`, path)
   }
 

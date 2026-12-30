@@ -212,7 +212,8 @@ export interface Settings {
   showButton: boolean
   playsSound: boolean
   openAtLogin: boolean
-  agentAccess: 'off' | 'read' | 'read-and-save'
+  agentAccess: 'off' | 'read' | 'read-and-save' | 'organise'
+  agentCapture: boolean
   hasFinishedSetup: boolean
   localSearch: 'off' | 'downloading' | 'on'
   theme: 'system' | 'light' | 'dark'
@@ -262,9 +263,18 @@ export interface ExtensionStatus {
   connected: { browser: string; canReadPages: boolean }[]
 }
 
+export interface AgentActivity {
+  id: string
+  agent: string
+  text: string
+  at: number
+  isUndone: boolean
+}
+
 export interface AgentConnection {
   claudeCommand: string
   codexCommand: string
+  antigravityCommand: string
   config: string
   http: { isOn: boolean; address: string; hasToken: boolean; problem: string }
 }
@@ -307,6 +317,8 @@ export interface CrumbsApi extends UpdatesApi {
   restoreFromBin(ids: string[]): Promise<void>
   deleteForever(ids: string[]): Promise<void>
   emptyBin(): Promise<void>
+  agentActivity(): Promise<AgentActivity[]>
+  undoAgentChange(id: string): Promise<void>
   addPages(id: string, pictures: Uint8Array[]): Promise<Item>
   retryAi(id: string): Promise<void>
 

@@ -1,4 +1,4 @@
-import type { AgentConnection, Answer, Board, BoardDetail, BrowserFound, ComponentDetails, CrumbsApi, ExtensionStatus, HexColor, Item, ItemType, Page, PermissionState, Placement, Query, SaveInput, ScreenshotStatus, Settings, Style, StyleSuggestion } from '@shared/types'
+import type { AgentActivity, AgentConnection, Answer, Board, BoardDetail, BrowserFound, ComponentDetails, CrumbsApi, ExtensionStatus, HexColor, Item, ItemType, Page, PermissionState, Placement, Query, SaveInput, ScreenshotStatus, Settings, Style, StyleSuggestion } from '@shared/types'
 import type { CaptureApi } from '@shared/capture'
 import { providerPresets, type SignInProvider } from '@shared/providers'
 import { readSound, readVideo } from '@shared/media-details'
@@ -216,7 +216,7 @@ let settings: Settings = {
   aiBaseUrl: providerPresets.openai.baseUrl, aiModel: providerPresets.openai.model, embedModel: providerPresets.openai.embedModel,
   hasKey: !unset && !scenario.has('private') && !scenario.has('signedin') && !scenario.has('signedout'),
   shortcutCapture: 'CommandOrControl+Shift+1', shortcutSearch: 'Alt+Shift+F', shortcutCopied: 'CommandOrControl+Shift+2',
-  showButton: true, playsSound: true, openAtLogin: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system',
+  showButton: true, playsSound: true, openAtLogin: false, agentCapture: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system',
   addsScreenshots: scenario.has('screenshots'), trashesScreenshots: false
 }
 
@@ -242,8 +242,13 @@ let extension: ExtensionStatus = {
   isOn: scenario.has('extension'), isSupported: !scenario.has('noextension'), paths: { chromium: `${home}/browser-extension`, firefox: `${home}/browser-extension-firefox/crumbs.xpi`, safari: `${home}/browser-extension-safari` }, browsersFound: scenario.has('nobrowser') ? [] : browsersHere,
   connected: scenario.has('extension') ? connectedHere : []
 }
+let agentActivity: AgentActivity[] = scenario.has('agents') ? [
+  { id: 'a3', agent: 'Claude Code', text: 'Added 6 things to Posters', at: Date.now() - 4 * 60_000, isUndone: false },
+  { id: 'a2', agent: 'Codex', text: 'Saved Warm lamp study', at: Date.now() - 50 * 60_000, isUndone: true },
+  { id: 'a1', agent: 'Antigravity', text: 'Moved 2 things to the bin', at: Date.now() - 26 * 3_600_000, isUndone: false }
+] : []
 let agents: AgentConnection = {
-  claudeCommand: 'claude mcp add crumbs -- crumbs-agent', codexCommand: 'codex mcp add crumbs -- crumbs-agent',
+  claudeCommand: 'claude mcp add crumbs -- crumbs-agent', codexCommand: 'codex mcp add crumbs -- crumbs-agent', antigravityCommand: 'agy mcp add --type stdio crumbs crumbs-agent',
   config: JSON.stringify({ mcpServers: { crumbs: { command: 'crumbs-agent' } } }, null, 2),
   http: { isOn: false, address: 'http://192.168.1.24:4317/mcp', hasToken: false, problem: '' }
 }
@@ -696,6 +701,11 @@ const api: CrumbsApi = {
   async showExtensionFolder(kind) { Object.assign(window, { __crumbsOpened: extension.paths[kind] }) },
   onExtensionChange(cb) { extensionListeners.add(cb); return () => { extensionListeners.delete(cb) } },
 
+  async agentActivity() { return agentActivity },
+  async undoAgentChange(id) {
+    agentActivity = agentActivity.map(change => change.id === id ? { ...change, isUndone: true } : change)
+    changed()
+  },
   async agentConnection() { return agents },
   async setAgentHttpOn(isOn) {
     agents = { ...agents, http: { ...agents.http, isOn } }

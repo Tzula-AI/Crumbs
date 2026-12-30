@@ -36,14 +36,17 @@ interface ChangesParts {
 
 const maxNoteLength = 5000
 const fields: readonly Field[] = ['title', 'note', 'tags']
-const things = (count: number) => (count === 1 ? '1 thing' : `${count} things`)
+export const things = (count: number) => (count === 1 ? '1 thing' : `${count} things`)
 const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other)
 
 export class LibraryChanges {
   constructor(private readonly parts: ChangesParts) {}
 
   add(kind: GroupKind, name: string, itemIds: readonly string[]): ChangeRecord | null {
-    const known = this.groupNamed(kind, name)
+    return this.addResolved(kind, name, itemIds, this.groupNamed(kind, name))
+  }
+
+  addResolved(kind: GroupKind, name: string, itemIds: readonly string[], known: ChatSubject | null): ChangeRecord | null {
     const groups = this.groupsOf(kind)
     if (!known) {
       const made = groups.create(name, itemIds)
@@ -183,7 +186,7 @@ function callFor(change: Change, nameOf: (itemId: string) => string): Pick<PastC
   return { name: change.what === 'added' ? 'add_to_group' : 'remove_from_group', input: { kind, name, items: change.itemIds.map(nameOf) } }
 }
 
-function sentence(change: Change): string {
+export function sentence(change: Change): string {
   if (change.what === 'edited') {
     const changed = fields.filter((field) => change.edits.some(({ after }) => field in after))
     return `Changed the ${changed.join(' and ')} of ${things(change.edits.length)}`

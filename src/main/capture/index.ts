@@ -8,6 +8,7 @@ import type { Engine } from '../engine/contract'
 import { pageOfWindow, readFrontPage, readPlayingSong, type FrontPage } from '../desktop-context'
 import { centerOf, contains, encloses, intersection, keepInside, moved, rectAround, roundPoint, toPixels } from '../geometry'
 import { askForScreenPermission, mayCaptureScreen, screenSource, shootDisplay } from '../screenshot'
+import { captureForAgent, TWO_FRAMES_MS } from './agent'
 import type { BrowserLink, PageMedia } from './browser-link'
 import type { Copied } from '../copied'
 import { DetectedParts } from './detected-source'
@@ -20,7 +21,7 @@ import { keepDraft, markPrivate, startNote } from './note'
 import { Parts } from './parts'
 import { findVanished } from './vanished'
 import { crop, encode, thumbOf, unavailable, type ScreenPicture } from './picture'
-import { DOCK, dockPlace, PILL_ABOVE_BOTTOM, recorderPlace } from './places'
+import { DOCK, dockPlace, PILL_ABOVE_BOTTOM, recorderPlace, toScreenPoints } from './places'
 import { readMediaIn } from './read-media'
 import { RecentSaves } from './recent-saves'
 import { Surface, type SurfaceName } from './surfaces'
@@ -28,7 +29,6 @@ import { WindowParts } from './window-source'
 import { closeDesktop, isX11Session, nudgePointer } from './x11/desktop'
 
 const BUTTON = 72
-const TWO_FRAMES_MS = 40
 const FLIGHT_MS = 520
 const RECORDING_LIMIT_MS = 60_000
 const FRONT_PAGE_DEADLINE_MS = 1500
@@ -104,11 +104,7 @@ export class Capture {
 
     this.windowParts = new WindowParts({
       ownWindowIds: () => new Set([this.button, this.overlay, this.dock].flatMap(({ nativeId }) => nativeId ?? [])),
-      toScreenPoints: (pixels) => {
-        const corner = screen.screenToDipPoint({ x: pixels.x, y: pixels.y })
-        const { scaleFactor } = screen.getDisplayNearestPoint(corner)
-        return { ...corner, width: pixels.width / scaleFactor, height: pixels.height / scaleFactor }
-      }
+      toScreenPoints
     })
     this.detectedParts = new DetectedParts(() => this.openingPicture)
     this.parts = new Parts([options.browsers.parts, this.detectedParts, this.windowParts])
@@ -138,6 +134,22 @@ export class Capture {
   setButtonVisible(isVisible: boolean): void {
     this.showsButton = isVisible
     if (this.stage === 'resting') this.revealButton()
+  }
+
+  async forAgent(target: 'screen' | 'window', area?: Rect): Promise<Uint8Array> {
+    const busy = this.stage !== 'resting' || !!this.pages || !!this.note || !!this.recording || this.isQuitting || this.isReadingCopied || this.mediaBeingSaved > 0
+    if (!busy) this.stage = 'taking'
+    try {
+      const bytes = await captureForAgent(target, area, busy, [this.button, this.overlay, this.dock])
+      this.playTaken()
+      return bytes
+    } finally {
+      if (!busy && !this.isQuitting) {
+        this.stage = 'resting'
+        this.revealButton()
+        this.showWaitingProblem()
+      }
+    }
   }
 
   async open(mode: PickMode = 'part'): Promise<void> {

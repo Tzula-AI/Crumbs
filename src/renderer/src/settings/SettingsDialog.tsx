@@ -18,13 +18,20 @@ import { useScreenPermission } from '@/library/FirstRun'
 import { ModelPicker } from '@/setup/ModelPicker'
 import { ACCOUNT_WORDS, KeyForm, SERVICES, ServiceList, ServiceLogo, serviceName, signsIn, useSignIn } from '@/setup/ai'
 import { sizeText } from '@/ui/format'
+import { AgentActivity } from './AgentActivity'
 import { AgentDetails, BrowserExtension } from './Connections'
 import { Screenshots } from './Screenshots'
 import { Updates } from './Updates'
 import styles from './SettingsDialog.module.css'
 
 const THEMES = [{ value: 'system', label: 'Match system' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]
-const AGENT_ACCESS = [{ value: 'off', label: 'Off' }, { value: 'read', label: 'Read' }, { value: 'read-and-save', label: 'Read and save' }]
+const AGENT_ACCESS = [{ value: 'off', label: 'Off' }, { value: 'read', label: 'Read' }, { value: 'read-and-save', label: 'Save' }, { value: 'organise', label: 'Organise' }]
+const AGENTS_MAY: Record<Settings['agentAccess'], string> = {
+  off: 'Let Claude, Codex, Antigravity and other agents use Crumbs, also while its window is closed.',
+  read: 'Agents can search and look at what you saved. They never see private saves.',
+  'read-and-save': 'Agents can also save new things. They never see private saves.',
+  organise: 'Agents can also change titles, notes, tags and groups, and move things to the bin. They never see private saves, and cannot empty the bin.'
+}
 const SHORTCUTS = [
   { key: 'shortcutCapture', label: 'Capture', fallback: 'CommandOrControl+Shift+1' },
   { key: 'shortcutSearch', label: 'Search Crumbs', fallback: 'Alt+Shift+F' },
@@ -276,7 +283,10 @@ function SettingsBody({ settings }: { settings: Settings }) {
       <div className={styles.row}><span>Access to your library</span>
         <SegmentedControl label="Agent access" options={AGENT_ACCESS} value={settings.agentAccess} onValueChange={agentAccess => save({ agentAccess: agentAccess as Settings['agentAccess'] })} />
       </div>
+      <p className={styles.plain}>{AGENTS_MAY[settings.agentAccess]}</p>
+      {(settings.agentAccess === 'read-and-save' || settings.agentAccess === 'organise') && <Switch label="Let agents take screenshots" checked={settings.agentCapture} onCheckedChange={agentCapture => save({ agentCapture })} />}
       {settings.agentAccess !== 'off' && <AgentDetails />}
+      <AgentActivity />
     </section>
 
     <Storage />

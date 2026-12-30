@@ -65,7 +65,7 @@ export class AgentHttp {
     if (!this.isAllowed(request.headers.authorization)) return refuse(401, 'A valid token is needed.', { 'WWW-Authenticate': 'Bearer' })
     if (request.method !== 'POST') return reply(405, undefined, { Allow: 'POST' })
     if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return refuse(415, 'Send JSON.')
-    if ((await this.options.desk.access()) === 'off') return refuse(403, ACCESS_OFF)
+    if ((await this.options.desk.access()).access === 'off') return refuse(403, ACCESS_OFF)
 
     const body = await readBody(request)
     if (body === null) return refuse(413, 'This message is too large.', { Connection: 'close' })
@@ -91,7 +91,7 @@ export class AgentHttp {
     const isStarting = !isModern && message?.['method'] === 'initialize'
     const session = isModern || isStarting ? '' : header(request, 'mcp-session-id')
     if (session && !this.agents.has(session)) return reply(404, failure(id, errorCodes.invalidRequest, 'This session has ended.'))
-    const server = new McpServer(this.options.desk, { version: this.options.version, announcesChanges: false, agent: this.agents.get(session) })
+    const server = new McpServer(this.options.desk, { version: this.options.version, announcesChanges: false, transport: 'http', agent: this.agents.get(session) })
     const answer = await server.answer(message)
     if (!answer) return reply(202)
     reply(statusOf(answer, isModern), answer, isStarting && answer.result ? { 'Mcp-Session-Id': this.remember(server.agent) } : undefined)

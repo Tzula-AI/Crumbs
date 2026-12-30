@@ -20,3 +20,9 @@ export function recorderPlace(region: Rect | null, { workArea }: Display): { bou
   const other = screen.getAllDisplays().find((display) => !intersection(display.bounds, region))
   return { bounds: atBottomOf(other?.workArea ?? workArea), isInsideRegion: !other }
 }
+
+export function toScreenPoints(pixels: Rect): Rect {
+  const corner = screen.screenToDipPoint({ x: pixels.x, y: pixels.y })
+  const { scaleFactor } = screen.getDisplayNearestPoint(corner)
+  return { ...corner, width: pixels.width / scaleFactor, height: pixels.height / scaleFactor }
+}

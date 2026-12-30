@@ -4,7 +4,8 @@ import {
   app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, session, shell, Tray, type NativeImage
 } from 'electron'
 import { createReadStream, readFileSync } from 'node:fs'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
+import { AGENT_BACKGROUND } from '@shared/bridge'
 import { connectMethods, dataMethods, type Reply } from '@shared/ipc'
 import type { SignInProvider } from '@shared/providers'
 import { updateMethods } from '@shared/updates'
@@ -38,6 +39,7 @@ const LAST_STEP_MS = 1500
 const PAGE_SAVE_LIMIT_MS = 2000
 const SENT_KEPT_FOR_DAYS = 30
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
+const agentBackground = process.argv.includes(AGENT_BACKGROUND)
 const AT_LOGIN = '--at-login'
 const FOLDERS_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 
@@ -161,7 +163,7 @@ async function updateSettings(patch: SettingsPatch): Promise<Settings> {
   const before = await engine.settings()
   const after = await engine.updateSettings(patch)
   applySettings(after)
-  await connect.accessChanged(after.agentAccess)
+  await connect.accessChanged(after)
   const changed = shortcutNames.filter((key) => after[key] && after[key] !== before[key])
   const taken = changed.filter((key) => shortcuts.problems.includes(key))
   if (taken.length) {
@@ -236,13 +238,14 @@ const surfacePages = () => session.fromPartition('surfaces')
 const dockPages = () => session.fromPartition('dock')
 const ownPages = () => [session.defaultSession, surfacePages(), dockPages()]
 const copiesFolder = () => join(app.getPath('userData'), 'opened')
+const originalsFolder = () => join(app.getPath('userData'), 'agent-originals')
 const sentFolder = () => join(app.getPath('userData'), 'sent-to-agents')
 
-async function originalOf(id: string): Promise<string> {
+async function originalOf(id: string, folder = copiesFolder()): Promise<string> {
   const item = await engine.get(id)
   const file = engine.mediaFile('media', id) ?? engine.mediaFile('item', id)
   if (!item || !file) throw new Error('This has no file.')
-  return copyWithOriginalName(copiesFolder(), item, file.path)
+  return copyWithOriginalName(folder, item, file.path)
 }
 
 function serveMedia(): void {
@@ -395,6 +398,7 @@ function connectPages(): void {
 
 function connectUpdates(): void {
   const created = createUpdates((status) => {
+    connect.installing(status.state === 'installing')
     if (!quitting && library && !library.isDestroyed()) library.webContents.send('update:changed', status)
   })
   updates = created
@@ -481,9 +485,11 @@ async function start(): Promise<void> {
     pickup?.look()
   })
   void removeOldCopies(copiesFolder())
+  void removeOldCopies(originalsFolder())
   void removeOldCopies(sentFolder(), SENT_KEPT_FOR_DAYS)
   await connect.start().catch((error) => console.error('Browsers and agents can not connect:', plainMessage(error)))
-  if (!startsAtLogin || !settings.hasFinishedSetup) showLibrary()
+  if (!agentBackground && (!startsAtLogin || !settings.hasFinishedSetup)) showLibrary()
+  app.on('activate', reopen)
   void updates?.start().catch((error) => console.error('Updates can not be checked:', plainMessage(error)))
   const taken = shortcuts.problems.map((name) => settings[name]).join()
   if (taken && taken !== memory.current.toldTaken) capture.tellTakenShortcut(settings[shortcuts.problems[0]])
@@ -492,6 +498,7 @@ async function start(): Promise<void> {
 
 function createConnect(): Connect {
   const userData = app.getPath('userData')
+  const otherData = process.env['CRUMBS_USER_DATA']
   const runtime = process.env['APPIMAGE'] ?? process.execPath
   const macBundle = process.platform === 'darwin' && app.isPackaged ? process.execPath.replace(/\/Contents\/MacOS\/[^/]+$/, '') : ''
   return new Connect({
@@ -506,10 +513,20 @@ function createConnect(): Connect {
     runtime,
     open: {
       command: macBundle ? '/usr/bin/open' : runtime,
-      args: macBundle ? ['-a', macBundle] : [...(app.isPackaged ? [] : [app.getAppPath()]), ...(app.commandLine.hasSwitch('no-sandbox') ? ['--no-sandbox'] : [])],
-      env: process.env['CRUMBS_USER_DATA'] ? { CRUMBS_USER_DATA: process.env['CRUMBS_USER_DATA'] } : {}
+      args: macBundle ? [...(otherData ? ['--env', `CRUMBS_USER_DATA=${otherData}`] : []), '-a', macBundle] : [...(app.isPackaged ? [] : [app.getAppPath()]), ...(app.commandLine.hasSwitch('no-sandbox') ? ['--no-sandbox'] : [])],
+      env: otherData ? { CRUMBS_USER_DATA: otherData } : {}
     },
-    saveForAgent: (input) => untilDone(engine.save(input)),
+    saveForAgent: (agent, input) => untilDone(engine.saveForAgent(agent, input)),
+    desktop: {
+      screenPermission,
+      original: async (id) => {
+        const copy = await originalOf(id, originalsFolder())
+        await chmod(copy, 0o400)
+        return copy
+      },
+      show: (id) => id ? navigate({ view: 'item', id }) : showLibrary(),
+      capture: (target, area) => untilDone(capture.forAgent(target, area))
+    },
     smallPicture: async (id) => {
       const file = engine.mediaFile('item', id)
       const small = file && (await readFile(file.path).then(smallJpeg, () => null))
@@ -558,10 +575,11 @@ async function settle(): Promise<void> {
   while (workInProgress.size) await Promise.allSettled([...workInProgress])
 }
 
-if (!app.requestSingleInstanceLock()) app.quit()
+if (!app.requestSingleInstanceLock({ agentBackground })) app.quit()
 else {
-  app.on('second-instance', reopen)
-  app.on('activate', reopen)
+  app.on('second-instance', (_event, _argv, _cwd, started) => {
+    if (!(started as { agentBackground: boolean } | undefined)?.agentBackground) reopen()
+  })
   app.on('did-become-active', () => { if (capture?.isPointerOnButton() && !library?.isFullScreen()) library?.hide() })
   app.on('window-all-closed', () => {})
   app.on('before-quit', (event) => {
@@ -569,6 +587,7 @@ else {
     event.preventDefault()
     if (quitting) return
     quitting = true
+    connect?.refuseAgents()
     capture?.finishForQuit()
     void untilDone(finishEdits(library))
     if (pickup) void untilDone(pickup.close())
@@ -577,7 +596,7 @@ else {
     void Promise.race([finished, deadline]).then(async () => {
       const reopens = updates ? await updates.finish(opensAgain) : opensAgain
       isSettled = true
-      if (reopens) app.relaunch()
+      if (reopens) app.relaunch({ args: process.argv.slice(1).filter((word) => word !== AGENT_BACKGROUND && word !== AT_LOGIN) })
       setTimeout(() => app.exit(0), LAST_STEP_MS)
       capture?.destroy()
       for (const window of BrowserWindow.getAllWindows()) window.destroy()

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { connect as dial } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -24,7 +24,8 @@ beforeEach(async () => {
   for (const file of ['bridge/host.cjs', 'bridge/agent.cjs', 'extension/manifest.json', 'firefox/crumbs.xpi']) writeFileSync(join(home, file), '')
   connect = new Connect({
     userData: join(home, 'data'), engine, builtBridge: join(home, 'bridge'), builtExtension: join(home, 'extension'), builtSafariExtension: join(home, 'extension'), hasSafari: true, builtFirefox: join(home, 'firefox'), version: '1', runtime: '/bin/true', homes: { main: join(home, 'config'), other: home },
-    open: { command: '/bin/true', args: [], env: {} }, saveForAgent: (input) => engine.save(input), smallPicture: async () => null, extensionChanged: () => {},
+    open: { command: '/bin/true', args: [], env: {} }, saveForAgent: (agent, input) => engine.saveForAgent(agent, input), smallPicture: async () => null, extensionChanged: () => {},
+    desktop: { screenPermission: () => 'not-needed', original: async () => '', show: () => {}, capture: async () => fakePng(40, 30) },
     actions: { library: engine, coverOf: (id: string) => `cover of ${id}` } as unknown as BrowserActions
   })
 })
@@ -74,4 +75,31 @@ test('an address agents already use is never swapped for another', async () => {
   } finally {
     await release()
   }
+})
+
+test('setup, access, capture, extension and update changes reach live and sleeping agents', async () => {
+  await engine.updateSettings({ agentAccess: 'organise', hasFinishedSetup: false })
+  await connect.start()
+  const place = () => JSON.parse(readFileSync(join(home, 'data/bridge/place.json'), 'utf8')).agent
+  expect(place()).toMatchObject({ access: 'organise', capture: false, wake: false, reason: expect.stringContaining('setup') })
+  expect(connect.agentConnection().antigravityCommand).toContain('agy mcp add --type stdio crumbs ')
+  const socket = dial(join(home, 'data/bridge/app.sock'))
+  const received = Promise.withResolvers<unknown>()
+  const line = new Line({ send: (message) => void socket.write(frame(message)) }, { access: received.resolve })
+  const reader = new FrameReader((body) => line.receive(JSON.parse(body.toString())))
+  socket.on('data', (bytes: Buffer) => reader.push(bytes))
+  expect(await line.ask('hello', { role: 'agent', version: 2 })).toEqual({ access: 'organise', capture: false })
+  await connect.accessChanged(await engine.updateSettings({ hasFinishedSetup: true, agentCapture: true }))
+  expect(await received.promise).toEqual({ access: 'organise', capture: true })
+  await connect.setExtensionOn(true)
+  await connect.setExtensionOn(false)
+  expect(place()).toEqual({ access: 'organise', capture: true, wake: true })
+  connect.installing(true)
+  expect(place()).toMatchObject({ wake: false, reason: expect.stringContaining('update') })
+  expect(await line.ask('call', { tool: 'status', args: {}, agent: 'test' })).toMatchObject({ isError: true })
+  connect.installing(false)
+  expect(place().wake).toBe(true)
+  await connect.accessChanged(await engine.updateSettings({ agentAccess: 'off' }))
+  expect(place()).toMatchObject({ access: 'off', wake: false })
+  socket.destroy()
 })

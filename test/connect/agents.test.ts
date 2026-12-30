@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Item } from '@shared/types'
 import { ACCESS_OFF, McpServer, MODERN_VERSION } from '../../src/bridge/mcp'
 import { LibraryDesk } from '../../src/main/connect/agent-desk'
@@ -19,7 +19,7 @@ beforeEach(async () => {
   space = testSpace()
   engine = await space.open()
   await engine.updateSettings({ agentAccess: 'read' })
-  desk = new LibraryDesk({ engine, save: (input) => engine.save(input), smallPicture: async () => picture })
+  desk = new LibraryDesk({ engine, smallPicture: async () => picture })
   server = new McpServer(desk, { version: '1', announcesChanges: false })
   const board = await engine.createBoard('Posters')
   const save = (title: string, isPrivate = false) => engine.save({ kind: 'image', title, isPrivate, boardId: board.id, bytes: fakePng(40, 30, isPrivate ? [[255, 0, 0]] : [[0, 0, 255]]) })
@@ -46,7 +46,7 @@ test('a legacy client shakes hands, lists tools and pings', async () => {
   expect(await server.answer({ jsonrpc: '2.0', method: 'notifications/initialized' })).toBeNull()
   expect((await request('ping'))!.result).toEqual({})
   const { tools } = (await request('tools/list'))!.result as { tools: { name: string }[] }
-  expect(tools.map(({ name }) => name)).toEqual(['find', 'get', 'describe_style'])
+  expect(tools.map(({ name }) => name)).toEqual(['status', 'find', 'get', 'describe_style', 'show'])
 })
 
 test('a modern client needs no handshake', async () => {
@@ -83,7 +83,7 @@ test('private and binned items never appear', async () => {
 test('a board or style that only holds private things is not named', async () => {
   await engine.createBoard('Surprise', [secret.id])
   await engine.createStyle('Hush', [secret.id])
-  expect((await call('describe_style')).facts).toEqual({ styles: [], boards: ['Posters'] })
+  expect((await call('describe_style')).facts).toMatchObject({ styles: [], boards: ['Posters'], groups: [{ name: 'Posters', kind: 'board', id: expect.any(String) }] })
   expect((await call('describe_style', { style: 'Hush' })).text).not.toContain('Known')
 })
 
@@ -91,7 +91,7 @@ test('a style suggested from private and shared things tells agents nothing abou
   await engine.close()
   let now = Date.UTC(2026, 0, 5)
   engine = await space.open({}, { now: () => now })
-  desk = new LibraryDesk({ engine, save: (input) => engine.save(input), smallPicture: async () => picture })
+  desk = new LibraryDesk({ engine, smallPicture: async () => picture })
   server = new McpServer(desk, { version: '1', announcesChanges: false })
   for (let index = 0; index < 9; index++) {
     const isPrivate = index > 0
@@ -114,7 +114,7 @@ test('agents lose the words a style took from an item once that item is private,
   await engine.close()
   let now = Date.UTC(2026, 0, 5)
   engine = await space.open({}, { now: () => now })
-  desk = new LibraryDesk({ engine, save: (input) => engine.save(input), smallPicture: async () => picture })
+  desk = new LibraryDesk({ engine, smallPicture: async () => picture })
   server = new McpServer(desk, { version: '1', announcesChanges: false })
   const saved: string[] = []
   for (let index = 0; index < 9; index++) {
@@ -146,7 +146,7 @@ test('agents lose the words a style took from an item once that item is private,
 })
 
 test('an item made private while it is read is not handed over', async () => {
-  desk = new LibraryDesk({ engine, save: (input) => engine.save(input), smallPicture: async (id) => (await engine.update(id, { isPrivate: true }), picture) })
+  desk = new LibraryDesk({ engine, smallPicture: async (id) => (await engine.update(id, { isPrivate: true }), picture) })
   server = new McpServer(desk, { version: '1', announcesChanges: false })
   expect(await call('get', { id: shown.id })).toMatchObject({ isError: true, content: [{ type: 'text' }] })
 })
@@ -191,6 +191,8 @@ test('over http a token is needed, web pages are refused and removal is immediat
     expect((await post(list, { Origin: 'https://evil.example' })).status).toBe(403)
     expect((await fetch(address, { headers: { Authorization: `Bearer ${token}` } })).status).toBe(405)
 
+    const original = await post({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get', arguments: { id: shown.id, original: true } } })
+    expect(await original.json()).toMatchObject({ result: { isError: true, content: [{ text: expect.stringContaining('not over HTTP') }] } })
     const hello = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'codex' } } })
     const session = hello.headers.get('mcp-session-id')!
     expect((await post(list, { 'Mcp-Session-Id': session, 'MCP-Protocol-Version': '2025-06-18' })).status).toBe(200)
@@ -211,4 +213,109 @@ test('over http a token is needed, web pages are refused and removal is immediat
   } finally {
     http.stop()
   }
+})
+
+const reading = ['status', 'find', 'get', 'describe_style', 'show']
+const saving = [...reading, 'save', 'undo']
+const organising = [...saving, 'edit_items', 'add_to_group', 'remove_from_group', 'rename_group', 'move_to_bin']
+
+test('the advertised permissions also apply to forged calls at the desk', async () => {
+  for (const [agentAccess, allowed] of [['read', reading], ['read-and-save', saving], ['organise', organising]] as const) {
+    for (const agentCapture of [false, true]) {
+      await engine.updateSettings({ agentAccess, agentCapture })
+      const expected = agentCapture && agentAccess !== 'read' ? [...allowed, 'capture'] : allowed
+      const { tools } = (await request('tools/list'))!.result as { tools: { name: string }[] }
+      expect(tools.map(({ name }) => name).sort()).toEqual([...expected].sort())
+      for (const name of [...organising, 'capture'].filter((name) => !expected.includes(name))) {
+        expect(await desk.call(name, {}, 'agent')).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('may not use') }] })
+      }
+    }
+  }
+})
+
+test('invalid changes and malformed fields are rejected as a whole', async () => {
+  await engine.updateSettings({ agentAccess: 'organise', agentCapture: true })
+  for (const [name, args] of [
+    ['save', { text: 'hello', note: null }], ['save', { image: '!@#$' }], ['save', { url: 'file:///etc' }],
+    ['get', { id: shown.id, waitMs: 15001 }], ['get', { id: shown.id, original: 1 }], ['find', { limit: 51 }],
+    ['capture', { target: 'screen', area: { x: 0.5, y: 0, width: 1, height: 2 } }],
+    ['edit_items', { ids: [shown.id, 'other'], note: 'no' }], ['edit_items', { ids: [shown.id], other: 5 }],
+    ['move_to_bin', { ids: [shown.id, shown.id] }], ['move_to_bin', { ids: Array.from({ length: 201 }, (_, i) => String(i)) }],
+    ['rename_group', { kind: 'board', groupId: ' ', new_name: 'New' }], ['status', { id: 'extra' }]
+  ] as const) expect(await call(name, args)).toMatchObject({ isError: true })
+  expect(await engine.agentActivity()).toEqual([])
+})
+
+test('writes return change ids, stable group ids and reversible saves', async () => {
+  await engine.updateSettings({ agentAccess: 'organise' })
+  const saved = (await call('save', { text: 'New save' })).facts
+  const ids = [saved.id]
+  expect(saved.changeId).toBeTruthy()
+  expect((await call('edit_items', { ids, title: 'Changed', add_tags: ['#BLUE'] })).facts).toMatchObject({ changed: true, count: 1, changeId: expect.any(String) })
+  expect(await engine.get(saved.id)).toMatchObject({ title: 'Changed', tags: ['blue'] })
+  const group = { ids, kind: 'board', name: 'Modern' }
+  expect(await call('add_to_group', group)).toMatchObject({ isError: true })
+  const added = (await call('add_to_group', { ...group, create: true })).facts
+  expect(added).toMatchObject({ created: true, changed: true, count: 1, group: { name: 'Modern', kind: 'board' } })
+  const byId = { kind: 'board', groupId: added.group.id }
+  expect((await call('add_to_group', group)).facts).toMatchObject({ created: false, changed: false, count: 0 })
+  expect((await call('rename_group', { ...byId, new_name: 'Renamed' })).facts).toMatchObject({ changed: true, group: { id: byId.groupId, name: 'Renamed' } })
+  expect((await call('remove_from_group', { ...byId, ids })).facts).toMatchObject({ changed: true, count: 1 })
+  const bin = (await call('move_to_bin', { ids })).facts
+  expect(await engine.getShared(saved.id)).toBeNull()
+  expect((await call('undo', { changeId: bin.changeId })).facts).toMatchObject({ undone: true })
+  expect(await engine.getShared(saved.id)).not.toBeNull()
+})
+
+function withDesktop() {
+  const desktop = {
+    version: '1', screenPermission: () => 'granted' as const, browserConnected: () => true, unavailable: () => '',
+    saveForAgent: vi.fn(engine.saveForAgent), capture: vi.fn(async () => fakePng(100, 80)), show: vi.fn(), original: vi.fn(async () => '/copy')
+  }
+  desk = new LibraryDesk({ engine, desktop, smallPicture: async () => picture })
+  server = new McpServer(desk, { version: '1', announcesChanges: false })
+  return desktop
+}
+
+test('show and originals only resolve shared items; capture saves with activity and a preview', async () => {
+  await engine.updateSettings({ agentAccess: 'read-and-save', agentCapture: true })
+  const desktop = withDesktop()
+  expect((await call('status')).facts).toMatchObject({ access: 'read-and-save', version: '1', screenPermission: 'granted', captureAllowed: true, browserConnected: true })
+  expect((await call('get', { id: secret.id, original: true })).isError).toBe(true)
+  expect(desktop.original).not.toHaveBeenCalled()
+  expect((await call('get', { id: shown.id, original: true })).facts.file).toBe('/copy')
+  expect((await call('show', { id: secret.id })).isError).toBe(true)
+  expect(desktop.show).not.toHaveBeenCalled()
+  expect((await call('show')).facts).toEqual({ shown: 'library' })
+  expect((await call('show', { id: shown.id })).facts).toEqual({ shown: 'item', id: shown.id })
+  expect(desktop.show).toHaveBeenLastCalledWith(shown.id)
+  const result = await call('capture', { target: 'window', board: 'Posters', note: 'For review' })
+  expect(result.facts).toMatchObject({ saved: true, widthPx: 100, heightPx: 80, changeId: expect.any(String), board: 'Posters' })
+  expect(result.content[1].type).toBe('image')
+  expect((await call('undo', { changeId: result.facts.changeId })).facts.undone).toBe(true)
+  expect(await engine.getShared(result.facts.id)).toBeNull()
+})
+
+test('capture permission revoked while taking the picture prevents the save', async () => {
+  await engine.updateSettings({ agentAccess: 'organise', agentCapture: true })
+  const desktop = withDesktop()
+  desktop.capture.mockImplementationOnce(async () => {
+    await engine.updateSettings({ agentCapture: false })
+    return fakePng(10, 10)
+  })
+  expect(await call('capture', { target: 'screen' })).toMatchObject({ isError: true })
+  expect(desktop.saveForAgent).not.toHaveBeenCalled()
+})
+
+test('get waits only for pending AI, times out, and checks access again after waiting', async () => {
+  const pending: Item = { ...shown, ai: 'pending' }
+  const get = vi.spyOn(engine, 'getShared').mockResolvedValue(pending)
+  expect((await call('get', { id: shown.id, waitMs: 10 })).facts).toMatchObject({ ai: 'pending', timedOut: true })
+  get.mockResolvedValueOnce(pending).mockResolvedValue({ ...shown, ai: 'ready' })
+  expect((await call('get', { id: shown.id, waitMs: 500 })).facts).toMatchObject({ ai: 'ready', timedOut: false })
+  get.mockImplementationOnce(async () => {
+    await engine.updateSettings({ agentAccess: 'off' })
+    return pending
+  })
+  expect(await call('get', { id: shown.id, waitMs: 500 })).toMatchObject({ isError: true, text: ACCESS_OFF })
 })

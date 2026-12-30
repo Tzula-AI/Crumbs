@@ -8,7 +8,7 @@ import { colorName } from './colornames'
 import { sharedColors } from './colors'
 import { transaction } from './database'
 import { findGroups, lookCloseness, lookOf, type Groupable, type Look } from './grouping'
-import type { ItemRow, Library } from './library'
+import { mayLeave, type ItemRow, type Library } from './library'
 import type { LocalSearch } from './local'
 import type { MediaStore } from './media'
 import type { Privacy } from './privacy'
@@ -83,9 +83,9 @@ export class Styles {
     const styles = db.prepare('SELECT * FROM styles ORDER BY created_at, rowid').all() as unknown as StyleRow[]
     return styles.flatMap((row) => {
       const style = this.style(row.id, true)!
-      if (!style.count && this.style(row.id)!.count) return []
+      if (!style.count && this.itemIds(row.id).length) return []
       const sources = JSON.parse(row.named_from) as string[]
-      if (library.areNotPrivate(sources)) return [style]
+      if (library.mayAllLeave(sources)) return [style]
       const seqs = db.prepare('SELECT item_seq FROM style_items WHERE style_id = ?').all(row.id) as { item_seq: number }[]
       const told = nameFromLook(lookOfRows(this.sharedRows(seqs.map(({ item_seq }) => item_seq))))
       return [
@@ -107,9 +107,9 @@ export class Styles {
     const members = db
       .prepare(
         `SELECT items.id AS itemId, palette, media_ext FROM style_items JOIN items ON seq = item_seq
-         WHERE style_id = ? AND binned_at IS NULL AND is_private <= ? ORDER BY created_at DESC, seq DESC`
+         WHERE style_id = ? AND ${onlyShared ? mayLeave : 'binned_at IS NULL'} ORDER BY created_at DESC, seq DESC`
       )
-      .all(id, onlyShared ? 0 : 1) as { itemId: string; palette: string; media_ext: string }[]
+      .all(id) as { itemId: string; palette: string; media_ext: string }[]
     return {
       id: style.id,
       name: style.name,

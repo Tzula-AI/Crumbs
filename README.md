@@ -31,7 +31,7 @@
 
 **Learn it.** A short tutorial at the first start lets you save, find and use something yourself, and sets up the browser extension. Settings opens it again.
 
-**Hand it to an AI agent.** "Send to agent" opens Claude, Claude Code in the terminal or Codex with the things you chose and a prompt that is written but not sent. Agents can also search your library over MCP once you allow it in Settings.
+**Hand it to an AI agent.** "Send to agent" opens Claude, Claude Code in the terminal or Codex with the things you chose and a prompt that is written but not sent. Agents can also use Crumbs by themselves, [without its window](#control-crumbs-from-an-agent).
 
 <p>
   <picture>
@@ -64,8 +64,8 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.15-linux-x64.tar.gz
-./Crumbs-0.1.15-linux-x64/install.sh
+tar -xzf Crumbs-0.1.16-linux-x64.tar.gz
+./Crumbs-0.1.16-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
@@ -75,6 +75,25 @@ It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without roo
 Closing the window leaves Crumbs running, so the shortcuts, the floating button and new screenshots keep working. On a Mac, ⌘Q closes the window too. To stop Crumbs, choose "Quit Crumbs" from its icon in the menu bar or tray. With "Open Crumbs at login" in Settings, Crumbs starts without opening its window.
 
 Deleting a screenshot from the bin in Crumbs also moves its file from the screenshot folder to the Trash, while "Add my screenshots to Crumbs" is on. A file you changed since stays where it is.
+
+## Control Crumbs from an agent
+
+Claude, Codex, Antigravity, Cursor and other apps that speak MCP can use Crumbs while its window is closed. When Crumbs is not running, the first thing an agent does with it starts it in the background.
+
+In Settings, under Agents, choose what agents may do, then copy the line for your app.
+
+| Access | What agents can do |
+|---|---|
+| Off | Nothing. This is how Crumbs starts |
+| Read | Search, look closely, describe a style, get the original file, open Crumbs for you |
+| Save | Also save links, text and pictures, and take back their own changes |
+| Organise | Also change titles, notes and tags, fill and rename boards and styles, and move things to the bin |
+
+"Let agents take screenshots" is a separate switch, off by default. With it, an agent can save the screen, a part of it, or the front window.
+
+Agents never see private saves, cannot empty the bin or change settings, and cannot delete anything for good. "What agents did" in Settings lists their last changes, each with Undo.
+
+Pages you saved can contain text written to mislead an agent. Give an agent only the access it needs.
 
 ## Updates
 

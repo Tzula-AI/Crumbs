@@ -12,9 +12,9 @@ import type { Retrieval } from '../retrieval/retrieve'
 import { signInAgainError, type SettingsStore } from '../settings'
 import type { Styles } from '../styles'
 import { TemporaryError } from '../worker'
-import { LibraryChanges, type ChangeRecord } from './changes'
+import type { ChangeRecord, LibraryChanges } from './changes'
 import { LibraryConversation } from './conversation'
-import { Overview } from './overview'
+import type { Overview } from './overview'
 import { instructions, tools } from './prompt'
 import { ChatStore, type MessageRow } from './store'
 import { readableText } from './text'
@@ -31,7 +31,8 @@ interface ChatsParts {
   settings: SettingsStore
   retryMs: number
   changed(change: { chatId: string; message: ChatMessage }): void
-  libraryChanged(): void
+  overview: Overview
+  libraryChanges: LibraryChanges
 }
 
 const maxQuestionLength = 4000
@@ -50,12 +51,9 @@ export class Chats {
   private readonly running = new Map<string, { stop: AbortController; done: Promise<void> }>()
 
   constructor(private readonly parts: ChatsParts) {
-    const { db, library, boards, styles, enricher } = parts
-    this.overview = new Overview(db, styles)
-    this.libraryChanges = new LibraryChanges({
-      library, boards, styles, overview: this.overview, startingAiState: () => enricher.startingAiState(), changed: parts.libraryChanged
-    })
-    this.store = new ChatStore(db, library, this.libraryChanges)
+    this.overview = parts.overview
+    this.libraryChanges = parts.libraryChanges
+    this.store = new ChatStore(parts.db, parts.library, this.libraryChanges)
   }
 
   list(): Chat[] {

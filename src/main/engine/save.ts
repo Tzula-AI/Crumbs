@@ -5,18 +5,18 @@ import { hexToLab } from './colors'
 import { cleanComponent, ownWords } from './component'
 import type { EngineOptions } from './contract'
 import { droppedFileType, maxFileBytes, recordingType, TOO_LARGE } from './filetypes'
-import type { ItemRow, Library, NewItem } from './library'
+import type { ItemRow, NewItem } from './library'
 import { previewOfFile, readPicture, type MediaStore } from './media'
 import { siteFromAddress } from './page/reader'
 import { drawSwatch, maxSwatchColors } from './swatch'
 import { hostName, parseWebUrl, shorten } from './text'
 
-interface SaveParts {
-  library: Library
+interface SaveParts<T> {
+  now(): number
   media: MediaStore
   decodeImage: EngineOptions['decodeImage']
   startingAiState(): Pick<ItemRow, 'ai' | 'ai_error'>
-  beforeInsert(id: string): void
+  insert(item: NewItem): T
 }
 
 type ItemBasics = Omit<NewItem, 'id' | 'source' | 'is_private' | 'ai' | 'ai_error' | 'title_edited' | 'created_at'>
@@ -24,7 +24,7 @@ type ItemBasics = Omit<NewItem, 'id' | 'source' | 'is_private' | 'ai' | 'ai_erro
 const maxTitle = 200
 const maxWaveformPoints = 1000
 
-export async function saveItem(input: SaveInput, parts: SaveParts): Promise<ItemRow> {
+export async function saveItem<T>(input: SaveInput, parts: SaveParts<T>): Promise<T> {
   const basics = await basicsFor(input, parts.decodeImage)
   const givenTitle = input.kind === 'music' ? '' : shorten(input.title ?? '', maxTitle)
   const id = randomUUID()
@@ -33,13 +33,12 @@ export async function saveItem(input: SaveInput, parts: SaveParts): Promise<Item
   try {
     if (picture) await parts.media.writePicture(id, '', picture)
     if (original) await parts.media.writeOriginal(id, original.ext, original.bytes)
-    parts.beforeInsert(id)
-    return parts.library.insert({
+    return parts.insert({
       ...basics,
       ...(givenTitle && { title: givenTitle }),
       title_edited: givenTitle ? 1 : 0,
       id,
-      created_at: savedAt(input.createdAt, parts.library.now()),
+      created_at: savedAt(input.createdAt, parts.now()),
       source: input.source?.trim() || siteFromAddress(basics.url),
       is_private: input.isPrivate ? 1 : 0,
       ...(input.isPrivate ? { ai: 'off', ai_error: '' } : parts.startingAiState())

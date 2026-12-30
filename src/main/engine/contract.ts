@@ -1,6 +1,19 @@
 import type { dataMethods } from '@shared/ipc'
 import type { Area, ChatMessage, CrumbsApi, Item, Query, QueryResult, SaveInput, Style } from '@shared/types'
 
+export type AgentChange =
+  | { do: 'edit'; ids: string[]; title?: string; note?: string; addTags: string[]; removeTags: string[] }
+  | { do: 'add'; kind: 'board' | 'style'; name: string; ids: string[]; mayCreate: boolean }
+  | { do: 'remove'; kind: 'board' | 'style'; name: string; ids: string[] }
+  | { do: 'rename'; kind: 'board' | 'style'; name: string; newName: string }
+  | { do: 'bin'; ids: string[] }
+
+export interface AgentChangeDone {
+  changeId: string
+  text: string
+  count: number
+}
+
 export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   mediaFile(kind: 'item' | 'thumb' | 'media', id: string, page?: number): { path: string; mime: string } | null
   findShared(query: Query): Promise<QueryResult>
@@ -13,6 +26,10 @@ export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   holdAi(id: string): void
   releaseAi(id: string): void
   stylesForAgents(): Promise<Style[]>
+  getShared(id: string): Promise<Item | null>
+  changeForAgent(agent: string, change: AgentChange): Promise<AgentChangeDone | null>
+  saveForAgent(agent: string, input: SaveInput): Promise<{ item: Item; changeId: string }>
+  undoForAgent(changeId: string): Promise<string>
   close(): Promise<void>
 }
 

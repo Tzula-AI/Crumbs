@@ -3,18 +3,21 @@ import { statSync } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Query, SaveInput, Settings, SettingsPatch } from '@shared/types'
+import { AgentChanges } from './agent-changes'
 import { ask } from './ai/ask'
 import { checkConnection } from './ai/check'
 import { findModels } from './ai/models'
 import { Enricher } from './ai/enricher'
 import { Boards } from './boards'
+import { LibraryChanges } from './chat/changes'
 import { Chats } from './chat/chats'
+import { Overview } from './chat/overview'
 import type { Engine, EngineOptions } from './contract'
 import { databasePath, openDatabase } from './database'
 import { mimeSafeToServe } from './filetypes'
 import { FileTexts } from './files/reader'
 import { Scanner } from './indexing/scanner'
-import { Library } from './library'
+import { Library, type NewItem } from './library'
 import { LocalSearch } from './local'
 import { MediaStore, isItemId, mimeByExt, readPicture, type MediaExt, type Picture, type StoredFiles } from './media'
 import { directNetwork, fetchNetwork, type PageNetwork } from './page/network'
@@ -129,6 +132,43 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   const files = new FileTexts(library, media, textChanged)
   const retrieval = new Retrieval({ db, library, vectors, enricher, local, tuning: internals.tuning ?? tuning, whenRanked: internals.whenRanked, changed: changes.report })
   const styles = new Styles({ db, library, media, vectors, privacy, enricher, local, changed: changes.report })
+  const overview = new Overview(db, styles)
+  const edited = () => {
+    textChanged()
+    pages.wake()
+    enricher.wake()
+  }
+  const libraryChanges = new LibraryChanges({
+    library, boards, styles, overview, startingAiState: () => enricher.startingAiState(),
+    changed() {
+      if (!db.isTransaction) edited()
+    }
+  })
+  let lastBin = Number(db.prepare("SELECT max(json_extract(change, '$.binnedAt')) AS at FROM agent_changes").get()!.at)
+  const bin = (ids: string[]) => {
+    lastBin = Math.max(library.now(), lastBin + 1)
+    library.setBinned(ids, lastBin)
+    return lastBin
+  }
+  const binned = () => {
+    privacy.stopWhatIsNoLongerShared()
+    changes.report()
+  }
+  const restored = () => {
+    changes.report()
+    pages.wake()
+    enricher.wake()
+    local.wake()
+  }
+  const agentChanges = new AgentChanges({
+    db, library, boards, styles, overview, changes: libraryChanges, bin,
+    changed(what, undo) {
+      if (what === 'edited') edited()
+      else if (what === 'binned' && undo) restored()
+      else if (what === 'binned' || what === 'saved') binned()
+      else changes.report()
+    }
+  })
   const chats = new Chats({
     db,
     library,
@@ -141,14 +181,13 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     settings,
     retryMs: internals.aiBackoffMs?.[0] ?? chatRetryMs,
     changed: options.onChatMessage,
-    libraryChanged() {
-      textChanged()
-      enricher.wake()
-    }
+    overview,
+    libraryChanges
   })
   const workInProgress = new Set<Promise<unknown>>()
 
   const removeFiles = async (removed: StoredFiles[]) => {
+    if (removed.length) agentChanges.forget(removed.map(({ id }) => id))
     for (const files of removed) await media.remove(files)
   }
   const purge = () => removeFiles(library.removeExpired())
@@ -163,21 +202,28 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
   const lookingForStyles = setInterval(() => void untilClosed(() => styles.check()).catch(() => undefined), lookForStylesEveryMs)
   lookingForStyles.unref()
 
-  const save = async (input: SaveInput, isHeld: boolean) => {
-    const row = await saveItem(input, {
-      library,
+  const save = async <T>(input: SaveInput, insert: (item: NewItem) => T) => {
+    const result = await saveItem(input, {
+      now: library.now,
       media,
       decodeImage: options.decodeImage,
       startingAiState: () => enricher.startingAiState(),
-      beforeInsert: (id) => isHeld && privacy.hold(id)
+      insert
     })
-    if (input.boardId && boards.exists(input.boardId)) boards.add(input.boardId, [row.id])
     changes.report()
     pages.wake()
     enricher.wake()
     local.wake()
     files.wake()
-    return library.item(row.id)!
+    return result
+  }
+  const saveOwn = (input: SaveInput, isHeld: boolean) => {
+    return save(input, (item) => {
+      if (isHeld) privacy.hold(item.id)
+      const row = library.insert(item)
+      if (input.boardId && boards.exists(input.boardId)) boards.add(input.boardId, [row.id])
+      return library.item(row.id)!
+    })
   }
 
   const findSame = async (bytes: Uint8Array) => {
@@ -248,6 +294,14 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     query: (query) => retrieval.retrieve(query, callers.person),
     findShared: (query) => retrieval.retrieve(query, callers.agent),
     get: async (id) => library.item(id),
+    getShared: async (id) => library.mayAllLeave([id]) ? library.item(id) : null,
+    changeForAgent: async (agent, request) => agentChanges.change(agent, request),
+    saveForAgent: (agent, input) => untilClosed(() => save(input, (item) => agentChanges.save(agent, input, item))),
+    undoForAgent: async (id) => agentChanges.undo(id, true),
+    agentActivity: async () => agentChanges.activity(),
+    async undoAgentChange(id) {
+      agentChanges.undo(id, false)
+    },
     similar: (id, limit = 12) => retrieval.similar(id, limit, callers.person),
     mostUsedTags: async (limit = 30) => library.mostUsedTags(limit),
 
@@ -270,8 +324,8 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     renameChat: async (id, title) => chats.rename(id, title),
     deleteChat: (id) => untilClosed(() => chats.delete(id)),
 
-    save: (input) => untilClosed(() => save(input, false)),
-    saveHeld: (input) => untilClosed(() => save(input, true)),
+    save: (input) => untilClosed(() => saveOwn(input, false)),
+    saveHeld: (input) => untilClosed(() => saveOwn(input, true)),
     findSame: (bytes) => untilClosed(() => findSame(bytes)),
     binnedSizes: async () => library.binnedSizes(),
     async moveToTop(id, at) {
@@ -286,22 +340,16 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       const { seq, is_private } = library.visibleRow(id)
       if (is_private) vectors.forget(seq)
       privacy.stopWhatIsNoLongerShared()
-      textChanged()
-      pages.wake()
-      enricher.wake()
+      edited()
       return library.item(id)!
     },
     async moveToBin(ids) {
-      library.setBinned(ids, library.now())
-      privacy.stopWhatIsNoLongerShared()
-      changes.report()
+      bin(ids)
+      binned()
     },
     async restoreFromBin(ids) {
       library.setBinned(ids, null)
-      changes.report()
-      pages.wake()
-      enricher.wake()
-      local.wake()
+      restored()
     },
     deleteForever: (ids) =>
       untilClosed(async () => {

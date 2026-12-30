@@ -140,7 +140,7 @@ test('what was heard in a private sound never leaves, also after it was shared f
   expect(sent(ai)).toContain('open words')
   expect(sent(ai)).not.toMatch(/hush|vault/)
   await engine.updateSettings({ agentAccess: 'read' })
-  const desk = new LibraryDesk({ engine, save: async () => shared, smallPicture: async () => null })
+  const desk = new LibraryDesk({ engine, smallPicture: async () => null })
   const found = await desk.call('find', { query: 'vault code' }, 'test')
   expect(JSON.stringify(found)).not.toMatch(/hush|vault/)
   expect((await desk.call('get', { id: secret.id }, 'test').catch((error: Error) => error)) instanceof Error).toBe(true)

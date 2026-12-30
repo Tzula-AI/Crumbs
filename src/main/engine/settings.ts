@@ -70,6 +70,7 @@ const defaults: StoredSettings = {
   playsSound: true,
   openAtLogin: false,
   agentAccess: 'off',
+  agentCapture: false,
   hasFinishedSetup: false,
   theme: 'system',
   addsScreenshots: false,
@@ -379,7 +380,7 @@ function isTakenByAnother({ shortcutCapture, shortcutSearch, shortcutCopied }: S
 
 function validPreferences(patch: SettingsPatch): Partial<Preferences> {
   const result: Partial<Preferences> = {}
-  for (const name of ['aiEnabled', 'showButton', 'playsSound', 'openAtLogin', 'hasFinishedSetup', 'addsScreenshots', 'trashesScreenshots'] as const) {
+  for (const name of ['aiEnabled', 'showButton', 'playsSound', 'openAtLogin', 'agentCapture', 'hasFinishedSetup', 'addsScreenshots', 'trashesScreenshots'] as const) {
     const value = patch[name]
     if (value === undefined) continue
     if (typeof value !== 'boolean') throw new Error('This setting could not be saved.')
@@ -396,7 +397,7 @@ function validPreferences(patch: SettingsPatch): Partial<Preferences> {
     result.theme = patch.theme
   }
   if (patch.agentAccess !== undefined) {
-    if (!['off', 'read', 'read-and-save'].includes(patch.agentAccess)) throw new Error('This setting could not be saved.')
+    if (!['off', 'read', 'read-and-save', 'organise'].includes(patch.agentAccess)) throw new Error('This setting could not be saved.')
     result.agentAccess = patch.agentAccess
   }
   return result

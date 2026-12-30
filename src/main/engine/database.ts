@@ -243,6 +243,15 @@ export const migrations = [
     speech TEXT NOT NULL,
     PRIMARY KEY (item_seq, part)
   );
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS agent_changes (
+    id TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    agent TEXT NOT NULL,
+    change TEXT NOT NULL,
+    undone_at INTEGER
+  );
   `
 ]
 
@@ -269,13 +278,14 @@ export function openDatabase(dir: string): DatabaseSync {
 }
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
-  db.exec('BEGIN IMMEDIATE')
+  const nested = db.isTransaction
+  db.exec(nested ? 'SAVEPOINT nested_work' : 'BEGIN IMMEDIATE')
   try {
     const result = work()
-    db.exec('COMMIT')
+    db.exec(nested ? 'RELEASE nested_work' : 'COMMIT')
     return result
   } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK')
+    if (db.isTransaction) db.exec(nested ? 'ROLLBACK TO nested_work; RELEASE nested_work' : 'ROLLBACK')
     throw error
   }
 }

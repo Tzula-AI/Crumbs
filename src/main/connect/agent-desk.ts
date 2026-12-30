@@ -1,6 +1,10 @@
-import type { Board, HexColor, Item, ItemType, Query, SaveInput, Style } from '@shared/types'
+import { setTimeout as sleep } from 'node:timers/promises'
+import type { AgentCapabilities } from '@shared/bridge'
+import type { Rect } from '@shared/capture'
+import type { Board, HexColor, Item, ItemType, PermissionState, Query, SaveInput, Style } from '@shared/types'
 import { ACCESS_OFF, type AgentDesk } from '../../bridge/mcp'
-import { failed, type AgentAccess, type ToolContent, type ToolResult } from '../../bridge/tools'
+import { allowsTool, base64Of, denied, failed, isReading, validate, type ToolContent, type ToolResult } from '../../bridge/tools'
+import { changeItems, named, word } from './agent-changes'
 import { sharedColors } from '../engine/colors'
 import type { Engine } from '../engine/contract'
 import { SharedLibrary } from './shared-library'
@@ -11,8 +15,17 @@ export interface SmallPicture {
 }
 
 export interface DeskOptions {
-  engine: Pick<Engine, 'findShared' | 'get' | 'boards' | 'stylesForAgents' | 'settings'>
-  save(input: SaveInput): Promise<Item>
+  engine: Pick<Engine, 'findShared' | 'getShared' | 'boards' | 'stylesForAgents' | 'settings' | 'changeForAgent' | 'undoForAgent' | 'saveForAgent'>
+  desktop?: {
+    version: string
+    screenPermission(): PermissionState
+    browserConnected(): boolean
+    original(id: string): Promise<string>
+    show(id?: string): void
+    capture(target: 'screen' | 'window', area?: Rect): Promise<Uint8Array>
+    saveForAgent: Engine['saveForAgent']
+    unavailable(): string
+  }
   smallPicture(id: string): Promise<SmallPicture | null>
 }
 
@@ -25,10 +38,8 @@ interface Group {
 }
 
 const PAGE_SIZE = 200
-const MOST_FOUND = 50
 const USUAL_FOUND = 20
 const EXAMPLES = 4
-const LARGEST_IMAGE = 5 * 1024 * 1024
 const LONGEST_TEXT = 20_000
 const LONGEST_CODE = 24_000
 const NO_ITEM = 'There is no item with this id.'
@@ -40,13 +51,6 @@ const asImage = ({ bytes, mime }: SmallPicture): ToolContent => ({ type: 'image'
 const isEmpty = (value: unknown) => value === '' || value === 0 || value == null || (Array.isArray(value) && !value.length)
 const filled = (facts: Record<string, unknown>) => Object.fromEntries(Object.entries(facts).filter(([, value]) => !isEmpty(value)))
 
-function word(args: Args, name: string): string {
-  const value = args[name]
-  if (value === undefined || value === null) return ''
-  if (typeof value !== 'string') throw new Error(`${name} must be text.`)
-  return value.trim()
-}
-
 export class LibraryDesk implements AgentDesk {
   private readonly library: SharedLibrary
 
@@ -54,31 +58,73 @@ export class LibraryDesk implements AgentDesk {
     this.library = new SharedLibrary(options.engine)
   }
 
-  async access(): Promise<AgentAccess> {
-    return (await this.options.engine.settings()).agentAccess
+  async access(): Promise<AgentCapabilities> {
+    const { agentAccess, agentCapture } = await this.options.engine.settings()
+    return { access: agentAccess, capture: agentCapture }
   }
 
-  async call(tool: string, args: Args, agent: string): Promise<ToolResult> {
+  private async check(tool: string): Promise<void> {
     const access = await this.access()
-    if (access === 'off') return failed(ACCESS_OFF)
-    if (tool === 'save' && access !== 'read-and-save') return failed('Agents may look but not save. The person can change this in Crumbs, under Settings, Agents.')
-    const content = await this.run(tool, args, agent)
-    return (await this.access()) === 'off' ? failed(ACCESS_OFF) : { content }
+    const problem = this.options.desktop?.unavailable()
+    if (problem) throw new Error(problem)
+    if (!allowsTool(access, tool)) throw new Error(access.access === 'off' ? ACCESS_OFF : denied(tool))
   }
 
-  private run(tool: string, args: Args, agent: string): Promise<ToolContent[]> {
+  async call(tool: string, args: Args, agent: string, transport: 'stdio' | 'http' = 'stdio'): Promise<ToolResult> {
+    try {
+      await this.check(tool)
+      validate(tool, args)
+    } catch (error) {
+      return failed(error instanceof Error ? error.message : denied(tool))
+    }
+    if (transport === 'http' && args.original) return failed('Original files are only available through the local stdio connection, not over HTTP.')
+    const content = await this.run(tool, args, agent)
+    if (isReading(tool)) await this.check(tool)
+    return { content }
+  }
+
+  private get desktop() {
+    if (!this.options.desktop) throw new Error('Crumbs is not open.')
+    return this.options.desktop
+  }
+
+  private async run(tool: string, args: Args, agent: string): Promise<ToolContent[]> {
+    const { engine } = this.options
     switch (tool) {
+      case 'status': {
+        const { version, screenPermission, browserConnected } = this.desktop
+        const access = await this.access()
+        return [asJson({ version, access: access.access, captureAllowed: allowsTool(access, 'capture'), screenPermission: screenPermission(),
+          browserConnected: browserConnected(), aiEnabled: (await engine.settings()).aiEnabled })]
+      }
       case 'find': return this.find(args)
       case 'get': return this.look(args)
       case 'describe_style': return this.describe(args)
-      case 'save': return this.save(args, agent)
-      default: throw new Error(`Unknown tool: ${tool}`)
+      case 'capture':
+      case 'save': return this.save(tool, args, agent)
+      case 'show': {
+        const id = word(args, 'id')
+        if (id && !await this.library.item(id)) throw new Error(NO_ITEM)
+        await this.check(tool)
+        this.desktop.show(id || undefined)
+        return [asJson(id ? { shown: 'item', id } : { shown: 'library' })]
+      }
+      case 'undo': {
+        await this.check(tool)
+        return [asJson({ undone: true, text: await engine.undoForAgent(word(args, 'changeId')), about: WRITTEN_BY_OTHERS })]
+      }
+      default: {
+        const result = await changeItems(tool, args, this.library, async (change) => {
+          await this.check(tool)
+          return engine.changeForAgent(agent, change)
+        })
+        return [asJson({ about: WRITTEN_BY_OTHERS, ...result })]
+      }
     }
   }
 
   private async find(args: Args): Promise<ToolContent[]> {
-    const wanted = args['limit'] ?? USUAL_FOUND
-    if (typeof wanted !== 'number' || !Number.isInteger(wanted) || wanted < 1) throw new Error('limit must be a whole number from 1 to 50.')
+    const limit = (args.limit as number | undefined) ?? USUAL_FOUND
     const [board, style] = [word(args, 'board'), word(args, 'style')]
     const query: Query = {
       text: word(args, 'query') || undefined,
@@ -88,21 +134,32 @@ export class LibraryDesk implements AgentDesk {
       boardId: board ? (await this.board(board)).id : undefined,
       styleId: style ? (await this.style(style)).id : undefined
     }
-    const limit = Math.min(wanted, MOST_FOUND)
     const found = await this.library.find(query, limit + 1)
     return [asJson({ about: WRITTEN_BY_OTHERS, items: found.slice(0, limit).map(brief), hasMore: found.length > limit })]
   }
 
   private async look(args: Args): Promise<ToolContent[]> {
     const id = word(args, 'id')
-    const item = await this.library.item(id)
+    const wait = (args.waitMs as number | undefined) ?? 0
+    const end = Date.now() + wait
+    let item = await this.library.item(id)
+    while (item?.ai === 'pending' && Date.now() < end) {
+      await sleep(Math.min(200, end - Date.now()))
+      await this.check('get')
+      item = await this.library.item(id)
+    }
     if (!item) throw new Error(NO_ITEM)
+    let file: string | undefined
+    if (args.original) {
+      await this.check('get')
+      file = await this.desktop.original(id)
+    }
     const picture = item.image ? await this.options.smallPicture(id) : null
     if (!(await this.library.item(id))) throw new Error(NO_ITEM)
     const { component } = item
     const facts = asJson({
       about: WRITTEN_BY_OTHERS,
-      ...brief(item),
+      ...brief(item), file, timedOut: wait > 0 && item.ai === 'pending',
       ...filled({
         capturedText: cut(item.readableText, LONGEST_TEXT), widthPx: item.width, heightPx: item.height, artist: item.artist, fileName: item.fileName,
         durationSeconds: Math.round(item.durationMs / 100) / 10, morePictures: item.pages.length
@@ -119,10 +176,10 @@ export class LibraryDesk implements AgentDesk {
 
   private async describe(args: Args): Promise<ToolContent[]> {
     const given = (['style', 'board', 'tag', 'query'] as const).filter((name) => word(args, name))
-    if (given.length > 1) throw new Error('Give only one of style, board, tag and query.')
     if (!given.length) {
       const [styles, boards] = await Promise.all([this.library.styles(), this.library.boards()])
-      return [asJson({ styles: styles.map(({ name, description }) => ({ name, description })), boards: boards.map(({ name }) => name) })]
+      const groups = [...styles.map(({ id, name }) => ({ id, name, kind: 'style' })), ...boards.map(({ id, name }) => ({ id, name, kind: 'board' }))]
+      return [asJson({ about: WRITTEN_BY_OTHERS, groups, styles: styles.map(({ name, description }) => ({ name, description })), boards: boards.map(({ name }) => name) })]
     }
     const { name, description, query } = await this.group(given[0], word(args, given[0]))
     const items = await this.library.find(query, PAGE_SIZE)
@@ -147,22 +204,33 @@ export class LibraryDesk implements AgentDesk {
       const picture = item.image ? await this.options.smallPicture(item.id) : null
       if (picture) examples.push({ item, picture })
     }
-    const isStillShared = await Promise.all(examples.map(({ item }) => this.library.item(item.id)))
-    return examples.filter((_, index) => isStillShared[index])
+    const shared = await Promise.all(items.map(({ id }) => this.library.item(id)))
+    if (shared.some((item) => !item)) throw new Error(NO_ITEM)
+    return examples
   }
 
-  private async save(args: Args, agent: string): Promise<ToolContent[]> {
-    const [url, text, image, boardName] = [word(args, 'url'), word(args, 'text'), word(args, 'image'), word(args, 'board')]
-    if ([url, text, image].filter(Boolean).length !== 1) throw new Error('Give exactly one of url, text and image.')
-    const board = boardName ? await this.board(boardName) : null
+  private async save(tool: 'save' | 'capture', args: Args, agent: string): Promise<ToolContent[]> {
+    const board = args.board ? await this.board(word(args, 'board')) : null
     const common = {
       source: agent, title: word(args, 'title') || undefined, note: word(args, 'note') || undefined,
       pageUrl: word(args, 'pageUrl') || undefined, boardId: board?.id
     }
-    const item = await this.options.save(
-      url ? { ...common, kind: 'url', url } : text ? { ...common, kind: 'text', text } : { ...common, kind: 'image', bytes: pictureFrom(image) }
-    )
-    return [asJson({ saved: true, id: item.id, title: item.title, ...(board && { board: board.name }) })]
+    let input: SaveInput
+    if (tool === 'capture') {
+      await this.check(tool)
+      const bytes = await this.desktop.capture(args.target as 'screen' | 'window', args.area as Rect | undefined)
+      input = { ...common, kind: 'image', bytes }
+    } else if (args.url) input = { ...common, kind: 'url', url: word(args, 'url') }
+    else if (args.text) input = { ...common, kind: 'text', text: word(args, 'text') }
+    else input = { ...common, kind: 'image', bytes: Buffer.from(base64Of(args.image as string), 'base64') }
+    await this.check(tool)
+    const { item, changeId } = await (this.options.desktop ?? this.options.engine).saveForAgent(agent, input)
+    const facts = asJson({ about: WRITTEN_BY_OTHERS, saved: true, id: item.id, title: item.title, board: board?.name, ai: item.ai, changeId,
+      ...(tool === 'capture' && { widthPx: item.width, heightPx: item.height }) })
+    if (tool !== 'capture') return [facts]
+    const picture = await this.options.smallPicture(item.id)
+    if (!await this.library.item(item.id)) throw new Error(NO_ITEM)
+    return picture ? [facts, asImage(picture)] : [facts]
   }
 
   private async group(kind: 'style' | 'board' | 'tag' | 'query', value: string): Promise<Group> {
@@ -186,21 +254,9 @@ export class LibraryDesk implements AgentDesk {
   }
 }
 
-function pictureFrom(base64: string): Uint8Array {
-  const bytes = Buffer.from(base64.replace(/^data:image\/[\w.+-]+;base64,/, ''), 'base64')
-  if (!bytes.length || bytes.length > LARGEST_IMAGE) throw new Error('The picture must be base64 and at most 5 MB.')
-  return new Uint8Array(bytes)
-}
-
-function named<T extends { id: string; name: string }>(groups: T[], wanted: string, kind: string): T {
-  const found = groups.find(({ id }) => id === wanted) ?? groups.find(({ name }) => name.toLowerCase() === wanted.toLowerCase())
-  if (found) return found
-  throw new Error(groups.length ? `There is no ${kind} called ${wanted}. Known: ${groups.map(({ name }) => name).join(', ')}.` : `There is no ${kind} yet.`)
-}
-
 function brief(item: Item) {
   return {
-    id: item.id, type: item.type, title: item.title,
+    id: item.id, type: item.type, title: item.title, ai: item.ai,
     ...filled({ noteByPerson: item.note, summary: item.aiSummary, tags: item.tags, soundsLike: item.soundWords, colors: item.colorsByDominance, url: item.url, source: item.source }),
     savedAt: new Date(item.createdAt).toISOString()
   }

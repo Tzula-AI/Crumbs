@@ -1,5 +1,5 @@
 import type { Rect } from './capture'
-import type { ComponentDetails } from './types'
+import type { ComponentDetails, Settings } from './types'
 
 export const HOST_NAME = 'ai.tzula.crumbs'
 export const EXTENSION_ID = 'ncgnajpbkkcggjcmgpohpmdggbaaldlg'
@@ -9,13 +9,21 @@ export const LARGEST_FILE_BYTES = 500 * 1024 * 1024
 export const TOO_LARGE = 'This file is larger than 500 MB, so it was not saved.'
 export const NOT_OPEN = 'Crumbs is not open.'
 
+export const AGENT_BACKGROUND = '--agent-background'
+
+export interface AgentCapabilities {
+  access: Settings['agentAccess'] | 'closed'
+  capture: boolean
+}
+
 export interface BridgePlace {
+  agent?: AgentCapabilities & { wake: boolean; reason?: string }
   socket: string
   isExtensionOn: boolean
   open: { command: string; args: string[]; env: Record<string, string> }
 }
 
-export type Hello = { role: 'extension'; browser: string; canReadPages: boolean } | { role: 'agent' }
+export type Hello = { role: 'extension'; browser: string; canReadPages: boolean } | { role: 'agent'; version?: number }
 
 export interface PageFacts {
   url: string
