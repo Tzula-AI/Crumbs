@@ -40,12 +40,11 @@ export class Connect {
   private readonly leaveExtension = new Set<() => void>()
   private readonly agentLines = new Map<Line, boolean>()
   private capabilities: AgentCapabilities = { access: 'off', capture: false }
-  private setup = false
   private updating = false
   private stopped = false
   private httpProblem = ''
 
-  constructor(private readonly options: ConnectOptions) {
+  constructor(options: ConnectOptions) {
     const { userData, engine, actions } = options
     const dir = join(userData, 'bridge')
     this.store = new ConnectStore(join(userData, 'connect.json'))
@@ -70,7 +69,6 @@ export class Connect {
   async start(): Promise<void> {
     if (!isSupported) return
     this.capabilities = await this.desk.access()
-    this.setup = (await this.options.engine.settings()).hasFinishedSetup
     this.announce()
     if (this.store.current.isExtensionOn) {
       this.installation.addExtension()
@@ -145,7 +143,6 @@ export class Connect {
 
   private unavailable(): string {
     if (this.capabilities.access === 'off') return ACCESS_OFF
-    if (!this.setup) return 'Open Crumbs and finish setup before using agents.'
     if (this.updating) return 'Crumbs is installing an update. Try again after it reopens.'
     return this.stopped ? 'Crumbs is closing. Try again in a moment.' : ''
   }
@@ -161,11 +158,10 @@ export class Connect {
     this.announce()
   }
 
-  async accessChanged({ agentAccess: access, agentCapture: capture, hasFinishedSetup }: Settings): Promise<void> {
-    if (!isSupported || (access === this.capabilities.access && capture === this.capabilities.capture && this.setup === hasFinishedSetup)) return
+  async accessChanged({ agentAccess: access, agentCapture: capture }: Settings): Promise<void> {
+    if (!isSupported || (access === this.capabilities.access && capture === this.capabilities.capture)) return
     const enabling = this.capabilities.access === 'off' && access !== 'off'
     this.capabilities = { access, capture }
-    this.setup = hasFinishedSetup
     this.announce()
     if (enabling) this.installation.refreshBridge()
     for (const [line, modern] of this.agentLines) line.tell('access', this.greeting(modern))

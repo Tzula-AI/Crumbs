@@ -77,11 +77,11 @@ test('an address agents already use is never swapped for another', async () => {
   }
 })
 
-test('setup, access, capture, extension and update changes reach live and sleeping agents', async () => {
-  await engine.updateSettings({ agentAccess: 'organise', hasFinishedSetup: false })
+test('access, capture, extension and update changes reach live and sleeping agents', async () => {
+  await engine.updateSettings({ agentAccess: 'organise' })
   await connect.start()
   const place = () => JSON.parse(readFileSync(join(home, 'data/bridge/place.json'), 'utf8')).agent
-  expect(place()).toMatchObject({ access: 'organise', capture: false, wake: false, reason: expect.stringContaining('setup') })
+  expect(place()).toEqual({ access: 'organise', capture: false, wake: true })
   expect(connect.agentConnection().antigravityCommand).toContain('agy mcp add --type stdio crumbs ')
   const socket = dial(join(home, 'data/bridge/app.sock'))
   const received = Promise.withResolvers<unknown>()
@@ -89,7 +89,7 @@ test('setup, access, capture, extension and update changes reach live and sleepi
   const reader = new FrameReader((body) => line.receive(JSON.parse(body.toString())))
   socket.on('data', (bytes: Buffer) => reader.push(bytes))
   expect(await line.ask('hello', { role: 'agent', version: 2 })).toEqual({ access: 'organise', capture: false })
-  await connect.accessChanged(await engine.updateSettings({ hasFinishedSetup: true, agentCapture: true }))
+  await connect.accessChanged(await engine.updateSettings({ agentCapture: true }))
   expect(await received.promise).toEqual({ access: 'organise', capture: true })
   await connect.setExtensionOn(true)
   await connect.setExtensionOn(false)

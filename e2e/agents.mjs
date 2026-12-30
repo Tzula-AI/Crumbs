@@ -85,7 +85,7 @@ let saved
 try {
   const library = await openLibrary()
   await step('agents are refused until the person lets them in', async () => {
-    await library.evaluate(() => window.crumbs.updateSettings({ hasFinishedSetup: true, agentAccess: 'organise' }))
+    await library.evaluate(() => window.crumbs.updateSettings({ agentAccess: 'organise' }))
     await until('the launcher', () => existsSync(launcher))
     const agent = connectAgent('claude-code')
     await agent.start()
@@ -132,6 +132,12 @@ try {
 
   await step('an agent takes a picture of the screen, which can be read as a file', async () => {
     const area = { x: 10, y: 20, width: 300, height: 200 }
+    const { screenPermission } = await codex.call('status')
+    if (!['granted', 'not-needed'].includes(screenPermission)) {
+      await assert.rejects(codex.call('capture', { target: 'screen', area }), /Allow Crumbs to record the screen/)
+      await codex.call('save', { text: 'No picture without permission', title: 'Corner' })
+      return console.log(`    screen permission: ${screenPermission}`)
+    }
     const picture = await codex.call('capture', { target: 'screen', area, title: 'Corner', board: 'Desk' })
     assert.deepEqual([picture.widthPx, picture.heightPx, picture.board], [300, 200, 'Desk'])
     assert.ok(picture.picture.length > 100)
@@ -164,7 +170,9 @@ try {
     assert.ok(activity.some(({ agent, isUndone }) => agent === 'Claude Code' && isUndone))
     await page.evaluate((id) => window.crumbs.undoAgentChange(id), corner.id)
     assert.equal((await claude.call('find', { query: 'Corner' })).items.filter(({ title }) => title === 'Corner').length, 0)
+    await page.evaluate(() => window.crumbs.updateSettings({ hasFinishedSetup: true }))
     await page.evaluate(() => { location.hash = '#/?settings=1' })
+    await page.reload()
     await page.getByText('What agents did').click()
     await page.getByText('Saved Corner').scrollIntoViewIfNeeded()
     await sleep(500)

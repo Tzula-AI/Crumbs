@@ -93,8 +93,8 @@ test('passive requests and invalid or forbidden calls never launch; concurrent c
   expect(readFileSync(starts, 'utf8')).toBe('--agent-background\n')
 })
 
-test('setup and installation refuse wake with their reasons', async () => {
-  for (const reason of ['Finish setup.', 'An update is installing.']) {
+test('a refused wake gives its reason', async () => {
+  for (const reason of ['Access is off.', 'An update is installing.']) {
     announce({ ...rights, wake: false, reason })
     expect(await call('status')).toContain(reason)
   }
