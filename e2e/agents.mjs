@@ -36,7 +36,12 @@ const step = async (name, run) => {
 
 const launch = () => {
   const args = process.platform === 'linux' ? ['--disable-gpu', '--password-store=basic', ...(process.env.CRUMBS_NO_SANDBOX ? ['--no-sandbox'] : [])] : []
-  return _electron.launch({ ...(packaged ? { executablePath: packaged, args } : { args: [...args, appFolder] }), env, timeout: 60_000 })
+  const options = { ...(packaged ? { executablePath: packaged, args } : { args: [...args, appFolder] }), env, timeout: 60_000 }
+  if (process.platform !== 'darwin') return _electron.launch(options)
+  return _electron.launch({ ...options, timeout: 20_000 }).catch(() => {
+    console.log('    the test tool did not attach, starting again')
+    return _electron.launch(options)
+  })
 }
 
 const isLibraryShown = () => {

@@ -198,6 +198,37 @@ try {
     }
   }
 
+  await step('Crumbs opens its window with the pointer resting on the floating button', async () => {
+    const bundle = process.env.CRUMBS_APP.replace(/\/Contents\/MacOS\/[^/]+$/, '')
+    await app.evaluate(({ app: crumbs, BrowserWindow }) => {
+      globalThis.happened = []
+      for (const name of ['activate', 'did-become-active']) crumbs.prependListener(name, () => globalThis.happened.push(name))
+      BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).on('hide', () => globalThis.happened.push('hidden'))
+    })
+    system('move', orb.x + orb.width / 2, orb.y + orb.height / 2)
+    const seen = []
+    for (const [how, ask] of [
+      ['opened from outside', () => execFileSync('open', [bundle])],
+      ['asked from inside', () => app.evaluate(({ app: crumbs }) => void crumbs.emit('activate'))]
+    ]) {
+      execFileSync('open', ['-a', 'TextEdit'])
+      await until('TextEdit in front', () => system('front') === 'TextEdit')
+      await sleep(600)
+      await app.evaluate(() => { globalThis.happened = [] })
+      await ask()
+      await until(`Crumbs in front, ${how}`, () => system('front') === 'Crumbs')
+      await sleep(1000)
+      const order = await app.evaluate(() => globalThis.happened.join(', '))
+      seen.push(`${how}: ${order}`)
+      if (!(await boundsOf('library.html'))) {
+        shoot('window-hidden')
+        throw new Error(`the window is hidden, ${seen.join('; ')}`)
+      }
+    }
+    execFileSync('open', ['-a', 'TextEdit'])
+    return seen.join('; ')
+  })
+
   await step('a click on the floating button leaves the library behind the other app', async () => {
     await until('TextEdit in front', () => system('front') === 'TextEdit' && order().other >= 0)
     await sleep(600)
