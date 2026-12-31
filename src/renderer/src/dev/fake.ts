@@ -216,7 +216,7 @@ let settings: Settings = {
   aiBaseUrl: providerPresets.openai.baseUrl, aiModel: providerPresets.openai.model, embedModel: providerPresets.openai.embedModel,
   hasKey: !unset && !scenario.has('private') && !scenario.has('signedin') && !scenario.has('signedout'),
   shortcutCapture: 'CommandOrControl+Shift+1', shortcutSearch: 'Alt+Shift+F', shortcutCopied: 'CommandOrControl+Shift+2',
-  showButton: true, playsSound: true, openAtLogin: false, agentCapture: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system',
+  showButton: true, playsSound: true, openAtLogin: false, agentCapture: false, sendsToAntigravity: false, agentAccess: scenario.has('agents') ? 'read' : 'off', hasFinishedSetup: !scenario.has('setup'), localSearch: scenario.has('localsearch') ? 'on' : 'off', theme: (params.get('theme') as Settings['theme'] | null) ?? 'system',
   addsScreenshots: scenario.has('screenshots'), trashesScreenshots: false
 }
 
@@ -722,7 +722,8 @@ const api: CrumbsApi = {
 
   async openUrl(url) { Object.assign(window, { __crumbsOpened: url }) },
   async copyItem() {},
-  async agentApps() { return ['claude', 'claude-code', 'codex', 'antigravity'] },
+  async agentApps() { return settings.sendsToAntigravity ? ['claude', 'claude-code', 'codex', 'antigravity'] : ['claude', 'claude-code', 'codex'] },
+  async isAgentInstalled() { return true },
   async sendToAgent(_target, ids) { return { sent: ids.length, keptPrivate: 0 } },
   startDrag() {},
 

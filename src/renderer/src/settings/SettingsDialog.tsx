@@ -19,7 +19,7 @@ import { ModelPicker } from '@/setup/ModelPicker'
 import { ACCOUNT_WORDS, KeyForm, SERVICES, ServiceList, ServiceLogo, serviceName, signsIn, useSignIn } from '@/setup/ai'
 import { sizeText } from '@/ui/format'
 import { AgentActivity } from './AgentActivity'
-import { AgentDetails, BrowserExtension } from './Connections'
+import { AgentDetails, BrowserExtension, SendToAntigravity } from './Connections'
 import { Screenshots } from './Screenshots'
 import { Updates } from './Updates'
 import styles from './SettingsDialog.module.css'
@@ -286,6 +286,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
       <p className={styles.plain}>{AGENTS_MAY[settings.agentAccess]}</p>
       {(settings.agentAccess === 'read-and-save' || settings.agentAccess === 'organise') && <Switch label="Let agents take screenshots" checked={settings.agentCapture} onCheckedChange={agentCapture => save({ agentCapture })} />}
       {settings.agentAccess !== 'off' && <AgentDetails />}
+      <SendToAntigravity isOn={settings.sendsToAntigravity} onTurn={sendsToAntigravity => save({ sendsToAntigravity })} />
       <AgentActivity />
     </section>
 

@@ -11,6 +11,7 @@ let engine: Engine
 let post: AgentPost
 let opened: string[]
 let copied: string[]
+let missing: string[]
 let chair: Item, secret: Item, note: Item
 
 beforeEach(async () => {
@@ -18,9 +19,10 @@ beforeEach(async () => {
   engine = await space.open()
   opened = []
   copied = []
+  missing = ['codex://']
   post = new AgentPost({
     engine, folder: join(space.dir, 'sent'),
-    isInstalled: (scheme) => scheme !== 'codex://',
+    isInstalled: (scheme) => !missing.includes(scheme),
     open: async (link) => { opened.push(link) },
     copy: (text) => { copied.push(text) }
   })
@@ -33,7 +35,7 @@ afterEach(() => space.cleanUp())
 const folderIn = (link: string, name: string) => new URL(link).searchParams.get(name)!
 
 test('only agents on this computer are offered', async () => {
-  expect(post.apps()).toEqual(['claude', 'claude-code', 'antigravity'])
+  expect(await post.apps()).toEqual(['claude', 'claude-code'])
   await expect(post.send('codex', [chair.id])).rejects.toThrow('Codex is not installed')
   expect(opened).toEqual([])
 })
@@ -57,7 +59,27 @@ test('private saves stay here', async () => {
   expect(copied).toEqual([])
 })
 
+test('Antigravity is offered only while it is on in Settings and installed', async () => {
+  expect((await engine.settings()).sendsToAntigravity).toBe(false)
+  await expect(post.send('antigravity', [chair.id])).rejects.toThrow('Turn on "Send to Antigravity" in Settings first')
+
+  const { agentAccess } = await engine.updateSettings({ sendsToAntigravity: true })
+  expect(agentAccess).toBe('off')
+  expect(await post.apps()).toEqual(['claude', 'claude-code', 'antigravity'])
+
+  missing.push('antigravity://')
+  expect(await post.apps()).toEqual(['claude', 'claude-code'])
+  await expect(post.send('antigravity', [chair.id])).rejects.toThrow('Antigravity is not installed')
+
+  missing = []
+  await engine.updateSettings({ sendsToAntigravity: false })
+  expect(await post.apps()).toEqual(['claude', 'claude-code', 'codex'])
+  await expect(post.send('antigravity', [chair.id])).rejects.toThrow('in Settings first')
+  expect(opened).toEqual([])
+})
+
 test('Antigravity gets an unsent prompt that names the packed files', async () => {
+  await engine.updateSettings({ sendsToAntigravity: true })
   expect(await post.send('antigravity', [chair.id, secret.id])).toEqual({ sent: 1, keptPrivate: 1 })
   expect(opened[0]).toMatch(/^antigravity:\/\/open\?prompt=/)
   const folder = /Read (.+)[/\\]crumbs\.md first/.exec(folderIn(opened[0], 'prompt'))![1]

@@ -31,7 +31,7 @@
 
 **Learn it.** A short tutorial at the first start lets you save, find and use something yourself, and sets up the browser extension. Settings opens it again.
 
-**Hand it to an AI agent.** "Send to agent" opens Claude, Claude Code in the terminal, Codex or Antigravity with the things you chose and a prompt that is written but not sent. The menu lists the ones on this computer. For Antigravity that is its desktop app, signed in. With only its editor or `agy`, choose "Copy prompt". Agents can also use Crumbs by themselves, [without its window](#control-crumbs-from-an-agent).
+**Hand it to an AI agent.** "Send to agent" opens Claude, Claude Code in the terminal or Codex with the things you chose and a prompt that is written but not sent. The menu lists the ones on this computer. For Antigravity, install its desktop app, sign in there, and turn on "Send to Antigravity" in Settings, under Agents. With only its editor or `agy`, choose "Copy prompt". Agents can also use Crumbs by themselves, [without its window](#control-crumbs-from-an-agent).
 
 <p>
   <picture>

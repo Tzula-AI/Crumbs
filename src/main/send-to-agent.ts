@@ -15,7 +15,7 @@ type FileOf = Engine['mediaFile']
 const schemes: Record<AgentApp, string> = { claude: 'claude://', 'claude-code': 'claude-cli://', codex: 'codex://', antigravity: 'antigravity://' }
 
 export interface SendOptions {
-  engine: Pick<Engine, 'get' | 'mediaFile'>
+  engine: Pick<Engine, 'get' | 'mediaFile' | 'settings'>
   folder: string
   isInstalled(scheme: string): boolean
   open(link: string): Promise<void>
@@ -25,13 +25,19 @@ export interface SendOptions {
 export class AgentPost {
   constructor(private readonly options: SendOptions) {}
 
-  apps(): AgentApp[] {
-    return (Object.keys(agentNames) as AgentApp[]).filter((agent) => this.options.isInstalled(schemes[agent]))
+  isInstalled(agent: AgentApp): boolean {
+    return this.options.isInstalled(schemes[agent])
+  }
+
+  async apps(): Promise<AgentApp[]> {
+    const { sendsToAntigravity } = await this.options.engine.settings()
+    return (Object.keys(agentNames) as AgentApp[]).filter((agent) => this.isInstalled(agent) && (agent !== 'antigravity' || sendsToAntigravity))
   }
 
   async send(target: AgentTarget, ids: readonly string[]): Promise<SentToAgent> {
     const { engine, open, copy } = this.options
-    if (target !== 'copy' && !this.apps().includes(target)) throw new Error(`${agentNames[target]} is not installed.`)
+    if (target !== 'copy' && !this.isInstalled(target)) throw new Error(`${agentNames[target]} is not installed.`)
+    if (target !== 'copy' && !(await this.apps()).includes(target)) throw new Error(`Turn on "Send to ${agentNames[target]}" in Settings first.`)
     if (ids.length > MOST_SENT) throw new Error(`Send at most ${MOST_SENT} at a time.`)
     const found = (await Promise.all(ids.map((id) => engine.get(id)))).filter((item) => item !== null && item.binnedAt === null) as Item[]
     const items = found.filter(({ isPrivate }) => !isPrivate)

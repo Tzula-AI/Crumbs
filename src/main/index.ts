@@ -29,7 +29,7 @@ import { screenPermission } from './screenshot'
 import { createPickup } from './screenshots'
 import type { ScreenshotPickup } from './screenshots/pickup'
 import { AgentPost } from './send-to-agent'
-import type { AgentTarget } from '@shared/agents'
+import type { AgentApp, AgentTarget } from '@shared/agents'
 import type { Updates } from './updates'
 import { createUpdates } from './updates/create'
 import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
@@ -332,6 +332,7 @@ function connectPages(): void {
     copy: (text) => clipboard.writeText(text)
   })
   handle('agentApps', () => agents.apps())
+  handle('isAgentInstalled', (agent: AgentApp) => agents.isInstalled(agent))
   handle('sendToAgent', (target: AgentTarget, ids: string[]) => agents.send(target, ids))
   handle('folder:list', async (path: string) => {
     const files = await filesInFolder(path)

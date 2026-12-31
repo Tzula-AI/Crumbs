@@ -26,6 +26,18 @@ export function BrowserExtension() {
   </>
 }
 
+export function SendToAntigravity({ isOn, onTurn }: { isOn: boolean; onTurn(isOn: boolean): void }) {
+  const [isInstalled, setIsInstalled] = useState<boolean | null>(null)
+  useEffect(() => { void window.crumbs.isAgentInstalled('antigravity').then(setIsInstalled, () => setIsInstalled(false)) }, [])
+
+  return <>
+    <Switch label="Send to Antigravity" checked={isOn} disabled={!isOn && !isInstalled} onCheckedChange={onTurn} />
+    {isInstalled !== null && <p className={styles.plain}>{isInstalled
+      ? 'Adds Antigravity to "Send to agent". You check the prompt there and send it yourself. This does not let Antigravity into your library.'
+      : 'Needs the Antigravity desktop app, which is not installed on this computer.'}</p>}
+  </>
+}
+
 export function AgentDetails() {
   const [connection, setConnection] = useState<AgentConnection | null>(null)
   const [token, setToken] = useState('')

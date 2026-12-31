@@ -214,6 +214,7 @@ export interface Settings {
   openAtLogin: boolean
   agentAccess: 'off' | 'read' | 'read-and-save' | 'organise'
   agentCapture: boolean
+  sendsToAntigravity: boolean
   hasFinishedSetup: boolean
   localSearch: 'off' | 'downloading' | 'on'
   theme: 'system' | 'light' | 'dark'
@@ -381,6 +382,7 @@ export interface CrumbsApi extends UpdatesApi {
   showInFolder(id: string): Promise<void>
   startDrag(id: string): void
   agentApps(): Promise<AgentApp[]>
+  isAgentInstalled(app: AgentApp): Promise<boolean>
   sendToAgent(target: AgentTarget, itemIds: string[]): Promise<SentToAgent>
 
   shortcutProblems(): Promise<ShortcutName[]>
