@@ -33,6 +33,10 @@ case "drag":
     CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!.post(tap: .cghidEventTap)
     usleep(120_000)
   }
+case "release":
+  let point = CGPoint(x: Double(arguments[2])!, y: Double(arguments[3])!)
+  CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)!.post(tap: .cghidEventTap)
+  usleep(120_000)
 case "cursor":
   _ = NSApplication.shared
   let shown = NSCursor.currentSystem

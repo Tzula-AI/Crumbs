@@ -13,8 +13,8 @@ const place = await mkdtemp(join(tmpdir(), 'crumbs-mac-'))
 const tool = join(place, 'input')
 execFileSync('swiftc', ['-O', join(import.meta.dirname, 'mac-input.swift'), '-o', tool])
 const system = (...args) => execFileSync(tool, args.map(String), { encoding: 'utf8' }).trim()
-const shoot = (name) => {
-  try { execFileSync('screencapture', ['-x', join(shots, `mac-${name}.png`)]) } catch (error) { console.log(`    no picture of ${name}: ${error.message}`) }
+const shoot = (name, ...options) => {
+  try { execFileSync('screencapture', ['-x', ...options, join(shots, `mac-${name}.png`)]) } catch (error) { console.log(`    no picture of ${name}: ${error.message}`) }
 }
 const until = async (what, check) => {
   for (let tries = 0; tries < 150; tries++) {
@@ -96,7 +96,7 @@ try {
     const overlay = await page('#overlay')
     const { x, y } = libraryBounds
     const pointer = (wanted, when) => until(when, () => system('cursor') === wanted).catch((error) => { throw new Error(`${error.message}; the pointer was ${system('cursor')}`) })
-    const before = (await library.evaluate(() => window.crumbs.query())).total
+    const before = (await library.evaluate(() => window.crumbs.query({}))).total
     await until('the note gone', async () => !(await boundsOf('#overlay')))
     system('move', x + 300, y + 200)
     await pointer('arrow', 'an arrow before')
@@ -106,12 +106,13 @@ try {
     system('drag', x + 320, y + 220, x + 500, y + 360)
     await overlay.locator('.dragged').waitFor()
     await pointer('cross', 'a cross while dragging')
-    shoot('cross')
+    shoot('cross', '-C')
     await overlay.keyboard.press('Escape')
     await until('the overlay closed', async () => !(await boundsOf('#overlay')))
-    system('click', x + 300, y + 200)
+    system('release', x + 500, y + 360)
+    system('move', x + 300, y + 200)
     await pointer('arrow', 'an arrow after')
-    assert.equal((await library.evaluate(() => window.crumbs.query())).total, before)
+    assert.equal((await library.evaluate(() => window.crumbs.query({}))).total, before)
   })
 
   await step('screenshots taken with the keys of the Mac arrive by themselves', async () => {
