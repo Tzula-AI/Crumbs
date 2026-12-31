@@ -99,7 +99,7 @@ export class Styles {
   }
 
   style(id: string, onlyShared = false): Style | null {
-    const { db } = this.parts
+    const { db, library } = this.parts
     const style = db.prepare('SELECT id, name, description FROM styles WHERE id = ?').get(id) as
       | Pick<Style, 'id' | 'name' | 'description'>
       | undefined
@@ -119,7 +119,7 @@ export class Styles {
       covers: members
         .filter(({ media_ext }) => media_ext)
         .slice(0, maxCovers)
-        .map(({ itemId }) => `media://thumb/${itemId}`)
+        .map(({ itemId }) => library.thumbAddress(itemId))
     }
   }
 

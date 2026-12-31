@@ -6,7 +6,8 @@ import {
 import { createReadStream, readFileSync } from 'node:fs'
 import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
 import { AGENT_BACKGROUND } from '@shared/bridge'
-import { connectMethods, dataMethods, type Reply } from '@shared/ipc'
+import { connectMethods, dataMethods, markupMethods, type Reply } from '@shared/ipc'
+import type { MarkupSave } from '@shared/marks'
 import type { SignInProvider } from '@shared/providers'
 import { updateMethods } from '@shared/updates'
 import type { GlassArea, NoteDraft, OverlayChoice, PickMode, Point, Recorded, Rect } from '@shared/capture'
@@ -14,7 +15,8 @@ import type { ExtensionKind, SaveInput, Settings, SettingsPatch } from '@shared/
 import { Capture } from './capture'
 import { sniffPicture } from './engine/media'
 import { Connect } from './connect'
-import { copyFileAt, copyPicture, isClipboardSecret, linkOnClipboard, readCopied } from './copied'
+import { copyFileAt, copyPicture, isClipboardSecret, linkOnClipboard, pictureOnClipboard, readCopied } from './copied'
+import { OwnCopy } from './copied/own'
 import { CaptureMemory } from './capture/memory'
 import { createEngine } from './engine'
 import type { Engine } from './engine/contract'
@@ -37,6 +39,7 @@ import { createLibraryWindow, isOwnPage, openInBrowser } from './windows'
 const QUIT_DEADLINE_MS = 8000
 const LAST_STEP_MS = 1500
 const PAGE_SAVE_LIMIT_MS = 2000
+const MARKS_SAVE_LIMIT_MS = 30_000
 const SENT_KEPT_FOR_DAYS = 30
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 const agentBackground = process.argv.includes(AGENT_BACKGROUND)
@@ -63,6 +66,8 @@ let trayMenu: Menu | null = null
 let quitting = false
 let isSettled = false
 let opensAgain = false
+let hasUnsavedMarks = false
+const ownCopy = new OwnCopy(pictureOnClipboard)
 const filesToRead = new Set<string>()
 const workInProgress = new Set<Promise<unknown>>()
 
@@ -75,15 +80,23 @@ function showLibrary(): BrowserWindow {
   if (!library || library.isDestroyed()) {
     library = createLibraryWindow()
     library.on('close', (event) => {
-      if (quitting) return
+      if (isSettled) return
       event.preventDefault()
+      if (quitting) return
       const closing = library
-      if (process.platform === 'darwin') hideLibrary()
-      const saved = untilDone(finishEdits(closing))
-      if (process.platform !== 'darwin') void saved.then(() => closing?.destroy())
+      const hidesFirst = process.platform === 'darwin' && !hasUnsavedMarks
+      if (hidesFirst) hideLibrary()
+      void untilDone(finishEdits(closing)).then((isSaved) => {
+        if (!isSaved || hidesFirst) return
+        if (process.platform === 'darwin') hideLibrary()
+        else closing?.destroy()
+      })
     })
+    library.webContents.on('did-navigate', () => (hasUnsavedMarks = false))
+    library.webContents.on('render-process-gone', () => (hasUnsavedMarks = false))
     library.on('closed', () => {
       library = null
+      hasUnsavedMarks = false
       shortcuts.setRecording(false)
     })
   } else {
@@ -94,19 +107,21 @@ function showLibrary(): BrowserWindow {
   return library
 }
 
-async function finishEdits(window: BrowserWindow | null): Promise<void> {
-  if (!window || window.isDestroyed() || window.webContents.isCrashed()) return
-  const { promise, resolve } = Promise.withResolvers<void>()
-  const answered = (event: Electron.IpcMainEvent) => {
-    if (event.sender === window.webContents) resolve()
+async function finishEdits(window: BrowserWindow | null): Promise<boolean> {
+  if (!window || window.isDestroyed() || window.webContents.isCrashed()) return true
+  const hadUnsavedMarks = hasUnsavedMarks
+  const { promise, resolve } = Promise.withResolvers<boolean>()
+  const answered = (event: Electron.IpcMainEvent, isSaved: boolean) => {
+    if (event.sender === window.webContents) resolve(isSaved || !hadUnsavedMarks)
   }
   ipcMain.on('library:left', answered)
-  window.once('closed', () => resolve())
-  const limit = setTimeout(resolve, PAGE_SAVE_LIMIT_MS)
+  window.once('closed', () => resolve(true))
+  const limit = setTimeout(() => resolve(!hadUnsavedMarks), hadUnsavedMarks ? MARKS_SAVE_LIMIT_MS : PAGE_SAVE_LIMIT_MS)
   window.webContents.send('library:leaving')
-  await promise
+  const mayLeave = await promise
   clearTimeout(limit)
   ipcMain.off('library:left', answered)
+  return mayLeave
 }
 
 function hideLibrary(): void {
@@ -115,7 +130,7 @@ function hideLibrary(): void {
   library.setFullScreen(false)
 }
 
-function navigate(to: { view: 'search' | 'settings' } | { view: 'item'; id: string }): void {
+function navigate(to: { view: 'search' | 'settings' } | { view: 'item'; id: string; marksUp?: boolean }): void {
   if (quitting) return
   const { webContents } = showLibrary()
   if (webContents.isLoading()) webContents.once('did-finish-load', () => webContents.send('library:navigate', to))
@@ -126,9 +141,11 @@ function plainMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : 'Something went wrong.'
 }
 
-function handle(channel: string, run: (...args: never[]) => unknown): void {
+const isLibrary = ({ sender, senderFrame }: Electron.IpcMainInvokeEvent) => sender === library?.webContents && senderFrame === sender.mainFrame
+
+function handle(channel: string, run: (...args: never[]) => unknown, mayAsk: (event: Electron.IpcMainInvokeEvent) => boolean = () => true): void {
   ipcMain.handle(channel, async (event, ...args): Promise<Reply> => {
-    if (!event.senderFrame || !isOwnPage(event.senderFrame.url)) return { ok: false, message: 'Not allowed.' }
+    if (!event.senderFrame || !isOwnPage(event.senderFrame.url) || !mayAsk(event)) return { ok: false, message: 'Not allowed.' }
     try {
       return { ok: true, value: await run(...(args as never[])) }
     } catch (error) {
@@ -210,9 +227,9 @@ function buildMenus(settings: Settings): void {
   ]))
 }
 
-function smallPictureOf(id: string): NativeImage {
+function smallPictureOf(id: string, page = 0): NativeImage {
   for (const kind of ['thumb', 'item'] as const) {
-    const file = engine.mediaFile(kind, id)
+    const file = engine.mediaFile(kind, id, page)
     const picture = nativeImage.createFromPath(file?.path ?? '')
     if (!picture.isEmpty()) return picture
   }
@@ -241,9 +258,9 @@ const copiesFolder = () => join(app.getPath('userData'), 'opened')
 const originalsFolder = () => join(app.getPath('userData'), 'agent-originals')
 const sentFolder = () => join(app.getPath('userData'), 'sent-to-agents')
 
-async function originalOf(id: string, folder = copiesFolder()): Promise<string> {
+async function originalOf(id: string, page = 0, folder = copiesFolder()): Promise<string> {
   const item = await engine.get(id)
-  const file = engine.mediaFile('media', id) ?? engine.mediaFile('item', id)
+  const file = (page ? null : engine.mediaFile('media', id)) ?? engine.mediaFile('item', id, page)
   if (!item || !file) throw new Error('This has no file.')
   return copyWithOriginalName(folder, item, file.path)
 }
@@ -278,10 +295,10 @@ function lockDownPages(): void {
     respond(isOwnPage(contents.getURL()) && (permission === 'clipboard-sanitized-write' || (permission === 'fullscreen' && contents === library?.webContents) || (capture.isRecorder(contents) && (permission === 'media' || permission === 'display-capture')))))
 }
 
-async function copyItem(id: string): Promise<void> {
+async function copyItem(id: string, page = 0): Promise<void> {
   const isPlayedOrRead = ['video', 'sound', 'file'].includes((await engine.get(id))?.type ?? '')
-  if (isPlayedOrRead && engine.mediaFile('media', id)) return copyFileAt(await originalOf(id))
-  const file = engine.mediaFile('item', id)
+  if (isPlayedOrRead && !page && engine.mediaFile('media', id)) return copyFileAt(await originalOf(id))
+  const file = engine.mediaFile('item', id, page)
   if (!file) throw new Error('This has no picture.')
   await copyPicture(await toPng(await readFile(file.path)))
 }
@@ -318,13 +335,13 @@ function connectPages(): void {
     const { paths } = connect.extensionStatus()
     shell.showItemInFolder(kind === 'firefox' ? paths.firefox : join(paths[kind], 'manifest.json'))
   })
-  handle('openFile', async (id: string) => {
-    const copy = await originalOf(id)
+  handle('openFile', async (id: string, page?: number) => {
+    const copy = await originalOf(id, page)
     if (opensSafely(copy) && !(await shell.openPath(copy))) return 'opened'
     shell.showItemInFolder(copy)
     return 'shown-in-folder'
   })
-  handle('showInFolder', async (id: string) => shell.showItemInFolder(await originalOf(id)))
+  handle('showInFolder', async (id: string, page?: number) => shell.showItemInFolder(await originalOf(id, page)))
   const agents = new AgentPost({
     engine, folder: sentFolder(),
     isInstalled: (scheme) => app.getApplicationNameForProtocol(scheme) !== '',
@@ -353,11 +370,12 @@ function connectPages(): void {
   handle('stopBringingInScreenshots', () => pickup?.stopBringingIn())
   handle('openFolderPermissionSettings', () => shell.openExternal(FOLDERS_PANE))
   handle('openUrl', openInBrowser)
-  handle('copyItem', copyItem)
-  ipcMain.on('drag', (event, id: string) => {
-    const file = engine.mediaFile('item', id)
+  handle('copyItem', (id: string, page?: number) => ownCopy.put(Promise.resolve({ id }), () => copyItem(id, page)))
+  connectMarkup()
+  ipcMain.on('drag', (event, id: string, page?: number) => {
+    const file = engine.mediaFile('item', id, page)
     if (!file) return
-    const picture = smallPictureOf(id)
+    const picture = smallPictureOf(id, page)
     const icon = picture.isEmpty() ? nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')) : picture
     event.sender.startDrag({ file: file.path, icon: icon.resize({ width: 96 }) })
   })
@@ -388,6 +406,7 @@ function connectPages(): void {
   onDock('dock:close-note', () => capture.closeNote())
   onDock('dock:undo', () => capture.undoSave())
   onDock('dock:open-item', () => capture.openSavedItem())
+  onDock('dock:mark-up', () => capture.openSavedItem(true))
   onDock('dock:settings', () => capture.openSettings())
   onDock('dock:dismiss', () => capture.dismissDock())
   handle('button:save', async (inputs: SaveInput[]) => void (await Promise.all(inputs.map((input) => capture.remember(engine.save(input))))))
@@ -395,6 +414,23 @@ function connectPages(): void {
   on('button:move', (dx: number, dy: number) => capture.moveButtonBy(dx, dy))
   on('button:moved', () => capture.finishMovingButton())
   on('button:menu', () => trayMenu?.popup())
+}
+
+function connectMarkup(): void {
+  const answers: Record<(typeof markupMethods)[number], (...args: never[]) => unknown> = {
+    markup: (id: string, page: number) => engine.markup(id, page),
+    originalPicture: async (id: string, page: number) => {
+      const file = engine.originalPicture(id, page)
+      if (!file) throw new Error('This has no picture.')
+      return { bytes: await readFile(file.path), mime: file.mime }
+    },
+    saveMarkup: (id: string, page: number, save: MarkupSave) => untilDone(engine.saveMarkup(id, page, save)),
+    replaceCopied: (id: string, page: number) => ownCopy.replace(id, () => copyItem(id, page))
+  }
+  for (const name of markupMethods) handle(name, answers[name], isLibrary)
+  ipcMain.on('library:marks-unsaved', (event, isUnsaved: boolean) => {
+    if (event.sender === library?.webContents) hasUnsavedMarks = isUnsaved
+  })
 }
 
 function connectUpdates(): void {
@@ -462,8 +498,9 @@ async function start(): Promise<void> {
     untilDone,
     readCopied: () => readCopied(readMedia),
     copyPicture,
+    copyOwn: (saving, write) => ownCopy.put(saving, write),
     copyItem,
-    openItem: (id) => navigate({ view: 'item', id }),
+    openItem: (id, marksUp) => navigate({ view: 'item', id, marksUp }),
     openSettings: () => navigate({ view: 'settings' })
   })
   pickup = createPickup({
@@ -521,7 +558,7 @@ function createConnect(): Connect {
     desktop: {
       screenPermission,
       original: async (id) => {
-        const copy = await originalOf(id, originalsFolder())
+        const copy = await originalOf(id, 0, originalsFolder())
         await chmod(copy, 0o400)
         return copy
       },
@@ -576,6 +613,24 @@ async function settle(): Promise<void> {
   while (workInProgress.size) await Promise.allSettled([...workInProgress])
 }
 
+function leave(): void {
+  connect?.refuseAgents()
+  capture?.finishForQuit()
+  void untilDone(finishEdits(library))
+  if (pickup) void untilDone(pickup.close())
+  const deadline = new Promise((done) => setTimeout(done, QUIT_DEADLINE_MS))
+  const finished = settle().then(() => engine?.close()).catch((error) => console.error('Crumbs did not close cleanly:', plainMessage(error)))
+  void Promise.race([finished, deadline]).then(async () => {
+    const reopens = updates ? await updates.finish(opensAgain) : opensAgain
+    isSettled = true
+    if (reopens) app.relaunch({ args: process.argv.slice(1).filter((word) => word !== AGENT_BACKGROUND && word !== AT_LOGIN) })
+    setTimeout(() => app.exit(0), LAST_STEP_MS)
+    capture?.destroy()
+    for (const window of BrowserWindow.getAllWindows()) window.destroy()
+    app.quit()
+  })
+}
+
 if (!app.requestSingleInstanceLock({ agentBackground })) app.quit()
 else {
   app.on('second-instance', (_event, _argv, _cwd, started) => {
@@ -588,20 +643,12 @@ else {
     event.preventDefault()
     if (quitting) return
     quitting = true
-    connect?.refuseAgents()
-    capture?.finishForQuit()
-    void untilDone(finishEdits(library))
-    if (pickup) void untilDone(pickup.close())
-    const deadline = new Promise((done) => setTimeout(done, QUIT_DEADLINE_MS))
-    const finished = settle().then(() => engine?.close()).catch((error) => console.error('Crumbs did not close cleanly:', plainMessage(error)))
-    void Promise.race([finished, deadline]).then(async () => {
-      const reopens = updates ? await updates.finish(opensAgain) : opensAgain
-      isSettled = true
-      if (reopens) app.relaunch({ args: process.argv.slice(1).filter((word) => word !== AGENT_BACKGROUND && word !== AT_LOGIN) })
-      setTimeout(() => app.exit(0), LAST_STEP_MS)
-      capture?.destroy()
-      for (const window of BrowserWindow.getAllWindows()) window.destroy()
-      app.quit()
+    if (!hasUnsavedMarks) return leave()
+    void finishEdits(library).then((isSaved) => {
+      if (isSaved) return leave()
+      quitting = false
+      opensAgain = false
+      showLibrary()
     })
   })
   app.on('will-quit', () => {

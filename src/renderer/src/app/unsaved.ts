@@ -7,9 +7,10 @@ export function holdUnsaved(save: Save): () => void {
   return () => void unsaved.delete(save)
 }
 
-export async function saveUnfinished(): Promise<void> {
+export async function saveUnfinished(): Promise<boolean> {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-  await Promise.allSettled([...unsaved].map(async save => save()))
+  const saves = await Promise.allSettled([...unsaved].map(async save => save()))
+  return saves.every(({ status }) => status === 'fulfilled')
 }
 
 export class DelayedSave {

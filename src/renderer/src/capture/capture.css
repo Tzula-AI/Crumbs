@@ -58,6 +58,7 @@ kbd { font: 500 10px/1 var(--font-body); color: var(--glass-ink-soft); }
 .dock .pill.message { position: absolute; bottom: 78px; height: 32px; margin: 0; padding: 0 14px; font-size: 13px; }
 
 .field { width: 284px; gap: 9px; padding: 0 7px; }
+.field[data-marks] { width: 316px; }
 .field input { flex: 1; min-width: 0; }
 .dock input { border: 0; outline: 0; padding: 0; background: none; font: inherit; font-size: 14px; letter-spacing: -.01em; color: inherit; user-select: text; cursor: text; }
 .dock input::placeholder { color: var(--text-muted); }
@@ -74,9 +75,9 @@ kbd { font: 500 10px/1 var(--font-body); color: var(--glass-ink-soft); }
 .pin[data-chosen] { display: flex; gap: 6px; width: auto; max-width: 112px; padding: 0 10px 0 4px; border-radius: 15px; color: var(--foreground); background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 .pin[data-chosen] span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dock .pill.message.offer { height: 40px; gap: 10px; padding: 0 5px 0 14px; }
-.lock { margin-right: -7px; }
+.edge { margin-right: -7px; }
 .lock[aria-pressed='true'] { color: var(--foreground); }
-.pin:is(:hover, [aria-expanded='true'], .lock:focus-visible) { color: var(--foreground); background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+.pin:is(:hover, [aria-expanded='true'], .edge:focus-visible) { color: var(--foreground); background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 .pin :is(img, i), .board-row :is(img, i) { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 7px; object-fit: cover; color: var(--text-secondary); }
 
 .boards { position: absolute; left: 50%; bottom: 78px; width: 252px; margin-left: -126px; box-sizing: border-box; padding: 5px; border-radius: 18px; display: grid; gap: 2px; }

@@ -82,3 +82,5 @@ button.private { justify-content: space-between; flex-direction: row-reverse; wi
 .measures dd { margin: 0; user-select: text; }
 .code { margin: 0; padding: var(--space-3); border-radius: calc(var(--radius-control) - 4px); background: var(--surface-muted); font: 400 var(--text-xs) / 1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; max-height: 240px; overflow: auto; }
 :global(html[data-theme='light']) .picture[data-fades='light'], :global(html[data-theme='dark']) .picture[data-fades='dark'] { outline: 1px solid var(--border-strong); outline-offset: -1px; }
+.hint { display: inline-flex; align-items: center; gap: var(--space-2); }
+.copyComments { justify-self: start; }

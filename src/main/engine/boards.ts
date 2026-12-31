@@ -126,7 +126,7 @@ export class Boards {
       name: board.name,
       createdAt: board.created_at,
       count,
-      covers: covers.map((cover) => `media://thumb/${cover.id}`)
+      covers: covers.map((cover) => this.library.thumbAddress(cover.id))
     }
   }
 

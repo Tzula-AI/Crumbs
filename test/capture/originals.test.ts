@@ -36,6 +36,18 @@ test('opening makes a copy and leaves the saved file alone', async () => {
   expect(await readFile(stored, 'utf8')).toBe('words')
 })
 
+test('a marked picture and its original never share a copy', async () => {
+  const id = '00c105a3-bbf0-476f-b659-81d121f62fc6'
+  const [plain, marked] = [join(folder, `${id}.png`), join(folder, `${id}.9041632a.png`)]
+  await writeFile(plain, 'plain')
+  await writeFile(marked, 'marked')
+  await utimes(plain, 1, 1)
+  const item = { id, fileName: '', title: 'Orders' } as Item
+  const read = async (stored: string) => readFile(await copyWithOriginalName(join(folder, 'opened'), item, stored), 'utf8')
+  expect([await read(plain), await read(marked), await read(plain)]).toEqual(['plain', 'marked', 'plain'])
+  expect(basename(await copyWithOriginalName(join(folder, 'opened'), item, marked))).toBe('Orders.png')
+})
+
 test('old copies are removed and new ones stay', async () => {
   await mkdir(join(folder, 'old'))
   await mkdir(join(folder, 'new'))

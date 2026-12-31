@@ -44,7 +44,7 @@ type Problem = Extract<DockView, { view: 'problem' }>
 type Stage = 'resting' | 'opening' | 'choosing' | 'taking' | 'noting' | 'recording'
 
 export interface CaptureOptions {
-  engine: Pick<Engine, 'save' | 'saveHeld' | 'holdAi' | 'releaseAi' | 'addPages' | 'update' | 'addToBoard' | 'moveToBin' | 'settings' | 'wordsIn'>
+  engine: Pick<Engine, 'save' | 'saveHeld' | 'holdAi' | 'releaseAi' | 'addPages' | 'update' | 'addToBoard' | 'moveToBin' | 'settings' | 'wordsIn' | 'markup'>
   memory: CaptureMemory
   surfacePages: Session
   dockPages: Session
@@ -53,8 +53,9 @@ export interface CaptureOptions {
   untilDone<T>(work: Promise<T>): Promise<T>
   readCopied(): Promise<Copied>
   copyPicture(png: Uint8Array): Promise<void>
+  copyOwn(saving: Promise<Item>, write: () => Promise<void>): Promise<void>
   copyItem(id: string): Promise<void>
-  openItem(id: string): void
+  openItem(id: string, marksUp: boolean): void
   openSettings(): void
 }
 
@@ -410,9 +411,9 @@ export class Capture {
         return void copyWhatWasTaken().catch(() => {})
       }
       const saving = this.remember(this.savePicture('saveHeld', encoded, area, part, mode))
-      const note = this.notes.open([saving], { look: 'picture', thumb })
+      const note = this.notes.open([saving], { look: 'picture', thumb }, '', true)
       if (mode === 'text') return void this.notes.readWords(note)
-      const copying = mode === 'scrolling' ? saving.then(({ id }) => this.options.copyItem(id)) : copyWhatWasTaken()
+      const copying = this.options.copyOwn(saving, mode === 'scrolling' ? () => saving.then(({ id }) => this.options.copyItem(id)) : copyWhatWasTaken)
       copying.then(() => { if (this.notes.current === note) this.dock.send('dock:copied') }, () => {})
     } catch (error) {
       this.stage = 'resting'
@@ -512,12 +513,12 @@ export class Capture {
     if (this.notes.undo()) this.showDock({ view: 'removed' }, false)
   }
 
-  openSavedItem(): void {
+  openSavedItem(marksUp = false): void {
     const { shownItem } = this
     const keeping = this.notes.commit()
     if (this.pages) this.showPages(false)
     else this.dock.hide()
-    void keeping.then(() => shownItem).then((item) => { if (item) this.options.openItem(item.id) }, () => {})
+    void keeping.then(() => shownItem).then((item) => { if (item) this.options.openItem(item.id, marksUp) }, () => {})
   }
 
   openSettings(): void {

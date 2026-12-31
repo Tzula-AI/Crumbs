@@ -1,0 +1,16 @@
+.panel { width: 320px; flex: none; box-sizing: border-box; padding: var(--space-4) var(--space-4) var(--space-6) var(--space-6); border-left: 1px solid var(--border); overflow-y: auto; scrollbar-width: none; }
+.panel h2 { margin-bottom: var(--space-3); font-size: var(--text-sm); font-weight: 500; }
+.empty { color: var(--text-secondary); }
+.list, .written { display: grid; margin: 0; padding: 0; list-style: none; }
+.list { gap: var(--space-2); }
+.list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); }
+.pin { display: grid; place-items: center; min-width: 22px; height: 22px; flex: none; box-sizing: border-box; padding: 0 4px; border-radius: 11px; font: 600 11px/1 var(--font-body); font-variant-numeric: tabular-nums; }
+.list .pin { margin-top: 6px; }
+.list textarea { width: 100%; box-sizing: border-box; min-height: 34px; max-height: 200px; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: calc(var(--radius-control) - 4px); outline: none; resize: none; field-sizing: content; background: var(--surface); color: var(--foreground); font: inherit; line-height: 18px; }
+.list textarea::placeholder { color: var(--text-muted); }
+.list li[data-selected] textarea { border-color: var(--text-muted); }
+.list textarea:focus { border-color: var(--foreground); }
+.written { gap: var(--space-2); }
+.written li { display: flex; gap: var(--space-2); }
+.written p { min-width: 0; padding-top: 2px; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+@media (max-width: 900px) { .panel { width: 248px; padding-left: var(--space-4); padding-right: var(--space-2); } }

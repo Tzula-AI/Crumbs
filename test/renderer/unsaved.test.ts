@@ -52,7 +52,9 @@ test('closing waits for everything unfinished, even when one save fails', async 
   expect(isDone).toBe(false)
   written.resolve()
   await closing
+  expect(await saveUnfinished()).toBe(false)
   release()
+  expect(await saveUnfinished()).toBe(true)
 })
 
 test('closing leaves the field being typed in, so it saves the way it does on blur', async () => {

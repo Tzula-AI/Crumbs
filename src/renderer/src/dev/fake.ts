@@ -1,5 +1,6 @@
 import type { AgentActivity, AgentConnection, Answer, Board, BoardDetail, BrowserFound, ComponentDetails, CrumbsApi, ExtensionStatus, HexColor, Item, ItemType, Page, PermissionState, Placement, Query, SaveInput, ScreenshotStatus, Settings, Style, StyleSuggestion } from '@shared/types'
 import type { CaptureApi } from '@shared/capture'
+import { commentsIn, type Markup } from '@shared/marks'
 import { providerPresets, type SignInProvider } from '@shared/providers'
 import { readSound, readVideo } from '@shared/media-details'
 import { finishWebm } from '@/capture/webm'
@@ -172,7 +173,7 @@ function toItem(seed: Seed, index: number): Item {
     createdAt: Date.now() - index * 7 * HOUR, ai: 'ready',
     media: bars ? soundFile(bars, seconds ?? 1) : clip?.src ?? '', mime: bars ? 'audio/wav' : video ? 'video/webm' : picture ? 'image/svg+xml' : '',
     fileName: '', sizeBytes: 0, durationMs: bars ? (seconds ?? 1) * 1000 : clip?.durationMs ?? 0, waveform: bars ?? [],
-    pages: morePages?.map(page) ?? [], component: null, isPrivate: false, binnedAt: null,
+    pages: morePages?.map(page) ?? [], comments: [], component: null, isPrivate: false, binnedAt: null,
     ...rest,
     type: bars ? 'sound' : video ? 'video' : rest.type ?? 'image'
   }
@@ -370,6 +371,11 @@ function add(partial: Omit<Seed, 'id' | 'title'> & { type: ItemType; title?: str
   return find(item.id)!
 }
 
+interface FakeMarkup extends Markup { original: string }
+const markups = new Map<string, FakeMarkup>()
+const shownPage = (id: string, page: number): Page => page ? find(id)!.pages[page - 1] : find(id)!
+const markupOf = (id: string, page: number): FakeMarkup => markups.get(`${id}:${page}`) ?? { problem: '', revision: 0, marks: [], original: shownPage(id, page).image }
+
 const blobOf = (bytes: Uint8Array, type = '') => new Blob([bytes as BlobPart], { type })
 
 const fakeChat = makeFakeChat({
@@ -476,6 +482,23 @@ const api: CrumbsApi = {
     items = items.map(item => item.id === id ? { ...item, pages: [...item.pages, ...added] } : item)
     changed()
     return find(id)!
+  },
+  async markup(id, page) { return markupOf(id, page) },
+  async originalPicture(id, page) {
+    const blob = await (await fetch(markupOf(id, page).original)).blob()
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: blob.type }
+  },
+  async saveMarkup(id, page, { revision, marks, picture }) {
+    if (scenario.has('marksfail')) throw new Error('The disk is full.')
+    const { original } = markupOf(id, page)
+    markups.set(`${id}:${page}`, { problem: '', revision: revision + 1, marks, original })
+    const image = picture ? URL.createObjectURL(blobOf(picture, 'image/png')) : original
+    items = items.map(item => item.id !== id ? item : {
+      ...item, comments: [...item.comments.filter(comment => comment.page !== page), ...commentsIn(marks, page, shownPage(id, page))],
+      ...(page ? { pages: item.pages.map((entry, index) => index === page - 1 ? { ...entry, image, thumb: image } : entry) } : { image, thumb: image })
+    })
+    changed()
+    return revision + 1
   },
   async retryAi(id) {
     items = items.map(item => item.id === id ? { ...item, ai: 'pending', aiError: '' } : item)
@@ -722,6 +745,8 @@ const api: CrumbsApi = {
 
   async openUrl(url) { Object.assign(window, { __crumbsOpened: url }) },
   async copyItem() {},
+  async replaceCopied() { return true },
+  setMarksUnsaved() {},
   async agentApps() { return settings.sendsToAntigravity ? ['claude', 'claude-code', 'codex', 'antigravity'] : ['claude', 'claude-code', 'codex'] },
   async isAgentInstalled() { return true },
   async sendToAgent(_target, ids) { return { sent: ids.length, keptPrivate: 0 } },

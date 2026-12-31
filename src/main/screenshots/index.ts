@@ -55,7 +55,7 @@ export function createPickup(options: Options): ScreenshotPickup {
       const taken = await options.decodeImage(input.bytes)
       for (const { id, width, height } of near) {
         if (width !== taken.width || height !== taken.height) continue
-        const saved = await options.decodeImage(await readFile(engine.mediaFile('item', id)!.path))
+        const saved = await options.decodeImage(await readFile(engine.originalPicture(id, 0)!.path))
         if (looksSame(saved.sampleRgba, taken.sampleRgba)) return true
       }
       return false

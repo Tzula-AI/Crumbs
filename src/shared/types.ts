@@ -1,4 +1,5 @@
 import type { AgentApp, AgentTarget, SentToAgent } from './agents'
+import type { ItemComment, Markup, MarkupSave } from './marks'
 import type { UpdatesApi } from './updates'
 import type { CaptureApi } from './capture'
 import type { AiProvider, SignInProvider } from './providers'
@@ -54,6 +55,7 @@ export interface Item {
   durationMs: number
   waveform: number[]
   pages: Page[]
+  comments: ItemComment[]
   component: ComponentDetails | null
   isPrivate: boolean
   binnedAt: number | null
@@ -111,7 +113,7 @@ export interface Query {
   offset?: number
 }
 
-export type WordPlace = 'title' | 'note' | 'tags' | 'description' | 'text' | 'details'
+export type WordPlace = 'title' | 'note' | 'comment' | 'tags' | 'description' | 'text' | 'details'
 
 export interface Area {
   x: number
@@ -322,6 +324,11 @@ export interface CrumbsApi extends UpdatesApi {
   undoAgentChange(id: string): Promise<void>
   addPages(id: string, pictures: Uint8Array[]): Promise<Item>
   retryAi(id: string): Promise<void>
+  markup(id: string, page: number): Promise<Markup>
+  originalPicture(id: string, page: number): Promise<{ bytes: Uint8Array; mime: string }>
+  saveMarkup(id: string, page: number, save: MarkupSave): Promise<number>
+  replaceCopied(id: string, page: number): Promise<boolean>
+  setMarksUnsaved(isUnsaved: boolean): void
 
   styles(): Promise<Style[]>
   style(id: string): Promise<Style | null>
@@ -377,10 +384,10 @@ export interface CrumbsApi extends UpdatesApi {
   revokeAgentToken(): Promise<AgentConnection>
 
   openUrl(url: string): Promise<void>
-  copyItem(id: string): Promise<void>
-  openFile(id: string): Promise<'opened' | 'shown-in-folder'>
-  showInFolder(id: string): Promise<void>
-  startDrag(id: string): void
+  copyItem(id: string, page?: number): Promise<void>
+  openFile(id: string, page?: number): Promise<'opened' | 'shown-in-folder'>
+  showInFolder(id: string, page?: number): Promise<void>
+  startDrag(id: string, page?: number): void
   agentApps(): Promise<AgentApp[]>
   isAgentInstalled(app: AgentApp): Promise<boolean>
   sendToAgent(target: AgentTarget, itemIds: string[]): Promise<SentToAgent>
@@ -391,8 +398,8 @@ export interface CrumbsApi extends UpdatesApi {
 
   onLibraryChange(cb: () => void): () => void
   onChatMessage(cb: (change: { chatId: string; message: ChatMessage }) => void): () => void
-  onLeaving(cb: () => Promise<void>): () => void
-  onNavigateRequest(cb: (to: { view: 'search' | 'settings' } | { view: 'item'; id: string }) => void): () => void
+  onLeaving(cb: () => Promise<boolean>): () => void
+  onNavigateRequest(cb: (to: { view: 'search' | 'settings' } | { view: 'item'; id: string; marksUp?: boolean }) => void): () => void
 
   capture: CaptureApi
 }

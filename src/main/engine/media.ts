@@ -50,6 +50,18 @@ export function sniffPicture(bytes: Uint8Array): MediaExt | null {
   return null
 }
 
+export function isMoving(bytes: Uint8Array): boolean {
+  const ext = sniffPicture(bytes)
+  const chunk = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4))
+  if (ext === 'webp') return chunk(12) === 'VP8X' && (bytes[20] & 2) !== 0
+  if (ext !== 'png') return ext === 'gif'
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  for (let at = 8; at + 8 <= bytes.length && chunk(at + 4) !== 'IDAT'; at += 12 + view.getUint32(at)) {
+    if (chunk(at + 4) === 'acTL') return true
+  }
+  return false
+}
+
 export async function readPicture(bytes: Uint8Array, decodeImage: EngineOptions['decodeImage']): Promise<Picture> {
   const ext = sniffPicture(bytes)
   if (!ext) throw new Error('Only PNG, JPEG, GIF and WebP pictures can be saved.')

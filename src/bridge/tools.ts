@@ -59,7 +59,7 @@ const reading = [
     query, type: choice('image', 'component', 'video', 'sound', 'music', 'colour', 'link', 'note', 'file'), tag, board, style,
     color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', description: 'Near this colour, as #rrggbb' }, limit: number(1, 50)
   }),
-  tool('get', 'Inspect one save, its preview and component code. Optionally wait for AI or get a local file.', read, {
+  tool('get', 'Inspect one save, its preview, comments and component code. Optionally wait for AI or get a local file.', read, {
     id, waitMs: number(0, 15000), original: flag('Include the path to a read-only copy, over stdio only')
   }, ['id']),
   tool('describe_style', 'Get colours, fonts and examples before designing. Choose one filter or none to list groups and ids.', read, { style, board, tag, query }),

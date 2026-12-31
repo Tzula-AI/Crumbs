@@ -118,6 +118,18 @@ test('an answer arrives at once as searching, grows, and ends with the marked it
   expect(await engine.chats()).toEqual([{ id: chat.id, title: chat.title, updatedAt: expect.any(Number) }])
 })
 
+test('the model is told the comments on a picture, but none of a private save', async () => {
+  const engine = await space.open()
+  const comment = (id: string, text: string) => engine.saveMarkup(id, 0, { revision: 0, picture: fakePng(40, 30), marks: [{ id: 'c', color: 'red', kind: 'comment', at: { x: 10, y: 15 }, text, size: 9 }] })
+  await comment(await savePicture(engine, 'Checkout page'), 'The button is too low')
+  const hidden = await savePicture(engine, 'Payslip page')
+  await engine.update(hidden, { isPrivate: true })
+  await comment(hidden, 'The salary is wrong')
+  await answered(engine, (await engine.sendToChat({ text: 'What did I say about the pages?' })).id)
+  expect(lastData(sent[0]).items).toMatchObject([{ title: 'Checkout page', comments_on_the_picture: ['Comment 1, 25% across, 50% down: The button is too low'] }])
+  expect(everythingSent()).not.toContain('salary')
+})
+
 test('at most about fifteen updates a second are sent, and the last one always', async () => {
   const engine = await space.open()
   await savePicture(engine, 'Chair')

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { CaptureApi } from '@shared/capture'
-import { connectMethods, dataMethods, shellMethods, type Reply } from '@shared/ipc'
+import { connectMethods, dataMethods, markupMethods, shellMethods, type Reply } from '@shared/ipc'
 import type { CrumbsApi, Item } from '@shared/types'
 import { updateMethods } from '@shared/updates'
 import { readFile } from './read-file'
@@ -24,7 +24,7 @@ const tell = (channel: string) => (...args: unknown[]): void => {
 }
 const ask = (channel: string) => (...args: unknown[]) => call(channel, ...args) as Promise<never>
 
-const remote = Object.fromEntries([...dataMethods, ...shellMethods, ...connectMethods, ...updateMethods].map((name) => [name, ask(name)]))
+const remote = Object.fromEntries([...dataMethods, ...shellMethods, ...markupMethods, ...connectMethods, ...updateMethods].map((name) => [name, ask(name)]))
 
 async function withFolderFiles(files: File[]): Promise<File[]> {
   const found = await Promise.all(files.map(async (file) => {
@@ -71,6 +71,7 @@ const capture: CaptureApi = {
     onView: listen('dock:view'),
     onWords: listen('dock:words'),
     onCopied: listen('dock:copied'),
+    onCanMark: listen('dock:can-mark'),
     onOfferExtension: listen('dock:offer-extension'),
     onRecord: listen('dock:record'),
     onStopRecording: listen('dock:stop-recording'),
@@ -86,6 +87,7 @@ const capture: CaptureApi = {
     undoSave: tell('dock:undo'),
     openSettings: tell('dock:settings'),
     openSavedItem: tell('dock:open-item'),
+    markUp: tell('dock:mark-up'),
     finishPages: tell('capture:finish-pages'),
     dismiss: tell('dock:dismiss')
   },
@@ -107,11 +109,12 @@ const api = {
     return saved
   },
   startDrag: tell('drag'),
+  setMarksUnsaved: tell('library:marks-unsaved'),
   onLibraryChange: listen('library:changed'),
   onChatMessage: listen('library:chat'),
   onShortcutProblemsChange: listen('shortcuts:problems'),
-  onLeaving(save: () => Promise<void>) {
-    const handler = () => void save().finally(() => ipcRenderer.send('library:left'))
+  onLeaving(save: () => Promise<boolean>) {
+    const handler = () => void save().then((isSaved) => ipcRenderer.send('library:left', isSaved), () => ipcRenderer.send('library:left', false))
     ipcRenderer.on('library:leaving', handler)
     return () => void ipcRenderer.off('library:leaving', handler)
   },

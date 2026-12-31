@@ -79,7 +79,7 @@ export function testSpace(defaults: Partial<EngineOptions> = {}): TestSpace {
   }
 }
 
-export const withoutSounds = 'DROP TABLE sound_parts; ALTER TABLE items DROP COLUMN sound_words; ALTER TABLE items DROP COLUMN spoken_text;'
+export const withoutSounds = 'DROP TABLE markups; DROP TABLE sound_parts; ALTER TABLE items DROP COLUMN sound_words; ALTER TABLE items DROP COLUMN spoken_text;'
 
 export const v3SavedAt = 1798420156154
 

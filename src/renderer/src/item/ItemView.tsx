@@ -3,9 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties } from 'react'
 import type { Item, Page } from '@shared/types'
 import { animate, useReducedMotion } from 'motion/react'
-import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, Copy01Icon, Delete02Icon, FolderAddIcon, FullScreenIcon, LinkSquare02Icon, Message01Icon, MoreHorizontalIcon, SentIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, Copy01Icon, Delete02Icon, FolderAddIcon, FullScreenIcon, LinkSquare02Icon, Message01Icon, MoreHorizontalIcon, PencilIcon, SentIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@/components/arc/lib/icons'
 import { Button } from '@/components/arc/button/button'
+import { Kbd } from '@/components/arc/kbd/kbd'
 import { InlineEdit } from '@/components/arc/inline-edit/inline-edit'
 import { motionTokensV2 as motionTokens } from '@/components/arc/lib/motion-tokens'
 import { ScrollArea } from '@/components/arc/scroll-area/scroll-area'
@@ -17,7 +18,7 @@ import { problemText, useAgentPicker, useBin } from '@/app/actions'
 import { useBoardPicker } from '@/app/pickers'
 import { itemSequence, morph } from '@/app/morph'
 import { useAppData } from '@/app/data'
-import { navigate, styleRoute } from '@/app/route'
+import { navigate, styleRoute, useRoute } from '@/app/route'
 import { DelayedSave } from '@/app/unsaved'
 import { ServiceLogo, musicServiceOf } from '@/ui/brand'
 import { fileKind, sizeText } from '@/ui/format'
@@ -25,6 +26,9 @@ import { isEditable, overlayOpen } from '@/ui/keys'
 import { Waveform } from '@/ui/Waveform'
 import { useMenu } from '@/ui/menu'
 import { fadesInto } from '@/library/layout'
+import { WrittenComments } from '@/markup/Comments'
+import { copyWithComments } from '@/markup/draw'
+import { MarkupView } from '@/markup/MarkupView'
 import { ComponentDetail } from './ComponentDetail'
 import { FullView } from './FullView'
 import { Palette } from './Palette'
@@ -80,6 +84,8 @@ export function ItemView({ id }: { id: string }) {
   const root = useRef<HTMLElement>(null)
   const picture = useRef<HTMLElement>(null)
   const back = useRef<HTMLButtonElement>(null)
+  const wasMarking = useRef(false)
+  const { markup } = useRoute()
   const [origin] = useState(() => morph.take(id))
   const entered = useRef(false)
   const [similar, setSimilar] = useState<Item[]>([])
@@ -87,11 +93,16 @@ export function ItemView({ id }: { id: string }) {
   const [noteSave] = useState(() => new DelayedSave(500))
   const isPicture = !!item?.image && item.type !== 'sound' && !(item.type === 'video' && item.media)
   const hasFile = isPicture || !!item?.media
+  const canMarkUp = item?.type === 'image' || item?.type === 'component'
   const previous = itemSequence.neighbour(id, -1), next = itemSequence.neighbour(id, 1)
   const failed = useCallback((error: unknown) => toast({ type: 'error', title: 'Could not save your change', description: problemText(error) }), [toast])
 
   useEffect(() => { setPageIndex(0) }, [id])
   useEffect(() => { if (item && !isPicture) setIsFull(false) }, [item, isPicture])
+  useEffect(() => {
+    if (wasMarking.current && !markup) back.current?.focus({ preventScroll: true })
+    wasMarking.current = !!markup
+  }, [markup])
 
   useEffect(() => {
     let current = true
@@ -159,7 +170,7 @@ export function ItemView({ id }: { id: string }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || overlayOpen()) return
+      if (markup || event.defaultPrevented || overlayOpen()) return
       if (isEditable(event.target)) {
         if (event.key === 'Escape') (event.target as HTMLElement).blur()
         return
@@ -170,39 +181,42 @@ export function ItemView({ id }: { id: string }) {
       }
       if (event.key === 'Escape') close()
       else if (event.key === 'f' && isPicture && !event.metaKey && !event.ctrlKey) setIsFull(true)
+      else if (event.key === 'm' && canMarkUp && !event.metaKey && !event.ctrlKey) navigate({ markup: 'saved' })
       else if (event.key === 'ArrowLeft') go(previous)
       else if (event.key === 'ArrowRight') go(next)
       else if (event.key === 'Backspace' || event.key === 'Delete') moveToBin()
-      else if (event.key === 'c' && (event.metaKey || event.ctrlKey) && hasFile && !String(getSelection())) void window.crumbs.copyItem(id)
+      else if (event.key === 'c' && (event.metaKey || event.ctrlKey) && hasFile && !String(getSelection())) void window.crumbs.copyItem(id, pageIndex)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [close, go, hasFile, id, isPicture, moveToBin, next, previous])
+  }, [canMarkUp, close, go, hasFile, id, isPicture, markup, moveToBin, next, pageIndex, previous])
 
-  useEffect(() => { if (missing) navigate({ item: '' }, 'replace') }, [missing])
+  useEffect(() => { if (missing) navigate({ item: '' }, 'replace') }, [missing, markup])
 
   const service = item?.type === 'music' ? musicServiceOf(item.url, item.source) : null
   const pages: Page[] = item && item.pages.length ? [{ image: item.image, thumb: item.thumb, width: item.width, height: item.height }, ...item.pages] : []
   const page = pages[Math.min(pageIndex, pages.length - 1)]
+  const comments = item?.comments.filter(comment => comment.page === pageIndex) ?? []
   const ratio = page ? page.width / page.height : item && item.width > 0 ? item.width / item.height : 16 / 9
   const inStyles = item ? looks.filter(style => item.styleIds.includes(style.id)) : []
   const fileProblem = (error: unknown) => toast({ type: 'error', title: 'Could not open that', description: problemText(error) })
-  const openFile = (target: Item) => void window.crumbs.openFile(target.id).then(
+  const openFile = (target: Item) => void window.crumbs.openFile(target.id, pageIndex).then(
     how => { if (how === 'shown-in-folder') toast({ title: 'Shown in its folder', description: 'Crumbs does not open this kind of file itself.' }) }, fileProblem)
-  const showInFolder = (target: Item) => void window.crumbs.showInFolder(target.id).catch(fileProblem)
+  const showInFolder = (target: Item) => void window.crumbs.showInFolder(target.id, pageIndex).catch(fileProblem)
   const copyPicture = (target: Item) => (event: React.MouseEvent) => {
     event.preventDefault()
-    showMenu({ x: event.clientX, y: event.clientY }, [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyItem(target.id) }])
+    showMenu({ x: event.clientX, y: event.clientY }, [{ label: 'Copy picture', onSelect: () => void window.crumbs.copyItem(target.id, pageIndex) }])
   }
 
   return <section ref={root} className={styles.view} role="dialog" aria-label={item?.title || 'Saved item'}>
     <div className={styles.backdrop} />
-    <div className={styles.stage}>
+    <div className={styles.stage} inert={!!markup}>
       <header className={styles.top} data-drag>
         <Button ref={back} variant="ghost" size="sm" onClick={close}><Icon icon={ArrowLeft01Icon} />Back</Button>
         <span className={styles.steps}>
           {isPicture && <Tooltip content="Full size"><Button variant="ghost" size="sm" iconOnly aria-label="Full size" onClick={() => setIsFull(true)}><Icon icon={FullScreenIcon} /></Button></Tooltip>}
-          {item && (hasFile || words) && <CopyButton key={item.id} copy={() => hasFile ? window.crumbs.copyItem(item.id) : navigator.clipboard.writeText(words)} />}
+          {canMarkUp && <Tooltip content={<span className={styles.hint}>Mark up<Kbd keys="m" size="sm" /></span>}><Button variant="ghost" size="sm" iconOnly aria-label="Mark up" onClick={() => navigate({ markup: 'saved' })}><Icon icon={PencilIcon} /></Button></Tooltip>}
+          {item && (hasFile || words) && <CopyButton key={item.id} copy={() => hasFile ? window.crumbs.copyItem(item.id, pageIndex) : navigator.clipboard.writeText(words)} />}
           {item && item.type !== 'file' && (item.media || item.image) && <Tooltip content="More"><Button variant="ghost" size="sm" iconOnly aria-label="More" onClick={event => showMenu(event.currentTarget, [
             { label: 'Open', onSelect: () => openFile(item) },
             { label: 'Show in folder', onSelect: () => showInFolder(item) }
@@ -220,7 +234,7 @@ export function ItemView({ id }: { id: string }) {
             : item.image
               ? <img ref={picture as React.RefObject<HTMLImageElement>} key={item.id} className={styles.picture} src={page?.image ?? item.image} alt={item.title} data-fades={fadesInto(item.colorsByDominance[0])}
                 style={{ '--ratio': ratio, '--widest': `${(page?.width ?? item.width) * 2}px`, backgroundColor: item.colorsByDominance[0] } as CSSProperties}
-                onClick={() => setIsFull(true)} draggable onDragStart={event => { event.preventDefault(); dragPictureOut(item.id) }} onContextMenu={copyPicture(item)} />
+                onClick={() => setIsFull(true)} draggable onDragStart={event => { event.preventDefault(); dragPictureOut(item.id, pageIndex) }} onContextMenu={copyPicture(item)} />
               : item.type === 'note'
                 ? <textarea ref={picture as React.RefObject<HTMLTextAreaElement>} key={item.id} className={styles.words} aria-label="Note" value={note?.id === item.id ? note.text : item.note}
                   onChange={event => writeNote(event.target.value)} />
@@ -239,7 +253,7 @@ export function ItemView({ id }: { id: string }) {
         </button>)}
       </div>}
     </div>
-    <ScrollArea className={styles.panel} viewportClassName={styles.details} fade={24}>
+    <ScrollArea inert={!!markup} className={styles.panel} viewportClassName={styles.details} fade={24}>
       {item && <>
         <InlineEdit key={item.id} as="h1" variant="title" multiline label="Title" value={item.title} placeholder="Add a title" className={styles.title}
           onSave={title => window.crumbs.update(item.id, { title }).catch(error => { failed(error); throw error })} />
@@ -280,6 +294,13 @@ export function ItemView({ id }: { id: string }) {
         {(item.type !== 'note' || !!item.image) && <Textarea label="Note" rows={3} className={styles.note} value={note?.id === item.id ? note.text : item.note} placeholder="Why did you save this?"
           onChange={event => writeNote(event.target.value)} />}
 
+        {comments.length > 0 && <section className={styles.block}>
+          <h2>Comments</h2>
+          <WrittenComments comments={comments} />
+          <Button variant="secondary" size="sm" className={styles.copyComments} onClick={() => void copyWithComments(page?.image ?? item.image, comments)
+            .then(() => toast({ title: 'Copied' }), error => toast({ type: 'error', title: 'Could not copy that', description: problemText(error) }))}><Icon icon={Copy01Icon} />Copy with comments</Button>
+        </section>}
+
         <Tags tags={item.tags} onChange={tags => void window.crumbs.update(item.id, { tags }).catch(failed)} />
 
         {item.component
@@ -313,6 +334,7 @@ export function ItemView({ id }: { id: string }) {
 
       </>}
     </ScrollArea>
+    {markup && item?.id === id && <MarkupView key={`${id}:${pageIndex}`} item={item} pages={pages} page={pageIndex} isNew={markup === 'new'} onPage={setPageIndex} />}
     {isFull && isPicture && item && <FullView image={page?.image ?? item.image} title={item.title} onClose={() => setIsFull(false)} onStep={by => go(by > 0 ? next : previous)} />}
   </section>
 }

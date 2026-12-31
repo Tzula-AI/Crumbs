@@ -162,6 +162,7 @@ export class LibraryDesk implements AgentDesk {
       ...brief(item), file, timedOut: wait > 0 && item.ai === 'pending',
       ...filled({
         capturedText: cut(item.readableText, LONGEST_TEXT), widthPx: item.width, heightPx: item.height, artist: item.artist, fileName: item.fileName,
+        commentsByPerson: item.comments.map(({ page, number, text, across, down }) => ({ number, text, picture: page + 1, acrossPercent: across, downPercent: down })),
         durationSeconds: Math.round(item.durationMs / 100) / 10, morePictures: item.pages.length
       }),
       ...(component && {

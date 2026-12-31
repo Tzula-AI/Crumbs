@@ -23,11 +23,12 @@ export class Notes {
 
   constructor(private readonly parts: NotesParts) {}
 
-  open(saves: Promise<Item>[], saved: SavedLook, message = ''): Note {
+  open(saves: Promise<Item>[], saved: SavedLook, message = '', canMark = false): Note {
     const { options, opened, failed } = this.parts
     const note = startNote(saves, (id, held) => { if (this.current === held) options.engine.holdAi(id) })
     this.current = note
-    opened({ view: 'note', saved, message }, saves[0])
+    opened({ view: 'note', saved, message, canMark }, saves[0])
+    if (saves.length === 1) void this.checkMarking(note)
     if (saved.look === 'picture' || saved.look === 'video') void this.offerExtension(note)
     let failures = 0
     for (const saving of saves) saving.catch((error: unknown) => {
@@ -38,6 +39,11 @@ export class Notes {
       failed(error)
     })
     return note
+  }
+
+  private async checkMarking(note: Note): Promise<void> {
+    const markup = await note.saves[0].then(({ id }) => this.parts.options.engine.markup(id, 0)).catch(() => null)
+    if (this.current === note) this.parts.tell('dock:can-mark', markup?.problem === '')
   }
 
   private async offerExtension(note: Note): Promise<void> {

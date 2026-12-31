@@ -19,6 +19,7 @@ import { FileTexts } from './files/reader'
 import { Scanner } from './indexing/scanner'
 import { Library, type NewItem } from './library'
 import { LocalSearch } from './local'
+import { Marking } from './marking'
 import { MediaStore, isItemId, mimeByExt, readPicture, type MediaExt, type Picture, type StoredFiles } from './media'
 import { directNetwork, fetchNetwork, type PageNetwork } from './page/network'
 import { PageReader } from './page/reader'
@@ -184,6 +185,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     overview,
     libraryChanges
   })
+  const marking = new Marking({ library, media, decodeImage: options.decodeImage })
   const workInProgress = new Set<Promise<unknown>>()
 
   const removeFiles = async (removed: StoredFiles[]) => {
@@ -364,6 +366,13 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
         await removeFiles(removed)
       }),
     addPages: (id, pictures) => untilClosed(() => addPages(id, pictures)),
+    markup: (id, page) => untilClosed(() => marking.read(id, page)),
+    saveMarkup: (id, page, given) =>
+      untilClosed(async () => {
+        const revision = await marking.save(id, page, given)
+        textChanged()
+        return revision
+      }),
     async retryAi(id) {
       const row = library.visibleRow(id)
       if (row.is_private) throw new Error('This item is private, so AI does not read it.')
@@ -524,6 +533,11 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       const picture = Number.isSafeInteger(page) ? library.pictureOf(row, page) : null
       if (!picture) return null
       return kind === 'thumb' ? media.thumbFile(id, picture) : { path: media.picturePath(id, picture), mime: mimeByExt[picture.ext] }
+    },
+    originalPicture(id, page) {
+      const row = isItemId(id) ? library.row(id) : null
+      const picture = row && Number.isSafeInteger(page) ? library.originalPictureOf(row, page) : null
+      return picture && { path: media.picturePath(id, picture), mime: mimeByExt[picture.ext] }
     },
     close: () => (closed ??= close())
   }

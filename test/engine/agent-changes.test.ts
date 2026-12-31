@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { AgentChange, Engine } from '../../src/main/engine/contract'
-import { databasePath, migrations } from '../../src/main/engine/database'
+import { databasePath } from '../../src/main/engine/database'
 import { testSpace, type TestSpace } from './helpers'
 
 let space: TestSpace
@@ -228,7 +228,7 @@ test('the previous library upgrades in place and only the newest 200 changes are
   const { id } = await engine.save(note)
   await engine.close()
   const db = new DatabaseSync(databasePath(space.dir))
-  db.exec(`DROP TABLE agent_changes; PRAGMA user_version = ${migrations.length - 1}`)
+  db.exec('DROP TABLE markups; DROP TABLE agent_changes; PRAGMA user_version = 11')
   db.close()
   engine = await space.open()
   const ids = []

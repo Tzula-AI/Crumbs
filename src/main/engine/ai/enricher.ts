@@ -224,9 +224,9 @@ export class Enricher {
   }
 
   private async pictureDataUrl(row: ItemRow): Promise<string> {
-    if (!row.media_ext) return ''
-    const picture = { key: '', ext: row.media_ext, thumbExt: row.thumb_ext }
-    const original = { path: this.parts.media.picturePath(row.id, picture), mime: mimeByExt[row.media_ext] }
+    const picture = this.parts.library.pictureOf(row, 0)
+    if (!picture) return ''
+    const original = { path: this.parts.media.picturePath(row.id, picture), mime: mimeByExt[picture.ext] }
     try {
       const sendOriginal =
         (await stat(original.path)).size <= maxSentPictureBytes && Math.max(row.width, row.height) <= maxSentPictureSide

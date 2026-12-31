@@ -66,6 +66,15 @@ test('mistakes get the right errors', async () => {
   expect(await call('find', { board: 'Nope' })).toMatchObject({ isError: true, text: 'There is no board called Nope. Known: Posters.' })
 })
 
+test('an agent sees the comments on a picture, but none of a private save', async () => {
+  const commented = (id: string, text: string) => engine.saveMarkup(id, 0, { revision: 0, picture: fakePng(40, 30), marks: [{ id: 'c', color: 'red', kind: 'comment', at: { x: 10, y: 15 }, text, size: 9 }] })
+  await commented(shown.id, 'The legs are too thin')
+  await commented(secret.id, 'Only for me')
+  expect((await call('get', { id: shown.id })).facts.commentsByPerson).toEqual([{ number: 1, text: 'The legs are too thin', picture: 1, acrossPercent: 25, downPercent: 50 }])
+  expect((await call('find', { query: 'thin legs' })).facts.items).toHaveLength(1)
+  expect((await call('find', { query: 'only for me' })).text).not.toContain(secret.id)
+})
+
 test('private and binned items never appear', async () => {
   for (const args of [{}, { query: 'chair' }, { board: 'Posters' }, { type: 'image' }, { color: '#ff0000' }]) {
     const { text } = await call('find', args)

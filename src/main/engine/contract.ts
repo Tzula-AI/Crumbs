@@ -1,4 +1,5 @@
 import type { dataMethods } from '@shared/ipc'
+import type { Markup, MarkupSave } from '@shared/marks'
 import type { Area, ChatMessage, CrumbsApi, Item, Query, QueryResult, SaveInput, Style } from '@shared/types'
 
 export type AgentChange =
@@ -16,6 +17,9 @@ export interface AgentChangeDone {
 
 export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   mediaFile(kind: 'item' | 'thumb' | 'media', id: string, page?: number): { path: string; mime: string } | null
+  originalPicture(id: string, page: number): { path: string; mime: string } | null
+  markup(id: string, page: number): Promise<Markup>
+  saveMarkup(id: string, page: number, save: MarkupSave): Promise<number>
   findShared(query: Query): Promise<QueryResult>
   wordsIn(id: string): Promise<string>
   saveHeld(input: SaveInput): Promise<Item>

@@ -71,7 +71,7 @@ export type SavedLook =
   | { look: 'words'; words: string }
 
 export type DockView =
-  | { view: 'note'; saved: SavedLook; message: string }
+  | { view: 'note'; saved: SavedLook; message: string; canMark: boolean }
   | { view: 'saved' }
   | { view: 'removed' }
   | { view: 'pages'; thumbs: string[] }
@@ -129,6 +129,7 @@ export interface DockApi {
   onView: Listen<DockView>
   onWords: Listen<ReadWords>
   onCopied(cb: () => void): () => void
+  onCanMark: Listen<boolean>
   onOfferExtension(cb: () => void): () => void
   onRecord: Listen<RecordingPlan>
   onStopRecording: Listen<void>
@@ -143,6 +144,7 @@ export interface DockApi {
   closeNote(): void
   undoSave(): void
   openSavedItem(): void
+  markUp(): void
   openSettings(): void
   finishPages(): void
   dismiss(): void

@@ -12,6 +12,7 @@ export interface Route {
   color: HexColor | ''
   tag: string
   item: string
+  markup: '' | 'new' | 'saved'
   settings: boolean
   tutorial: boolean
 }
@@ -34,6 +35,7 @@ export function parseRoute(hash: string): Route {
     color: /^[0-9a-f]{6}$/i.test(color) ? `#${color.toLowerCase()}` : '',
     tag: params.get('tag') ?? '',
     item: params.get('item') ?? '',
+    markup: !params.get('item') || !params.has('markup') ? '' : params.get('markup') === 'new' ? 'new' : 'saved',
     settings: params.has('settings'),
     tutorial: params.has('tutorial')
   }
@@ -48,6 +50,7 @@ export function formatRoute(route: Route): string {
     if (route.tag) params.set('tag', route.tag)
   }
   if (route.item) params.set('item', route.item)
+  if (route.item && route.markup) params.set('markup', route.markup)
   if (route.settings) params.set('settings', '1')
   if (route.tutorial) params.set('tutorial', '1')
   const path = route.view === 'board' ? `board/${encodeURIComponent(route.boardId)}` : route.view === 'style' ? `style/${encodeURIComponent(route.styleId)}` : route.view === 'chat' && route.chatId ? `chat/${encodeURIComponent(route.chatId)}` : route.view === 'library' ? '' : route.view
@@ -74,15 +77,34 @@ export function useRoute(): Route {
   return useSyncExternalStore(subscribe, currentRoute)
 }
 
+const staysHere = (next: Route, now: Route) => next.item === now.item && !!next.markup === !!now.markup
+let mayLeave: (() => boolean) | null = null
+
+export function holdRoute(asked: () => boolean): () => void {
+  const held = currentRoute()
+  const onStep = (event: Event) => {
+    if (event.isTrusted && !staysHere(parseRoute(location.hash), held) && !asked()) history.pushState(null, '', formatRoute(held))
+  }
+  mayLeave = asked
+  window.addEventListener('popstate', onStep, true)
+  return () => {
+    mayLeave = null
+    window.removeEventListener('popstate', onStep, true)
+  }
+}
+
 export function navigate(patch: Partial<Route>, mode: 'push' | 'replace' = 'push') {
-  const next = formatRoute({ ...currentRoute(), ...patch })
+  const now = currentRoute()
+  const wanted = { ...now, ...patch }
+  if (mayLeave && !staysHere(wanted, now) && !mayLeave()) return
+  const next = formatRoute(wanted)
   if (next === (location.hash || '#/')) return
   if (mode === 'replace') history.replaceState(null, '', next)
   else history.pushState(null, '', next)
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
-export const LIBRARY_HOME: Partial<Route> = { view: 'library', boardId: '', styleId: '', chatId: '', q: '', kind: '', color: '', tag: '', item: '' }
+export const LIBRARY_HOME: Partial<Route> = { view: 'library', boardId: '', styleId: '', chatId: '', q: '', kind: '', color: '', tag: '', item: '', markup: '' }
 
 export function placeRoute(view: 'styles' | 'review' | 'boards' | 'bin'): Partial<Route> {
   return { view, boardId: '', styleId: '', item: '' }

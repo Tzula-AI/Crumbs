@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { commentLine } from '@shared/marks'
 import type { HexColor, Item, ItemType } from '@shared/types'
 import type { ChatPart, Exchange, ToolCall } from '../ai/client'
 import { parseJsonObject } from '../ai/json'
@@ -40,6 +41,7 @@ const maxFirstPictures = 12
 const maxCandidatePictures = 6
 const maxPicturesPerSearch = 6
 const maxPictures = 28
+const maxComments = 20
 const maxPictureHeight = 4000
 const thumbWidth = 640
 const picturedTypes = new Set<ItemType>(['image', 'component', 'video', 'link', 'file'])
@@ -274,6 +276,7 @@ export class LibraryConversation {
       tags: item.tags.length ? item.tags : undefined,
       colours: item.colorsByDominance.length ? item.colorsByDominance.slice(0, 4).map((hex) => `${hex} ${colorName(hex)}`) : undefined,
       note: item.note ? shorten(item.note, 500) : undefined,
+      comments_on_the_picture: item.comments.length ? item.comments.slice(0, maxComments).map((comment) => shorten(commentLine(comment, item.pages.length > 0), 240)) : undefined,
       text: item.type !== 'file' && item.readableText ? shorten(item.readableText, 300) : undefined,
       sounds_like: item.soundWords.length ? item.soundWords : undefined,
       fonts: item.component?.fonts.map(({ family, weight, sizePx }) => `${family} ${weight} ${sizePx}px`).slice(0, 4),

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { MotionConfig, motion, type Transition } from 'motion/react'
 import { flushSync } from 'react-dom'
 import { Check } from 'lucide-react'
-import { Add01Icon, DashboardSquare01Icon, SquareLock02Icon, SquareUnlock02Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Add01Icon, DashboardSquare01Icon, PencilIcon, SquareLock02Icon, SquareUnlock02Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { acceleratorToShortcut } from '@/app/shortcuts'
 import { Button } from '@/components/arc/button/button'
 import { Icon } from '@/components/arc/lib/icons'
@@ -27,6 +27,8 @@ const LEVEL_BARS = 12
 const SMALL_BARS = 9
 const spring: Transition = { type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }
 
+const MARK_KEYS = crumbs.platform === 'darwin' ? '⌘↵' : 'Ctrl+Enter'
+
 type Showing = DockView & { count: number }
 
 export function Dock() {
@@ -50,7 +52,7 @@ export function Dock() {
 
 function View({ showing, recording, onRecorded }: { showing: Showing; recording: Recorded | null; onRecorded(recorded: Recorded): void }) {
   switch (showing.view) {
-    case 'note': return <NoteField saved={showing.saved} message={showing.message} recording={recording} />
+    case 'note': return <NoteField saved={showing.saved} message={showing.message} canMarkFirst={showing.canMark} recording={recording} />
     case 'saved': return <Saved />
     case 'removed': return <Brief ms={TICK_MS}><div className="pill removed" data-solid="" data-glass="drawn" role="status">Removed</div></Brief>
     case 'pages': return <Pages thumbs={showing.thumbs} />
@@ -160,7 +162,7 @@ function Pages({ thumbs }: { thumbs: string[] }) {
   )
 }
 
-function NoteField({ saved, message, recording }: { saved: SavedLook; message: string; recording: Recorded | null }) {
+function NoteField({ saved, message, canMarkFirst, recording }: { saved: SavedLook; message: string; canMarkFirst: boolean; recording: Recorded | null }) {
   const [note, setNote] = useState('')
   const [board, setBoard] = useState<Board | null>(null)
   const [isPrivate, setPrivate] = useState(false)
@@ -169,8 +171,11 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
   const [words, setWords] = useState<ReadWords | null>(null)
   const [isCopied, setCopied] = useState(false)
   const [offersExtension, setOffersExtension] = useState(false)
+  const [canMark, setCanMark] = useState(canMarkFirst)
+  const [isHandedOver, setHandedOver] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const lock = useRef<HTMLButtonElement>(null)
+  const pencil = useRef<HTMLButtonElement>(null)
   const stay = () => setActivity((count) => count + 1)
 
   useEffect(() => {
@@ -183,13 +188,33 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
   }, [isPicking])
   useEffect(() => dock.onWords(setWords), [])
   useEffect(() => dock.onCopied(() => setCopied(true)), [])
+  useEffect(() => dock.onCanMark(setCanMark), [])
   useEffect(() => dock.onOfferExtension(() => setOffersExtension(true)), [])
   useEffect(() => { dock.changeDraft({ note, boardId: board?.id ?? '', isPrivate }) }, [note, board, isPrivate])
   useEffect(() => {
-    if (isPicking) return
+    if (isPicking || isHandedOver) return
     const timer = setTimeout(() => dock.closeNote(), offersExtension || words?.state === 'reading' || words?.state === 'read' ? READING_IDLE_MS : IDLE_MS)
     return () => clearTimeout(timer)
-  }, [note, board, isPrivate, isPicking, activity, words, offersExtension])
+  }, [note, board, isPrivate, isPicking, isHandedOver, activity, words, offersExtension])
+
+  const markUp = () => {
+    if (isHandedOver) return
+    setHandedOver(true)
+    dock.markUp()
+  }
+  const onMarkKey = (event: KeyboardEvent) => {
+    if (!canMark || event.nativeEvent.isComposing || event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return
+    event.preventDefault()
+    event.stopPropagation()
+    markUp()
+  }
+  const onPencilKey = (event: KeyboardEvent) => {
+    stay()
+    if (event.key === 'Tab') event.shiftKey ? setPicking(true) : lock.current?.focus()
+    else if (event.key === 'Escape') dock.closeNote()
+    else return
+    event.preventDefault()
+  }
 
   const onKey = (event: KeyboardEvent) => {
     stay()
@@ -203,7 +228,7 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
 
   const onLockKey = (event: KeyboardEvent) => {
     stay()
-    if (event.key === 'Tab') event.shiftKey ? setPicking(true) : input.current?.focus()
+    if (event.key === 'Tab') event.shiftKey ? (pencil.current ? pencil.current.focus() : setPicking(true)) : input.current?.focus()
     else if (event.key === 'Escape') dock.closeNote()
     else return
     event.preventDefault()
@@ -220,12 +245,15 @@ function NoteField({ saved, message, recording }: { saved: SavedLook; message: s
         </p>
       )}
       {message && !isPicking && <p className="pill message" data-solid="" data-glass="drawn" role="status">{message}</p>}
-      <motion.div className="pill field" data-solid="" data-glass="drawn" initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring}>
+      <motion.div className="pill field" data-marks={canMark || undefined} data-solid="" data-glass="drawn" onKeyDownCapture={onMarkKey} initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring}>
         {saved.look === 'sound' ? <SoundThumb recording={recording} /> : (
           <button type="button" className="open" aria-label="Open in Crumbs" title="Open in Crumbs" onClick={() => dock.openSavedItem()}><Thumb saved={saved} recording={recording} /></button>
         )}
         <input ref={input} value={note} maxLength={4000} aria-label="Note" placeholder={isCopied ? 'Copied. Add a note' : 'Add a note'} onChange={(event) => setNote(event.target.value)} onKeyDown={onKey} />
-        <button ref={lock} type="button" className="pin lock" aria-label="Keep private" aria-pressed={isPrivate} title="Keep private" onClick={() => setPrivate(!isPrivate)} onKeyDown={onLockKey}>
+        {canMark && <button ref={pencil} type="button" className="pin edge" aria-label="Mark up" title={`Mark up (${MARK_KEYS})`} onClick={markUp} onKeyDown={onPencilKey}>
+          <Icon icon={PencilIcon} size={18} />
+        </button>}
+        <button ref={lock} type="button" className="pin edge lock" aria-label="Keep private" aria-pressed={isPrivate} title="Keep private" onClick={() => setPrivate(!isPrivate)} onKeyDown={onLockKey}>
           <Icon icon={isPrivate ? SquareLock02Icon : SquareUnlock02Icon} size={18} />
         </button>
         <button type="button" className="pin" data-chosen={board ? '' : undefined} aria-label={board ? `On ${board.name}` : 'Add to a board'} title={board?.name ?? 'Add to a board'} aria-expanded={isPicking} onClick={() => setPicking(!isPicking)}>

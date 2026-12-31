@@ -1,5 +1,5 @@
 import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { extname, join, parse } from 'node:path'
 import type { Item } from '@shared/types'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -23,7 +23,8 @@ export function originalName({ fileName, title }: Pick<Item, 'fileName' | 'title
 }
 
 export async function copyWithOriginalName(folder: string, item: Item, storedPath: string): Promise<string> {
-  const place = join(folder, item.id)
+  const [, version = ''] = parse(storedPath).name.split('.')
+  const place = join(folder, item.id, version)
   await mkdir(place, { recursive: true })
   const copy = join(place, originalName(item, storedPath))
   const [stored, existing] = await Promise.all([stat(storedPath), stat(copy).catch(() => null)])

@@ -19,7 +19,7 @@ export function titleFromWords(item: Pick<ItemRow, 'title' | 'title_edited'>, wo
   return lines.find((line) => wordsIn(line) >= 3) ?? lines.find((line) => wordsIn(line) >= 2) ?? item.title
 }
 
-export function passagesOf(item: Told, fileText: string): string[] {
+export function passagesOf(item: Told, fileText: string, writtenOnPictures: string): string[] {
   if (item.type === 'colour') return []
   const [firstSound] = JSON.parse(item.sound_words) as string[]
   const isNamedAfterSound = item.type === 'sound' && firstSound && item.title.toLowerCase().startsWith(firstSound)
@@ -27,7 +27,7 @@ export function passagesOf(item: Told, fileText: string): string[] {
   const title = saysNothing || item.note.startsWith(item.title) ? '' : item.title
   const spoken = item.spoken_text.split(/\s+/).length >= leastSpokenWords ? item.spoken_text : ''
   const tags = (JSON.parse(item.tags) as string[]).join(', ')
-  const text = [title, item.artist, item.note, item.summary, tags, item.readable_text, item.local_text, spoken, fileText].filter(Boolean).join('\n')
+  const text = [title, item.artist, item.note, writtenOnPictures, item.summary, tags, item.readable_text, item.local_text, spoken, fileText].filter(Boolean).join('\n')
   const words = text.split(/\s+/).filter(Boolean)
   const passages: string[] = []
   for (let from = 0; from < words.length && passages.length < mostPassages; from += wordsInPassage - wordsShared) {

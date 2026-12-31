@@ -55,10 +55,10 @@ function Shell() {
     window.addEventListener('keydown', onKey)
     const stopSaving = window.crumbs.onLeaving(saveUnfinished)
     const stop = window.crumbs.onNavigateRequest(async to => {
-      await saveUnfinished()
+      if (!await saveUnfinished()) return
       if (to.view === 'search') focusSearch()
       else if (to.view === 'settings') navigate({ settings: true })
-      else if (to.view === 'item') navigate({ ...LIBRARY_HOME, item: to.id, settings: false })
+      else if (to.view === 'item') navigate({ ...LIBRARY_HOME, item: to.id, markup: to.marksUp ? 'new' : '', settings: false })
     })
     return () => { window.removeEventListener('keydown', onKey); stop(); stopSaving() }
   }, [])

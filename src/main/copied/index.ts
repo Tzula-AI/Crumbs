@@ -33,6 +33,11 @@ export async function copyPicture(png: Uint8Array): Promise<void> {
   await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
 }
 
+export async function pictureOnClipboard(): Promise<Uint8Array | null> {
+  const clip = await lookAtClipboard()
+  return clip.types.includes('image/png') ? clip.read('image/png') : null
+}
+
 export const copyFileAt = (path: string): Promise<void> => clipboard.write([new ClipboardItem({ 'text/uri-list': pathToFileURL(path).href })])
 
 export async function readCopied(readMedia: ReadMedia): Promise<Copied> {

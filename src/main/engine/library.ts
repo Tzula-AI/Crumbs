@@ -1,8 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { Size } from '@shared/capture'
+import { commentsIn, type Mark } from '@shared/marks'
 import type { AiState, HexColor, Item, ItemPatch, ItemType } from '@shared/types'
 import { transaction } from './database'
 import { componentOf, detailWords } from './details'
 import type { FileType } from './filetypes'
+import { finishedPicture, Markups, type MarkupRow } from './markups'
 import { mimeByExt, type MediaExt, type Picture, type StoredFiles, type StoredPicture } from './media'
 import { normalizeTags } from './text'
 
@@ -74,10 +77,13 @@ const binLifetimeMs = 30 * 24 * 60 * 60 * 1000
 export const mayLeave = 'binned_at IS NULL AND is_private = 0 AND items.id NOT IN (SELECT held_items.id FROM held_items)'
 
 export class Library {
+  readonly markups: Markups
+
   constructor(
     private readonly db: DatabaseSync,
     readonly now: () => number
   ) {
+    this.markups = new Markups(db)
     db.exec('CREATE TEMP TABLE held_items (id TEXT PRIMARY KEY)')
     transaction(db, () => {
       const missing = db.prepare('SELECT * FROM items WHERE is_private = 0 AND seq NOT IN (SELECT rowid FROM shared_words)').all()
@@ -174,6 +180,7 @@ export class Library {
     const boards = this.groupsBySeq('SELECT item_seq, board_id AS id FROM placements', wanted)
     const styles = this.groupsBySeq('SELECT item_seq, style_id AS id FROM style_items', wanted)
     const pages = Map.groupBy(this.pageRows(wanted), ({ item_seq }) => item_seq)
+    const markups = Map.groupBy(this.markups.of(seqs), ({ item_seq }) => item_seq)
     const fileTexts = this.db
       .prepare('SELECT item_seq, substr(text, 1, ?) AS text FROM file_texts WHERE item_seq IN (SELECT value FROM json_each(?))')
       .all(maxShownFileText, wanted) as { item_seq: number; text: string }[]
@@ -181,7 +188,7 @@ export class Library {
     const rowBySeq = new Map(rows.map((row) => [row.seq, row]))
     return seqs.flatMap((seq) => {
       const row = rowBySeq.get(seq)
-      return row ? [toItem(row, boards.get(seq) ?? [], styles.get(seq) ?? [], pages.get(seq) ?? [], fileTextBySeq.get(seq) ?? '')] : []
+      return row ? [toItem(row, boards.get(seq) ?? [], styles.get(seq) ?? [], pages.get(seq) ?? [], markups.get(seq) ?? [], fileTextBySeq.get(seq) ?? '')] : []
     })
   }
 
@@ -269,6 +276,35 @@ export class Library {
   }
 
   pictureOf(row: ItemRow, page: number): StoredPicture | null {
+    const original = this.originalPictureOf(row, page)
+    return original && this.shownPicture(row.seq, original)
+  }
+
+  shownPicture(seq: number, original: StoredPicture): StoredPicture {
+    const markup = this.markups.get(seq, original.key)
+    return (markup && finishedPicture(markup)) ?? original
+  }
+
+  thumbAddress(id: string): string {
+    return addressOf('thumb', id, 0, this.markups.get(this.row(id)!.seq, ''))
+  }
+
+  setMarkup(id: string, markup: Omit<MarkupRow, 'item_seq'>): MarkupRow | null {
+    return transaction(this.db, () => {
+      const row = this.visibleRow(id)
+      const before = this.markups.get(row.seq, markup.picture)
+      if (markup.revision !== (before?.revision ?? 0) + 1) throw new Error('These marks changed somewhere else. Open the picture again.')
+      this.markups.put({ item_seq: row.seq, ...markup })
+      this.indexWords(row)
+      return before
+    })
+  }
+
+  pageSize(seq: number, page: number): Size {
+    return this.db.prepare('SELECT width, height FROM pages WHERE item_seq = ? AND page = ?').get(seq, page) as unknown as Size
+  }
+
+  originalPictureOf(row: ItemRow, page: number): StoredPicture | null {
     if (page === 0) return row.media_ext ? { key: '', ext: row.media_ext, thumbExt: row.thumb_ext } : null
     const found = this.db.prepare('SELECT key, ext, thumb_ext AS thumbExt FROM pages WHERE item_seq = ? AND page = ?').get(row.seq, page)
     return (found as StoredPicture | undefined) ?? null
@@ -416,12 +452,15 @@ export class Library {
     const rows = this.db
       .prepare(`SELECT seq, id, media_ext, thumb_ext, file_ext FROM items WHERE ${where}`)
       .all(...values) as unknown as Pick<ItemRow, 'seq' | 'id' | 'media_ext' | 'thumb_ext' | 'file_ext'>[]
-    const pages = Map.groupBy(this.pageRows(JSON.stringify(rows.map(({ seq }) => seq))), ({ item_seq }) => item_seq)
+    const seqs = rows.map(({ seq }) => seq)
+    const pages = Map.groupBy(this.pageRows(JSON.stringify(seqs)), ({ item_seq }) => item_seq)
+    const markups = Map.groupBy(this.markups.of(seqs), ({ item_seq }) => item_seq)
     return rows.map(({ seq, id, media_ext, thumb_ext, file_ext }) => ({
       id,
       pictures: [
         ...(media_ext ? [{ key: '', ext: media_ext, thumbExt: thumb_ext }] : []),
-        ...(pages.get(seq) ?? []).map((page) => ({ key: page.key, ext: page.ext, thumbExt: page.thumb_ext }))
+        ...(pages.get(seq) ?? []).map((page) => ({ key: page.key, ext: page.ext, thumbExt: page.thumb_ext })),
+        ...(markups.get(seq) ?? []).flatMap((markup) => finishedPicture(markup) ?? [])
       ],
       originalExt: file_ext
     }))
@@ -430,7 +469,7 @@ export class Library {
   private indexWords(row: ItemRow): void {
     const fileText = this.fileText(row.seq)
     const words = [
-      row.title, row.note, row.summary, (JSON.parse(row.tags) as string[]).join('\n'), row.artist, row.source, row.url,
+      row.title, [row.note, this.markups.writtenOn(row.seq)].filter(Boolean).join('\n'), row.summary, (JSON.parse(row.tags) as string[]).join('\n'), row.artist, row.source, row.url,
       [row.readable_text, row.local_text, row.spoken_text, fileText].filter(Boolean).join('\n'), detailWords(row)
     ]
     this.db.prepare(`UPDATE index_work SET version = '' WHERE item_seq = ? AND stage = 'text'`).run(row.seq)
@@ -447,7 +486,14 @@ export class Library {
   }
 }
 
-function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: PageRow[], fileText: string): Item {
+function addressOf(kind: 'item' | 'thumb', id: string, page: number, markup: MarkupRow | null | undefined): string {
+  const facts = [...(page ? [`page=${page}`] : []), ...(markup?.shown_key ? [`v=${markup.shown_key}`] : [])].join('&')
+  return `media://${kind}/${id}${facts && `?${facts}`}`
+}
+
+function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: PageRow[], markups: MarkupRow[], fileText: string): Item {
+  const markupOf = (key: string) => markups.find(({ picture }) => picture === key)
+  const pictures = [{ page: 0, key: '', width: row.width, height: row.height }, ...pages]
   return {
     id: row.id,
     type: row.type,
@@ -461,8 +507,8 @@ function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: Pag
     url: row.url,
     source: row.source,
     artist: row.artist,
-    image: row.media_ext && `media://item/${row.id}`,
-    thumb: row.media_ext && `media://thumb/${row.id}`,
+    image: row.media_ext && addressOf('item', row.id, 0, markupOf('')),
+    thumb: row.media_ext && addressOf('thumb', row.id, 0, markupOf('')),
     width: row.width,
     height: row.height,
     createdAt: row.created_at,
@@ -476,12 +522,13 @@ function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: Pag
     sizeBytes: row.size_bytes,
     durationMs: row.duration_ms,
     waveform: JSON.parse(row.waveform) as number[],
-    pages: pages.map(({ page, width, height }) => ({
-      image: `media://item/${row.id}?page=${page}`,
-      thumb: `media://thumb/${row.id}?page=${page}`,
+    pages: pages.map(({ page, key, width, height }) => ({
+      image: addressOf('item', row.id, page, markupOf(key)),
+      thumb: addressOf('thumb', row.id, page, markupOf(key)),
       width,
       height
     })),
+    comments: pictures.flatMap(({ page, key, ...size }) => commentsIn(JSON.parse(markupOf(key)?.marks ?? '[]') as Mark[], page, size)),
     component: componentOf(row),
     isPrivate: row.is_private === 1,
     binnedAt: row.binned_at

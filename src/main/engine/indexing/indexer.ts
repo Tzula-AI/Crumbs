@@ -199,8 +199,9 @@ export class Indexer {
   private async read(job: Job): Promise<() => void> {
     if (job.stage === this.text) return this.readText(job)
     if (job.stage === this.sound) return this.hear(job)
-    const { media, reader } = this.parts
-    const bytes = await readFile(media.picturePath(job.id, { key: job.picture, ext: job.ext as MediaExt }))
+    const { library, media, reader } = this.parts
+    const picture = library.shownPicture(job.seq, { key: job.picture, ext: job.ext as MediaExt, thumbExt: '' })
+    const bytes = await readFile(media.picturePath(job.id, picture))
     if (job.stage === this.words) return this.savingWords(job, await reader.readWords(bytes))
     if (job.stage === this.partsOfPictures) return this.savingViews(job, 'part > 0', await reader.lookAtParts(bytes))
     return this.savingViews(job, 'part = 0', [{ area: null, vector: await reader.lookAt(bytes) }])
@@ -209,7 +210,7 @@ export class Indexer {
   private async readText(job: Job): Promise<() => void> {
     const { db, library, reader } = this.parts
     const row = library.rowBySeq(job.seq)!
-    const passages = passagesOf(row, library.fileText(job.seq))
+    const passages = passagesOf(row, library.fileText(job.seq), library.markups.writtenOn(job.seq))
     const input = createHash('sha256').update(JSON.stringify([job.stage.version, passages])).digest('hex')
     if (this.ledger.inputOf(job) === input) return () => undefined
     const vectors = passages.length ? await reader.embedPassages(passages) : []

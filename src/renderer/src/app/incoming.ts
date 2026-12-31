@@ -5,21 +5,23 @@ import { ITEM_DRAG_TYPE } from '@/library/Tile'
 import { isEditable } from '@/ui/keys'
 import { SECRET_COPY } from '@shared/copied'
 import { problemText } from './actions'
-import { saveFilesIn, saveIn, type Place } from './saving'
+import type { Route } from './route'
+import { saveFilesIn, saveIn } from './saving'
 
 let draggingOwnPicture = false
 
-export function dragPictureOut(id: string) {
+export function dragPictureOut(id: string, page: number) {
   draggingOwnPicture = true
   window.addEventListener('pointermove', () => { draggingOwnPicture = false }, { once: true })
-  window.crumbs.startDrag(id)
+  window.crumbs.startDrag(id, page)
 }
 
-export function useIncoming({ boardId, styleId }: Place) {
+export function useIncoming({ boardId, styleId, markup }: Route) {
   const [dragging, setDragging] = useState(false)
   const { toast } = useToastStack()
 
   useEffect(() => {
+    if (markup) return
     let depth = 0
     const place = { boardId, styleId }
 
@@ -65,7 +67,7 @@ export function useIncoming({ boardId, styleId }: Place) {
       window.removeEventListener('drop', onDrop)
       window.removeEventListener('paste', onPaste)
     }
-  }, [boardId, styleId, toast])
+  }, [boardId, styleId, markup, toast])
 
   return dragging
 }

@@ -3,5 +3,5 @@ export function isEditable(target: EventTarget | null): boolean {
 }
 
 export function overlayOpen(): boolean {
-  return !!document.querySelector('[data-radix-popper-content-wrapper], [role="dialog"][data-state="open"], [role="menu"]')
+  return !!document.querySelector('[data-radix-popper-content-wrapper]:not(:has([role="tooltip"])), [role="dialog"][data-state="open"], [role="menu"]')
 }

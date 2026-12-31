@@ -52,6 +52,15 @@ test('Claude opens in a folder with the files, their details and an unsent promp
   expect(details.match(/^## /gm)).toHaveLength(2)
 })
 
+test('comments go along with their numbers and places, and the marked picture is the one sent', async () => {
+  const marked = fakePng(40, 30, [[255, 0, 0]])
+  await engine.saveMarkup(chair.id, 0, { revision: 0, picture: marked, marks: [{ id: 'c', color: 'red', kind: 'comment', at: { x: 10, y: 15 }, text: 'Too\nlow', size: 9 }] })
+  await post.send('claude', [chair.id])
+  const folder = folderIn(opened[0], 'folder')
+  expect(readFileSync(join(folder, 'crumbs.md'), 'utf8')).toContain('- Comment 1, 25% across, 50% down: Too low\n')
+  expect(new Uint8Array(readFileSync(join(folder, '1 Blue chair.png')))).toEqual(marked)
+})
+
 test('private saves stay here', async () => {
   expect(await post.send('claude-code', [chair.id, secret.id])).toEqual({ sent: 1, keptPrivate: 1 })
   expect(readdirSync(folderIn(opened[0], 'cwd')).join()).not.toContain('Secret')

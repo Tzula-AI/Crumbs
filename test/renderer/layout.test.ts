@@ -6,7 +6,7 @@ function item(patch: Partial<Item>): Item {
   return {
     id: 'a', type: 'image', title: 'A title', note: '', aiSummary: '', readableText: '', soundWords: [], tags: [], colorsByDominance: [], url: '', source: '', artist: '',
     image: '', thumb: '', width: 0, height: 0, createdAt: 0, ai: 'ready', aiError: '', boardIds: [], styleIds: [], media: '', mime: '', fileName: '',
-    sizeBytes: 0, durationMs: 0, waveform: [], pages: [], component: null, isPrivate: false, binnedAt: null, ...patch
+    sizeBytes: 0, durationMs: 0, waveform: [], pages: [], comments: [], component: null, isPrivate: false, binnedAt: null, ...patch
   }
 }
 

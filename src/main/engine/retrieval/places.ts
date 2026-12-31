@@ -17,6 +17,7 @@ export function placeFinder(words: readonly string[]): (item: Item) => WordPlace
     const fields: [WordPlace, string][] = [
       ['title', item.title],
       ['note', item.note],
+      ['comment', item.comments.map(({ text }) => text).join('\n')],
       ['tags', item.tags.join('\n')],
       ['description', item.aiSummary],
       ['details', [item.artist, item.source, item.url, item.fileName, item.component?.name, ...item.soundWords].join('\n')]

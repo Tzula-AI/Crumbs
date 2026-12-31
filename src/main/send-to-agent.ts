@@ -3,6 +3,7 @@ import { constants } from 'node:fs'
 import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { agentNames, type AgentApp, type AgentTarget, type SentToAgent } from '@shared/agents'
+import { commentLine } from '@shared/marks'
 import type { Item } from '@shared/types'
 import type { Engine } from './engine/contract'
 import { originalName } from './originals'
@@ -116,5 +117,6 @@ function chapterOf(number: string, item: Item, files: readonly string[]): string
   ]
   const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim()
   const lines = facts.filter(([, value]) => value.trim()).map(([name, value]) => `- ${name}: ${oneLine(value)}`)
-  return [`## ${number}. ${oneLine(item.title) || 'Untitled'}`, '', ...lines].join('\n')
+  const comments = item.comments.map((comment) => `- ${commentLine(comment, item.pages.length > 0)}`)
+  return [`## ${number}. ${oneLine(item.title) || 'Untitled'}`, '', ...lines, ...comments].join('\n')
 }

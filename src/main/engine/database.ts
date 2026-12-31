@@ -252,6 +252,18 @@ export const migrations = [
     change TEXT NOT NULL,
     undone_at INTEGER
   );
+  `,
+  `
+  CREATE TABLE markups (
+    item_seq INTEGER NOT NULL REFERENCES items (seq) ON DELETE CASCADE,
+    picture TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    marks TEXT NOT NULL,
+    shown_key TEXT NOT NULL,
+    shown_ext TEXT NOT NULL,
+    shown_thumb_ext TEXT NOT NULL,
+    PRIMARY KEY (item_seq, picture)
+  );
   `
 ]
 
