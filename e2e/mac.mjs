@@ -13,10 +13,14 @@ const place = await mkdtemp(join(tmpdir(), 'crumbs-mac-'))
 const tool = join(place, 'input')
 execFileSync('swiftc', ['-O', join(import.meta.dirname, 'mac-input.swift'), '-o', tool])
 const system = (...args) => execFileSync(tool, args.map(String), { encoding: 'utf8' }).trim()
+const openWith = (...args) => execFileSync('open', args, { timeout: 30_000 })
 const shoot = (name, ...options) => {
   try { execFileSync('screencapture', ['-x', ...options, join(shots, `mac-${name}.png`)]) } catch (error) { console.log(`    no picture of ${name}: ${error.message}`) }
 }
+const STEP_LIMIT_MS = 120_000
+let waitedFor = ''
 const until = async (what, check) => {
+  waitedFor = what
   for (let tries = 0; tries < 150; tries++) {
     const found = await check()
     if (found) return found
@@ -33,7 +37,14 @@ const app = await launch(30_000).catch(() => {
 })
 let failures = 0
 const step = async (name, run) => {
-  try { console.log(`ok  ${name}`, (await run()) ?? '') } catch (error) { failures++; console.log(`BAD ${name}: ${error.message}`) }
+  const ended = new AbortController()
+  const tooLong = async () => {
+    await sleep(STEP_LIMIT_MS, undefined, { signal: ended.signal })
+    shoot('stuck')
+    try { execFileSync('sample', [String(app.process().pid), '2', '-file', join(shots, 'mac-stuck.txt')], { stdio: 'ignore', timeout: 30_000 }) } catch (error) { console.log(`    no sample: ${error.message}`) }
+    throw new Error(`stuck, last waited for: ${waitedFor}`)
+  }
+  try { console.log(`ok  ${name}`, (await Promise.race([run(), tooLong()])) ?? '') } catch (error) { failures++; console.log(`BAD ${name}: ${error.message}`) } finally { ended.abort() }
 }
 
 try {
@@ -188,7 +199,7 @@ try {
 
   const note = join(place, 'Another app.txt')
   await writeFile(note, 'This window belongs to another app.\n'.repeat(12))
-  execFileSync('open', ['-a', 'TextEdit', note])
+  openWith('-a', 'TextEdit', note)
   const order = () => {
     const windows = JSON.parse(system('windows'))
     const place = (matches) => windows.findIndex(matches)
@@ -208,10 +219,10 @@ try {
     system('move', orb.x + orb.width / 2, orb.y + orb.height / 2)
     const seen = []
     for (const [how, ask] of [
-      ['opened from outside', () => execFileSync('open', [bundle])],
+      ['opened from outside', () => openWith(bundle)],
       ['asked from inside', () => app.evaluate(({ app: crumbs }) => void crumbs.emit('activate'))]
     ]) {
-      execFileSync('open', ['-a', 'TextEdit'])
+      openWith('-a', 'TextEdit')
       await until('TextEdit in front', () => system('front') === 'TextEdit')
       await sleep(600)
       await app.evaluate(() => { globalThis.happened = [] })
@@ -248,7 +259,7 @@ try {
   }
 
   await step('a click on the floating button leaves the library behind the other app', async () => {
-    execFileSync('open', ['-a', 'TextEdit'])
+    openWith('-a', 'TextEdit')
     return clickBehindTextEdit('click')
   })
 
@@ -261,12 +272,13 @@ try {
       await app.evaluate(({ app: crumbs, BrowserWindow }) => {
         const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes('library.html'))
         window.showInactive()
+        window.blur()
         const quiet = [[window, 'show'], [window, 'focus'], [crumbs, 'focus']]
         for (const [target, name] of quiet) target[name] = () => {}
         crumbs.emit('activate')
         for (const [target, name] of quiet) delete target[name]
       })
-      execFileSync('open', ['-a', 'TextEdit'])
+      openWith('-a', 'TextEdit', note)
       await sleep(1200)
       assert.ok(await boundsOf('library.html'), 'the library was not open behind the other app')
     }
@@ -283,7 +295,7 @@ try {
     await (await page('#overlay')).evaluate(() => window.crumbs.capture.overlay.close())
     await until('the overlay closed', async () => !(await boundsOf('#overlay')))
     for (const time of [1, 2, 3]) {
-      execFileSync('open', [bundle])
+      openWith(bundle)
       await until(`Crumbs in front, time ${time}`, async () => system('front') === 'Crumbs' && await boundsOf('library.html'))
         .catch((error) => { shoot('not-in-front'); throw new Error(`${error.message}; in front: ${system('front')}`) })
       await sleep(600)
@@ -296,7 +308,7 @@ try {
     shoot('closed-with-keys')
     assert.ok(await boundsOf('#button'), 'the floating button went away')
     assert.ok(await library.evaluate(async () => (await window.crumbs.save({ kind: 'text', text: 'saved in the background' })).id))
-    execFileSync('open', [bundle])
+    openWith(bundle)
     await until('the window open again', () => boundsOf('library.html'))
     assert.equal(await app.evaluate(() => process.pid), crumbsPid)
     return 'still running, and the same Crumbs opened again'
