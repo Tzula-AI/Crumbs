@@ -40,6 +40,7 @@ const QUIT_DEADLINE_MS = 8000
 const LAST_STEP_MS = 1500
 const PAGE_SAVE_LIMIT_MS = 2000
 const MARKS_SAVE_LIMIT_MS = 30_000
+const ASKED_FOR_MS = 1000
 const SENT_KEPT_FOR_DAYS = 30
 const PRIVACY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 const agentBackground = process.argv.includes(AGENT_BACKGROUND)
@@ -67,6 +68,7 @@ let quitting = false
 let isSettled = false
 let opensAgain = false
 let hasUnsavedMarks = false
+let libraryAskedForAt = -Infinity
 const ownCopy = new OwnCopy(pictureOnClipboard)
 const filesToRead = new Set<string>()
 const workInProgress = new Set<Promise<unknown>>()
@@ -77,6 +79,7 @@ function reopen(): void {
 }
 
 function showLibrary(): BrowserWindow {
+  libraryAskedForAt = performance.now()
   if (!library || library.isDestroyed()) {
     library = createLibraryWindow()
     library.on('close', (event) => {
@@ -636,7 +639,11 @@ else {
   app.on('second-instance', (_event, _argv, _cwd, started) => {
     if (!(started as { agentBackground: boolean } | undefined)?.agentBackground) reopen()
   })
-  app.on('did-become-active', () => { if (capture?.isPointerOnButton() && !library?.isFullScreen()) library?.hide() })
+  app.on('did-become-active', () => {
+    const isAskedFor = performance.now() - libraryAskedForAt < ASKED_FOR_MS
+    libraryAskedForAt = -Infinity
+    if (!isAskedFor && capture?.isPointerOnButton() && !library?.isFullScreen()) library?.hide()
+  })
   app.on('window-all-closed', () => {})
   app.on('before-quit', (event) => {
     if (isSettled) return

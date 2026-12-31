@@ -225,14 +225,13 @@ try {
         throw new Error(`the window is hidden, ${seen.join('; ')}`)
       }
     }
-    execFileSync('open', ['-a', 'TextEdit'])
     return seen.join('; ')
   })
 
-  await step('a click on the floating button leaves the library behind the other app', async () => {
+  const clickBehindTextEdit = async (name) => {
     await until('TextEdit in front', () => system('front') === 'TextEdit' && order().other >= 0)
     await sleep(600)
-    shoot('before-click')
+    shoot(`before-${name}`)
     const before = order()
     assert.ok(before.other >= 0 && before.other < before.library, `before: ${JSON.stringify(before)}`)
     const states = []
@@ -241,11 +240,41 @@ try {
       states.push({ front: system('front'), ...order() })
       await sleep(150)
     }
-    shoot('after-click')
+    shoot(`after-${name}`)
     const reacted = await boundsOf('#overlay') ?? await boundsOf('#dock')
     assert.ok(reacted, 'the button did not react to the click')
     assert.ok(states.every(({ library, other }) => library === -1 || other < library), JSON.stringify(states))
     return JSON.stringify(states.at(-1))
+  }
+
+  await step('a click on the floating button leaves the library behind the other app', async () => {
+    execFileSync('open', ['-a', 'TextEdit'])
+    return clickBehindTextEdit('click')
+  })
+
+  await step('a click still leaves the library behind after macOS did not bring Crumbs to the front', async () => {
+    await (await page('#overlay')).evaluate(() => window.crumbs.capture.overlay.close())
+    await until('the overlay closed', async () => !(await boundsOf('#overlay')))
+    await until('the button back', () => boundsOf('#button'))
+    system('move', orb.x + orb.width / 2, orb.y + orb.height / 2)
+    const askInVain = async () => {
+      await app.evaluate(({ app: crumbs, BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes('library.html'))
+        window.showInactive()
+        const quiet = [[window, 'show'], [window, 'focus'], [crumbs, 'focus']]
+        for (const [target, name] of quiet) target[name] = () => {}
+        crumbs.emit('activate')
+        for (const [target, name] of quiet) delete target[name]
+      })
+      execFileSync('open', ['-a', 'TextEdit'])
+      await sleep(1200)
+      assert.ok(await boundsOf('library.html'), 'the library was not open behind the other app')
+    }
+    await askInVain()
+    await app.evaluate(({ app: crumbs }) => void crumbs.emit('did-become-active'))
+    await until('the library hidden, not kept by an old request', async () => !(await boundsOf('library.html')))
+    await askInVain()
+    return clickBehindTextEdit('late-click')
   })
 
   await step('the real ⌘Q closes the window and Crumbs keeps working', async () => {
