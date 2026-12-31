@@ -27,7 +27,7 @@
 
 **Look.** Click a picture or press F to see it in full size. On a video, F or the button makes it full screen. Copy gives you the picture, or the file of a video, a sound or a document, to paste into another app.
 
-**Mark up.** Click the pencil after a screenshot, or press M on a saved picture, and draw arrows, boxes and highlights, write on it or pin numbered comments. The original is kept, so you can change or remove the marks at any time. Search finds the words of your comments, and an agent gets them with the picture.
+**Mark up.** After a screenshot, press Ctrl+Enter (⌘↩ on a Mac) or click the pencil in the note bar. In the library, open a picture and press M. Draw arrows, boxes, lines and highlights, write on the picture, or pin numbered comments. "Copy" gives you the marked picture, and "Copy with comments" adds the comments as a list below it. The original stays untouched, so you can change or remove the marks at any time. Search finds the words of your comments, and an agent gets them with the picture.
 
 **Arrange.** Put anything on a board, move it around and export the board as a picture.
 
@@ -66,8 +66,8 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.18-linux-x64.tar.gz
-./Crumbs-0.1.18-linux-x64/install.sh
+tar -xzf Crumbs-0.1.19-linux-x64.tar.gz
+./Crumbs-0.1.19-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.
