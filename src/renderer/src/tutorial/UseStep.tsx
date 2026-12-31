@@ -113,7 +113,7 @@ export function UseStep({ onNext }: { onNext(): void }) {
           <p>Look at {things} in Crumbs. Read crumbs.md first, then the files next to it.<span className={styles.caret} /></p>
           <span className={styles.send}><Icon icon={SentIcon} /></span>
         </div>
-        <p role="status">Send to agent opens Claude, Claude Code in the terminal or Codex with your saves and this prompt. It is written but not sent, so you can add what you want.</p>
+        <p role="status">Send to agent opens Claude, Claude Code in the terminal, Codex or Antigravity with your saves and this prompt. It is written but not sent, so you can add what you want.</p>
       </div>}
     </>}>
     <p>Drag from the empty space across the pictures to select several. Shift-click picks them one at a time.</p>

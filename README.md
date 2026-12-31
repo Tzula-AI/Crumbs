@@ -31,7 +31,7 @@
 
 **Learn it.** A short tutorial at the first start lets you save, find and use something yourself, and sets up the browser extension. Settings opens it again.
 
-**Hand it to an AI agent.** "Send to agent" opens Claude, Claude Code in the terminal or Codex with the things you chose and a prompt that is written but not sent. Agents can also use Crumbs by themselves, [without its window](#control-crumbs-from-an-agent).
+**Hand it to an AI agent.** "Send to agent" opens Claude, Claude Code in the terminal, Codex or Antigravity with the things you chose and a prompt that is written but not sent. The menu lists the ones on this computer. For Antigravity that is its desktop app, signed in. With only its editor or `agy`, choose "Copy prompt". Agents can also use Crumbs by themselves, [without its window](#control-crumbs-from-an-agent).
 
 <p>
   <picture>
@@ -64,8 +64,8 @@ xattr -dr com.apple.quarantine /Applications/Crumbs.app
 **Linux.** Unpack the `.tar.gz` and run `install.sh` in the folder:
 
 ```
-tar -xzf Crumbs-0.1.17-linux-x64.tar.gz
-./Crumbs-0.1.17-linux-x64/install.sh
+tar -xzf Crumbs-0.1.18-linux-x64.tar.gz
+./Crumbs-0.1.18-linux-x64/install.sh
 ```
 
 It installs Crumbs in `~/.local/share/crumbs/app` with a menu entry, without root. It replaces an older version and leaves the library alone. Crumbs relies on unprivileged user namespaces for its sandbox, which Arch and Manjaro allow.

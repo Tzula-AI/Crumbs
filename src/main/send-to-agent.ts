@@ -12,7 +12,7 @@ const DETAILS = 'crumbs.md'
 
 type FileOf = Engine['mediaFile']
 
-const schemes: Record<AgentApp, string> = { claude: 'claude://', 'claude-code': 'claude-cli://', codex: 'codex://' }
+const schemes: Record<AgentApp, string> = { claude: 'claude://', 'claude-code': 'claude-cli://', codex: 'codex://', antigravity: 'antigravity://' }
 
 export interface SendOptions {
   engine: Pick<Engine, 'get' | 'mediaFile'>
@@ -31,7 +31,7 @@ export class AgentPost {
 
   async send(target: AgentTarget, ids: readonly string[]): Promise<SentToAgent> {
     const { engine, open, copy } = this.options
-    if (target !== 'copy' && !this.apps().includes(target)) throw new Error('This app is not installed.')
+    if (target !== 'copy' && !this.apps().includes(target)) throw new Error(`${agentNames[target]} is not installed.`)
     if (ids.length > MOST_SENT) throw new Error(`Send at most ${MOST_SENT} at a time.`)
     const found = (await Promise.all(ids.map((id) => engine.get(id)))).filter((item) => item !== null && item.binnedAt === null) as Item[]
     const items = found.filter(({ isPrivate }) => !isPrivate)
@@ -50,6 +50,7 @@ export function linkFor(agent: AgentApp, prompt: string, folder: string): string
   const [words, place] = [encodeURIComponent(prompt), encodeURIComponent(folder)]
   if (agent === 'claude') return `claude://code/new?q=${words}&folder=${place}`
   if (agent === 'claude-code') return `claude-cli://open?q=${words}&cwd=${place}`
+  if (agent === 'antigravity') return `antigravity://open?prompt=${words}`
   return `codex://new?prompt=${words}&path=${place}`
 }
 

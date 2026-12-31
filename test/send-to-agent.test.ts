@@ -33,8 +33,9 @@ afterEach(() => space.cleanUp())
 const folderIn = (link: string, name: string) => new URL(link).searchParams.get(name)!
 
 test('only agents on this computer are offered', async () => {
-  expect(post.apps()).toEqual(['claude', 'claude-code'])
-  await expect(post.send('codex', [chair.id])).rejects.toThrow('not installed')
+  expect(post.apps()).toEqual(['claude', 'claude-code', 'antigravity'])
+  await expect(post.send('codex', [chair.id])).rejects.toThrow('Codex is not installed')
+  expect(opened).toEqual([])
 })
 
 test('Claude opens in a folder with the files, their details and an unsent prompt', async () => {
@@ -54,6 +55,15 @@ test('private saves stay here', async () => {
   expect(readdirSync(folderIn(opened[0], 'cwd')).join()).not.toContain('Secret')
   await expect(post.send('copy', [secret.id])).rejects.toThrow('never sent')
   expect(copied).toEqual([])
+})
+
+test('Antigravity gets an unsent prompt that names the packed files', async () => {
+  expect(await post.send('antigravity', [chair.id, secret.id])).toEqual({ sent: 1, keptPrivate: 1 })
+  expect(opened[0]).toMatch(/^antigravity:\/\/open\?prompt=/)
+  const folder = /Read (.+)[/\\]crumbs\.md first/.exec(folderIn(opened[0], 'prompt'))![1]
+  expect(readdirSync(folder).sort()).toEqual(['1 Blue chair.png', 'crumbs.md'])
+  await expect(post.send('antigravity', [secret.id])).rejects.toThrow('never sent')
+  expect(opened).toHaveLength(1)
 })
 
 test('a component arrives with its code, and any agent can take the prompt', async () => {

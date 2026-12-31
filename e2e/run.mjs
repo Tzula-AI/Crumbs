@@ -583,16 +583,19 @@ try {
 
   await step('sent to an agent, saves arrive as files with their details', async () => {
     await session.app.evaluate(({ app, shell }) => {
-      app.getApplicationNameForProtocol = (link) => (link === 'codex://' ? 'Codex' : '')
+      app.getApplicationNameForProtocol = (link) => ({ 'codex://': 'Codex', 'antigravity://': 'Antigravity' })[link] ?? ''
       shell.openExternal = async (link) => { globalThis.sentLink = link }
     })
     const item = await newest()
     const sent = await session.library.evaluate(async (id) => [await window.crumbs.agentApps(), await window.crumbs.sendToAgent('codex', [id])], item.id)
-    assert.deepEqual(sent, [['codex'], { sent: 1, keptPrivate: 0 }])
+    assert.deepEqual(sent, [['codex', 'antigravity'], { sent: 1, keptPrivate: 0 }])
     const link = new URL(await session.app.evaluate(() => globalThis.sentLink))
     const folder = link.searchParams.get('path')
     assert.ok(link.href.startsWith('codex://new?') && link.searchParams.get('prompt').includes(folder), link.href)
     assert.ok((await readFile(join(folder, 'crumbs.md'), 'utf8')).startsWith('# Saved in Crumbs'))
+    await session.library.evaluate((id) => window.crumbs.sendToAgent('antigravity', [id]), item.id)
+    const draft = new URL(await session.app.evaluate(() => globalThis.sentLink))
+    assert.ok(draft.href.startsWith('antigravity://open?') && draft.searchParams.get('prompt').includes('crumbs.md'), draft.href)
   })
 
   await step('a transparent picture gets a light thumbnail and copies', async () => {
