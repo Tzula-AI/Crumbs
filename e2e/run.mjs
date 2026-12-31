@@ -143,6 +143,7 @@ const useTheme = async (theme) => {
   await Promise.all(session.app.windows().filter((window) => !window.url().startsWith('data:')).map((window) => window.emulateMedia({ colorScheme: theme })))
   await sleep(450)
 }
+const cursorOver = (selector) => session.overlay.locator(selector).evaluate((element) => getComputedStyle(element).cursor)
 const countOf = async () => (await items()).total
 
 try {
@@ -229,6 +230,16 @@ try {
     await session.overlay.locator('.part').waitFor()
     screenShot('overlay')
     await session.overlay.locator('.bar kbd').first().waitFor()
+  })
+
+  await captureStep('the pointer is a cross for pictures, and an arrow over the controls and for video', async () => {
+    assert.deepEqual([await cursorOver('.overlay'), await cursorOver('.bar'), await cursorOver('.bar button >> nth=0')], ['crosshair', 'default', 'default'])
+    press('v')
+    await session.overlay.locator('.overlay[data-mode="video"]').waitFor()
+    assert.equal(await cursorOver('.overlay'), 'default')
+    press('v')
+    await session.overlay.locator('.overlay[data-mode="part"]').waitFor()
+    assert.equal(await cursorOver('.overlay'), 'crosshair')
   })
 
   await captureStep('a click saves the detected part with its note', async () => {

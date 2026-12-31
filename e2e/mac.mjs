@@ -92,6 +92,28 @@ try {
     return `${saved.width}x${saved.height} ${saved.title}`
   })
 
+  await step('the real pointer is a cross from the start until the overlay closes', async () => {
+    const overlay = await page('#overlay')
+    const { x, y } = libraryBounds
+    const pointer = (wanted, when) => until(when, () => system('cursor') === wanted).catch((error) => { throw new Error(`${error.message}; the pointer was ${system('cursor')}`) })
+    const before = (await library.evaluate(() => window.crumbs.query())).total
+    await until('the note gone', async () => !(await boundsOf('#overlay')))
+    system('move', x + 300, y + 200)
+    await pointer('arrow', 'an arrow before')
+    await button.evaluate(() => window.crumbs.capture.open())
+    await overlay.locator('.bar').waitFor()
+    await pointer('cross', 'a cross without moving')
+    system('drag', x + 320, y + 220, x + 500, y + 360)
+    await overlay.locator('.dragged').waitFor()
+    await pointer('cross', 'a cross while dragging')
+    shoot('cross')
+    await overlay.keyboard.press('Escape')
+    await until('the overlay closed', async () => !(await boundsOf('#overlay')))
+    system('click', x + 300, y + 200)
+    await pointer('arrow', 'an arrow after')
+    assert.equal((await library.evaluate(() => window.crumbs.query())).total, before)
+  })
+
   await step('screenshots taken with the keys of the Mac arrive by themselves', async () => {
     const desktop = join(homedir(), 'Desktop')
     const newest = async () => (await library.evaluate(() => window.crumbs.query({ limit: 1 }))).items[0]
