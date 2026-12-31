@@ -384,7 +384,7 @@ function connectPages(): void {
   onDock('dock:recording-failed', (message: string) => capture.recordingFailed(message))
   onDock('dock:cancel-recording', () => capture.cancelRecording())
   onDock('dock:hide-recorder', () => capture.hideRecorder())
-  onDock('dock:draft', (draft: NoteDraft) => capture.changeDraft(draft))
+  onDock('dock:draft', (draft: NoteDraft) => capture.notes.changeDraft(draft))
   onDock('dock:close-note', () => capture.closeNote())
   onDock('dock:undo', () => capture.undoSave())
   onDock('dock:open-item', () => capture.openSavedItem())

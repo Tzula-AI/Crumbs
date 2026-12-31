@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { screen, type Display, type Session } from 'electron'
 import type {
-  DockView, GlassArea, NoteDraft, OverlayChoice, OverlayExtras, OverlayOpening, Part, PickMode, PlayingSong, Point, RawPicture, Recorded, ReadWords, RecordingPlan, Rect, SavedLook
+  DockView, GlassArea, OverlayChoice, OverlayExtras, OverlayOpening, Part, PickMode, PlayingSong, Point, RawPicture, Recorded, RecordingPlan, Rect, SavedLook
 } from '@shared/capture'
 import type { Item, SaveInput } from '@shared/types'
 import type { Engine } from '../engine/contract'
@@ -12,12 +12,12 @@ import { captureForAgent, TWO_FRAMES_MS } from './agent'
 import type { BrowserLink, PageMedia } from './browser-link'
 import type { Copied } from '../copied'
 import { DetectedParts } from './detected-source'
-import type { ForPage, Note, PageSave, Recording } from './in-progress'
+import type { ForPage, PageSave, Recording } from './in-progress'
 import { MacGlass } from './mac-glass'
 import { lookTwice } from './look-again'
 import { lookOf } from './looks'
 import type { CaptureMemory } from './memory'
-import { keepDraft, markPrivate, startNote } from './note'
+import { Notes } from './notes'
 import { Parts } from './parts'
 import { findVanished } from './vanished'
 import { crop, encode, thumbOf, unavailable, type ScreenPicture } from './picture'
@@ -36,7 +36,6 @@ const FOCUS_SETTLE_MS = 150
 const MENU_CLOSED_MS = 260
 const STILL_CLOSED_MS = 110
 const LOOK_FOR_VIDEO_MS = 350
-const MOST_EXTENSION_OFFERS = 3
 const DRAG_ANSWER_MS = 40
 const NO_PAGE: FrontPage = { pageUrl: '', pageTitle: '', source: '' }
 const NOT_SAVED = 'This could not be saved.'
@@ -75,7 +74,7 @@ export class Capture {
   private sound: Promise<PageMedia | null> = Promise.resolve(null)
   private isFrozen = false
   private isFreezeAskedFor = false
-  private note: Note | null = null
+  readonly notes: Notes
   private pages: PageSave | null = null
   private recording: Recording | null = null
   private readonly saves = new RecentSaves()
@@ -110,6 +109,21 @@ export class Capture {
     this.parts = new Parts([options.browsers.parts, this.detectedParts, this.windowParts])
     options.browsers.useWindows((point) => this.windowParts.windowInFrontAt(point))
 
+    this.notes = new Notes({
+      options,
+      saves: this.saves,
+      frontPage: () => this.frontPage,
+      tell: (channel, value) => this.dock.send(channel, value),
+      opened: (view, saving) => {
+        this.stage = 'noting'
+        this.shownItem = saving
+        this.showDock(view, true)
+        this.revealButton()
+      },
+      ended: () => { this.stage = 'resting' },
+      failed: (error) => this.showFailure(error)
+    })
+
     options.dockPages.setDisplayMediaRequestHandler((request, answer) => {
       if (!this.recording || request.frame !== this.dock.window.webContents.mainFrame) return answer({})
       screenSource(this.display).then((video) => answer({ video, audio: 'loopback' }), () => answer({}))
@@ -137,7 +151,7 @@ export class Capture {
   }
 
   async forAgent(target: 'screen' | 'window', area?: Rect): Promise<Uint8Array> {
-    const busy = this.stage !== 'resting' || !!this.pages || !!this.note || !!this.recording || this.isQuitting || this.isReadingCopied || this.mediaBeingSaved > 0
+    const busy = this.stage !== 'resting' || !!this.pages || !!this.notes.current || !!this.recording || this.isQuitting || this.isReadingCopied || this.mediaBeingSaved > 0
     if (!busy) this.stage = 'taking'
     try {
       const bytes = await captureForAgent(target, area, busy, [this.button, this.overlay, this.dock])
@@ -156,7 +170,7 @@ export class Capture {
     if (this.stage === 'recording') return this.dock.send('dock:stop-recording')
     if (this.stage === 'choosing') return this.leaveOverlay()
     if (this.stage === 'opening' || this.stage === 'taking') return
-    this.commitNote()
+    this.notes.commit()
     this.stage = 'opening'
     try {
       if (!mayCaptureScreen()) await askForScreenPermission()
@@ -345,7 +359,7 @@ export class Capture {
     const saving = this.saves.takeLast()
     if (!saving) return
     if (this.pages?.saving === saving) this.pages = null
-    if (await this.takeBack(saving)) this.overlay.send('overlay:removed')
+    if (await this.notes.takeBack(saving)) this.overlay.send('overlay:removed')
   }
 
   leaveOverlay(): void {
@@ -376,8 +390,8 @@ export class Capture {
     saving.then(isSaved, isSaved)
     const item = this.options.untilDone(saving.then((saved) => saved.item))
     const look: SavedLook = { look: 'picture', thumb: thumbOf(crop(picture, part.bounds)) }
-    if (media.how === 'file') this.openNote([item], look)
-    else saving.then(({ message }) => this.openNote([item], look, message), (error: unknown) => this.showFailure(error))
+    if (media.how === 'file') this.notes.open([item], look)
+    else saving.then(({ message }) => this.notes.open([item], look, message), (error: unknown) => this.showFailure(error))
     return true
   }
 
@@ -396,12 +410,10 @@ export class Capture {
         return void copyWhatWasTaken().catch(() => {})
       }
       const saving = this.remember(this.savePicture('saveHeld', encoded, area, part, mode))
-      this.openNote([saving], { look: 'picture', thumb })
-      const { note } = this
-      if (!note) return
-      if (mode === 'text') return void this.readWords(note)
+      const note = this.notes.open([saving], { look: 'picture', thumb })
+      if (mode === 'text') return void this.notes.readWords(note)
       const copying = mode === 'scrolling' ? saving.then(({ id }) => this.options.copyItem(id)) : copyWhatWasTaken()
-      copying.then(() => { if (this.note === note) this.dock.send('dock:copied') }, () => {})
+      copying.then(() => { if (this.notes.current === note) this.dock.send('dock:copied') }, () => {})
     } catch (error) {
       this.stage = 'resting'
       this.closeOverlay()
@@ -466,7 +478,7 @@ export class Capture {
 
   private saveWithoutPicture(input: SaveInput): void {
     this.closeOverlay()
-    this.openNote([this.remember(this.options.engine.saveHeld(input))], lookOf(input))
+    this.notes.open([this.remember(this.options.engine.saveHeld(input))], lookOf(input))
   }
 
   async saveCopied(): Promise<void> {
@@ -478,116 +490,31 @@ export class Capture {
     const isBusy = ['opening', 'taking', 'recording'].includes(this.stage)
     if (!isBusy) {
       this.leaveOverlay()
-      this.commitNote()
+      this.notes.commit()
       this.display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
       this.frontPage = Promise.resolve(NO_PAGE)
     }
     if ('error' in copied) return this.showFailure(copied.error)
     const saves = copied.saveWith((input) => engine[isBusy ? 'save' : 'saveHeld'](input)).map((saving) => this.remember(saving))
-    if (!isBusy) return this.openNote(saves, copied.look)
+    if (!isBusy) return void this.notes.open(saves, copied.look)
     for (const saving of saves) saving.catch((error: unknown) => this.showFailure(error))
   }
 
-  private openNote(saves: Promise<Item>[], saved: SavedLook, message = ''): void {
-    const note = startNote(saves, (id, held) => { if (this.note === held) this.options.engine.holdAi(id) })
-    this.note = note
-    this.stage = 'noting'
-    this.shownItem = saves[0]
-    this.showDock({ view: 'note', saved, message }, true)
-    this.revealButton()
-    if (saved.look === 'picture' || saved.look === 'video') void this.offerExtension(note)
-    let failures = 0
-    for (const saving of saves) saving.catch((error: unknown) => {
-      if (++failures === saves.length) {
-        clearInterval(note.holding)
-        if (this.note === note) {
-          this.note = null
-          this.stage = 'resting'
-        }
-      }
-      this.showFailure(error)
-    })
-  }
-
-  private async offerExtension(note: Note): Promise<void> {
-    const { memory, lacksExtension } = this.options
-    if (memory.current.extensionOffers >= MOST_EXTENSION_OFFERS || !(await this.frontPage).pageUrl || this.note !== note || !lacksExtension()) return
-    memory.change({ extensionOffers: memory.current.extensionOffers + 1 })
-    this.dock.send('dock:offer-extension')
-  }
-
-  private async readWords(note: Note): Promise<void> {
-    const { engine } = this.options
-    const tell = (words: ReadWords) => { if (this.note === note) this.dock.send('dock:words', words) }
-    try {
-      const [{ localSearch }, item] = await Promise.all([engine.settings(), note.saves[0]])
-      if (item.type !== 'image') return
-      if (localSearch !== 'on') return tell({ state: localSearch })
-      tell({ state: 'reading' })
-      const words = (await engine.wordsIn(item.id)).trim()
-      tell(words ? { state: 'read', words } : { state: 'none' })
-    } catch {
-      tell({ state: 'failed' })
-    }
-  }
-
-  changeDraft(draft: NoteDraft): void {
-    const { note } = this
-    if (!note) return
-    const hasChangedPrivacy = draft.isPrivate !== note.draft.isPrivate
-    note.draft = draft
-    if (!hasChangedPrivacy) return
-    note.markingPrivate = note.markingPrivate.then(() => markPrivate(this.options.engine, note.saves, draft.isPrivate)).catch(() => {})
-    void this.options.untilDone(note.markingPrivate)
-  }
-
   closeNote(): void {
-    const { note } = this
+    const { current: note } = this.notes
     if (!note) return
-    void this.commitNote()
+    void this.notes.commit()
     if (this.pages) this.showPages()
     else this.showTick(note.saves[0])
   }
 
-  private async commitNote(): Promise<void> {
-    const { note } = this
-    if (!note) return
-    this.note = null
-    this.stage = 'resting'
-    clearInterval(note.holding)
-    const { engine, untilDone } = this.options
-    await untilDone(keepDraft(engine, note)).catch((error: unknown) => this.showFailure(error))
-  }
-
   undoSave(): void {
-    const { note } = this
-    if (!note) return
-    this.note = null
-    this.stage = 'resting'
-    clearInterval(note.holding)
-    this.showDock({ view: 'removed' }, false)
-    for (const saving of note.saves) {
-      this.saves.forget(saving)
-      void this.takeBack(saving).then(() => saving).then(({ id }) => this.options.engine.releaseAi(id), () => {})
-    }
-  }
-
-  private async takeBack(saving: Promise<Item>): Promise<boolean> {
-    const item = await saving.catch(() => null)
-    if (!item) return false
-    try {
-      await this.options.untilDone(this.options.engine.moveToBin([item.id]))
-      this.saves.forgetItem(item.id)
-      return true
-    } catch (error) {
-      this.showFailure(error)
-      return false
-    }
+    if (this.notes.undo()) this.showDock({ view: 'removed' }, false)
   }
 
   openSavedItem(): void {
     const { shownItem } = this
-    const keeping = this.commitNote()
+    const keeping = this.notes.commit()
     if (this.pages) this.showPages(false)
     else this.dock.hide()
     void keeping.then(() => shownItem).then((item) => { if (item) this.options.openItem(item.id) }, () => {})
@@ -621,7 +548,7 @@ export class Capture {
     const saved = await (await this.sound)?.save().catch(() => null)
     if (!saved) return false
     this.clearScreen()
-    this.openNote([Promise.resolve(saved.item)], { look: 'words', words: saved.item.title || 'Sound' }, saved.message)
+    this.notes.open([Promise.resolve(saved.item)], { look: 'words', words: saved.item.title || 'Sound' }, saved.message)
     return true
   }
 
@@ -704,7 +631,7 @@ export class Capture {
       this.restDock()
       this.showWaitingProblem()
       saving.then(recording.forPage.saved, recording.forPage.failed)
-    } else if (!this.isQuitting) this.openNote([saving], { look: result.kind })
+    } else if (!this.isQuitting) this.notes.open([saving], { look: result.kind })
     void saving.then(recording.finish, recording.finish)
   }
 
@@ -747,7 +674,7 @@ export class Capture {
   finishForQuit(): void {
     this.isQuitting = true
     if (this.stage === 'recording') this.dock.send('dock:stop-recording')
-    this.commitNote()
+    this.notes.commit()
     void this.options.untilDone(this.options.memory.settled())
   }
 
@@ -881,7 +808,7 @@ export class Capture {
     if (name === 'overlay') this.leaveOverlay()
     if (name !== 'dock') return
     if (this.stage === 'recording') this.dock.send('dock:stop-recording')
-    else if (this.note) this.closeNote()
+    else if (this.notes.current) this.closeNote()
     else if (this.pages) this.finishPages()
     else this.dock.hide()
   }
@@ -890,6 +817,6 @@ export class Capture {
     if (name === 'button') return this.revealButton()
     if (name === 'overlay') return this.leaveOverlay()
     if (this.stage === 'recording') this.recordingFailed('The recording stopped unexpectedly.')
-    else void this.commitNote()
+    else void this.notes.commit()
   }
 }
