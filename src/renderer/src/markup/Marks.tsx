@@ -56,6 +56,7 @@ export function Chosen({ mark, zoom }: { mark: Mark; zoom: number }) {
     {mark.kind === 'comment' && <circle cx={x} cy={y} r={mark.size + gap} stroke={inkOf[mark.color]} strokeWidth={2 / zoom} />}
     {handlesOf(mark).map(handle => <g key={handle.name} data-handle={handle.name}>
       <circle className={styles.reach} data-filled="" cx={handle.x} cy={handle.y} r={REACH_PX * 0.75 / zoom} />
+      <circle className={styles.ring} cx={handle.x} cy={handle.y} r={HANDLE_PX / zoom} strokeWidth={4 / zoom} />
       <circle className={styles.handle} cx={handle.x} cy={handle.y} r={HANDLE_PX / zoom} strokeWidth={1.5 / zoom} />
     </g>)}
   </g>

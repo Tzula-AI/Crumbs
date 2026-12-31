@@ -256,7 +256,7 @@ function Editor({ item: { id }, pages, page, isNew, onPage, opened: { markup, or
         <div className={styles.answers}>
           <Button variant="ghost" onClick={() => setAsking(false)}>Keep editing</Button>
           <Button variant="danger" onClick={() => { setAsking(false); leave() }}>Discard</Button>
-          <Button onClick={() => { setAsking(false); void done() }}>Save</Button>
+          <Button autoFocus onClick={() => { setAsking(false); void done() }}>Save</Button>
         </div>
       </DialogContent>
     </Dialog>

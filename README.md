@@ -27,6 +27,8 @@
 
 **Look.** Click a picture or press F to see it in full size. On a video, F or the button makes it full screen. Copy gives you the picture, or the file of a video, a sound or a document, to paste into another app.
 
+**Mark up.** Click the pencil after a screenshot, or press M on a saved picture, and draw arrows, boxes and highlights, write on it or pin numbered comments. The original is kept, so you can change or remove the marks at any time. Search finds the words of your comments, and an agent gets them with the picture.
+
 **Arrange.** Put anything on a board, move it around and export the board as a picture.
 
 **Learn it.** A short tutorial at the first start lets you save, find and use something yourself, and sets up the browser extension. Settings opens it again.
@@ -148,6 +150,24 @@ Chromium and Firefox are tested on Linux. The others are set up from the folders
 | ? | Show or hide the letters |
 | Esc | Leave |
 
+| While you mark up | Does |
+|---|---|
+| Ctrl+Enter (⌘↩) in the note bar | Mark up what you just took |
+| V | Select |
+| A | Arrow |
+| B | Box |
+| P | Pen |
+| H | Highlighter |
+| T | Text |
+| C | Comment |
+| 1 to 4 | Red, yellow, blue, black |
+| Arrow keys | Move the chosen mark, with Shift further |
+| Delete | Remove the chosen mark |
+| Hold Space | Move the picture; Ctrl (⌘) with + − 0 zooms |
+| Ctrl+Z (⌘Z) | Undo; with Shift, redo |
+| Ctrl+Enter (⌘↩) | Done |
+| Esc | Stop typing, let go of a mark, then leave |
+
 - After a save, type a note or press Tab for a board. Shift+Tab goes to the lock: a private save is never sent to AI. The same shortcut stops a recording.
 - Drag across empty space to select several things, Shift-click to pick them one by one, ⌘A or Ctrl+A for all. Hold Shift to start dragging on a picture.
 - A moving video is recognised as a video, also without the browser extension. With the extension on, its original file is saved instead of a screen recording.
@@ -162,7 +182,7 @@ Everything is stored on your computer:
 | Mac | `~/Library/Application Support/Crumbs/library` |
 | Windows | `%APPDATA%\Crumbs\library` |
 
-When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries. Sounds and videos themselves are never sent. With "Find by meaning on this computer" on, the words heard in them are. A private save is never sent to AI, and "Send to agent" leaves private saves out.
+When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries. Sounds and videos themselves are never sent. With "Find by meaning on this computer" on, the words heard in them are. A private save is never sent to AI, and "Send to agent" leaves private saves out. Marking up a picture sends nothing to AI. When you later ask the chat about it or have it read again, the marked picture is sent, and the chat gets its comments.
 
 ## Develop
 

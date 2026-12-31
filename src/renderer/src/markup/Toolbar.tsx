@@ -42,7 +42,7 @@ export function Toolbar({ tool, color, colorOf, canUndo, canRedo, isSaving, isCo
       <Hint label="Undo" keys="mod+z"><Button variant="ghost" size="sm" iconOnly aria-label="Undo" disabled={!canUndo} onClick={onUndo}><Icon icon={Undo02Icon} /></Button></Hint>
       <Hint label="Redo" keys="mod+shift+z"><Button variant="ghost" size="sm" iconOnly aria-label="Redo" disabled={!canRedo} onClick={onRedo}><Icon icon={Redo02Icon} /></Button></Hint>
     </span>
-    <span className={styles.group} role="group" aria-label="Tools and colors">
+    <span className={styles.group} role="group" aria-label="Tools and colours">
       {tools.map(entry => <Hint key={entry.tool} label={entry.label} keys={entry.key}>
         <Button variant="ghost" size="sm" iconOnly className={styles.tool} aria-label={entry.label} aria-pressed={tool === entry.tool} onClick={() => onTool(entry.tool)}><Icon icon={entry.icon} /></Button>
       </Hint>)}

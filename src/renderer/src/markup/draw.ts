@@ -4,7 +4,8 @@ import { breakLines, measureAt, useMarkFont } from './words'
 
 const PROFILE_WITHIN_BYTES = 256 * 1024
 const COLOR_PROFILES = /iCCP|cICP|ICC_PROFILE|ICCP/
-const JPEG_QUALITY = 0.95
+const LARGE_PX = 4_000_000
+const LARGE_JPEG_QUALITY = 0.95
 const LIST_WIDTH = 24
 const PAPER = '#ffffff'
 const WORDS = '#1c1c1e'
@@ -51,7 +52,7 @@ function paper(width: number, height: number, colorSpace: PredefinedColorSpace) 
 
 async function encoded(canvas: HTMLCanvasElement, type: string): Promise<Blob> {
   const { promise, resolve } = Promise.withResolvers<Blob | null>()
-  canvas.toBlob(resolve, type, JPEG_QUALITY)
+  canvas.toBlob(resolve, type, canvas.width * canvas.height > LARGE_PX ? LARGE_JPEG_QUALITY : 1)
   const picture = await promise
   canvas.width = canvas.height = 0
   if (!picture) throw new Error('This picture is too large to draw.')

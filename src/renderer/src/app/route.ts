@@ -58,45 +58,40 @@ export function formatRoute(route: Route): string {
   return `#/${path}${search ? `?${search}` : ''}`
 }
 
-const subscribe = (notify: () => void) => {
-  window.addEventListener('hashchange', notify)
-  window.addEventListener('popstate', notify)
-  return () => {
-    window.removeEventListener('hashchange', notify)
-    window.removeEventListener('popstate', notify)
-  }
-}
-
 let cached: { hash: string; route: Route } = { hash: '\0', route: parseRoute('') }
 function currentRoute(): Route {
   if (cached.hash !== location.hash) cached = { hash: location.hash, route: parseRoute(location.hash) }
   return cached.route
 }
 
+let hold: { route: Route; mayLeave: () => boolean } | null = null
+const isHeldFrom = (next: Route) => !!hold && (next.item !== hold.route.item || !next.markup) && !hold.mayLeave()
+
+export function holdRoute(mayLeave: () => boolean): () => void {
+  hold = { route: currentRoute(), mayLeave }
+  return () => { hold = null }
+}
+
+const subscribe = (notify: () => void) => {
+  const onStep = () => {
+    if (hold && isHeldFrom(parseRoute(location.hash))) history.pushState(null, '', formatRoute(hold.route))
+    notify()
+  }
+  window.addEventListener('hashchange', onStep)
+  window.addEventListener('popstate', onStep)
+  return () => {
+    window.removeEventListener('hashchange', onStep)
+    window.removeEventListener('popstate', onStep)
+  }
+}
+
 export function useRoute(): Route {
   return useSyncExternalStore(subscribe, currentRoute)
 }
 
-const staysHere = (next: Route, now: Route) => next.item === now.item && !!next.markup === !!now.markup
-let mayLeave: (() => boolean) | null = null
-
-export function holdRoute(asked: () => boolean): () => void {
-  const held = currentRoute()
-  const onStep = (event: Event) => {
-    if (event.isTrusted && !staysHere(parseRoute(location.hash), held) && !asked()) history.pushState(null, '', formatRoute(held))
-  }
-  mayLeave = asked
-  window.addEventListener('popstate', onStep, true)
-  return () => {
-    mayLeave = null
-    window.removeEventListener('popstate', onStep, true)
-  }
-}
-
 export function navigate(patch: Partial<Route>, mode: 'push' | 'replace' = 'push') {
-  const now = currentRoute()
-  const wanted = { ...now, ...patch }
-  if (mayLeave && !staysHere(wanted, now) && !mayLeave()) return
+  const wanted = { ...currentRoute(), ...patch }
+  if (isHeldFrom(wanted)) return
   const next = formatRoute(wanted)
   if (next === (location.hash || '#/')) return
   if (mode === 'replace') history.replaceState(null, '', next)

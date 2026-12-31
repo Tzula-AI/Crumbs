@@ -35,7 +35,9 @@
 .chosen rect { stroke: var(--neutral-7); }
 .chosen .reach { stroke: none; }
 .chosen .reach[data-filled] { fill: transparent; pointer-events: all; }
+.chosen .ring { fill: none; stroke: #fff; pointer-events: none; }
 .chosen .handle { fill: #fff; stroke: #1c1c1e; pointer-events: none; }
+.chosen g:is([data-handle='from'], [data-handle='to']) .handle { fill: none; }
 .chosen g[data-handle='nw'], .chosen g[data-handle='se'] { cursor: nwse-resize; }
 .chosen g[data-handle='ne'], .chosen g[data-handle='sw'] { cursor: nesw-resize; }
 .chosen g[data-handle='from'], .chosen g[data-handle='to'] { cursor: move; }

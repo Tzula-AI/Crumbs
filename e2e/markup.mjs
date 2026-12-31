@@ -16,6 +16,7 @@ const desktop = process.platform === 'linux' ? await openPrivateDesktop() : null
 const PAGE = { x: 120, y: 60 }
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const RED = [224, 52, 43]
+const only = process.argv[2]
 const errors = []
 
 const until = async (what, check) => {
@@ -41,6 +42,7 @@ const launch = async () => {
   library.on('console', (message) => message.type() === 'error' && !message.text().includes('Not allowed') && errors.push(message.text()))
 }
 const step = async (name, run) => {
+  if (only && !name.includes(only)) return
   const started = performance.now()
   await run().catch(async (error) => {
     await library.screenshot({ path: join(shots, 'failed.png') }).catch(() => {})
@@ -103,7 +105,7 @@ const openMarkup = async (id) => {
   await library.keyboard.press('m')
   await tool('Done').waitFor()
 }
-const isClosed = () => editor().waitFor({ state: 'detached' })
+const isClosed = () => library.locator('section[aria-label="Mark up"]').waitFor({ state: 'detached' })
 const done = async () => {
   await tool('Done').click()
   await isClosed()
@@ -128,7 +130,6 @@ try {
   const permission = await library.evaluate(() => window.crumbs.screenPermission())
   const isRoomy = await app.evaluate(({ screen }, needed) => screen.getPrimaryDisplay().bounds.width >= needed, PAGE.x + 1000 + 120)
   const canCapture = ['granted', 'not-needed'].includes(permission) && isRoomy
-  let captured
 
   if (canCapture) await step('a new capture opens for marking up, and Done replaces the copied picture', async () => {
     await app.evaluate(async ({ BrowserWindow }, { file, at }) => {
@@ -137,7 +138,7 @@ try {
       window.show()
     }, { file: join(import.meta.dirname, 'page.html'), at: PAGE })
     await sleep(800)
-    captured = await capture([420, 70], [600, 220])
+    await capture([420, 70], [600, 220])
     const plain = await until('the plain copy', copied)
     const dock = app.windows().find((window) => window.url().includes('#dock'))
     await dock.getByRole('button', { name: 'Mark up', exact: true }).waitFor()
@@ -157,8 +158,14 @@ try {
     assert.deepEqual(await pixelsOf(await copied()), marked)
     assert.notDeepEqual(marked, await pixelsOf(plain))
     assert.deepEqual(new Uint8Array(await readFile(join(userData, 'library/media', `${item.id}.png`))), await originalBytes(item.id))
+    await copyWords('copied since')
+    await library.evaluate((id) => { location.hash = `#/?item=${id}&markup=new` }, item.id)
+    await tool('Done').waitFor()
+    await drag([0.8, 0.2], [0.2, 0.7])
+    await done()
+    assert.notEqual((await get(item.id)).image, item.image)
+    assert.equal(await copiedWords(), 'copied since')
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('page.html')).close())
-    captured = item
   })
   else console.log('--  a new capture opens for marking up (no screen permission or too little room)')
 
@@ -201,11 +208,393 @@ try {
     assert.equal(await marks().count(), 1)
     assert.equal((await get(id)).image, image)
     await library.screenshot({ path: join(shots, 'failed-save.png') })
+    await library.getByRole('button', { name: 'Dismiss notification' }).click()
     await repairDisk()
     await tool('Done').dblclick()
     await isClosed()
     assert.equal(await library.evaluate(async (wanted) => (await window.crumbs.markup(wanted, 0)).revision, id), 1)
     assert.notEqual((await get(id)).image, image)
+  })
+
+  await step('every tool draws the same on the screen and in the saved picture', async () => {
+    const { id } = await savePicture(880, 560, { title: 'All tools' })
+    await openMarkup(id)
+    await library.keyboard.press('b')
+    await drag([0.55, 0.08], [0.9, 0.3])
+    await library.keyboard.press('3')
+    await library.keyboard.press('Escape')
+    await library.keyboard.press('p')
+    await drag([0.1, 0.5], [0.3, 0.6])
+    await library.keyboard.press('h')
+    assert.equal(await tool('Yellow').getAttribute('aria-pressed'), 'true')
+    assert.equal(await tool('Black').isDisabled(), true)
+    await library.keyboard.press('4')
+    assert.equal(await tool('Yellow').getAttribute('aria-pressed'), 'true')
+    await drag([0.06, 0.18], [0.6, 0.26])
+    await library.keyboard.press('t')
+    await click(0.55, 0.5)
+    await library.keyboard.type('Move this up')
+    await library.keyboard.press('Enter')
+    await library.keyboard.type('and make the export button a little wider than it is now, please')
+    await library.keyboard.press('Escape')
+    await library.keyboard.press('c')
+    await click(0.55, 0.08)
+    await library.keyboard.type('This total is wrong')
+    await click(0.1, 0.8)
+    await library.keyboard.type('Name goes here')
+    await library.keyboard.press('Escape')
+    await library.keyboard.press('Escape')
+    assert.deepEqual(await marks().evaluateAll((all) => all.map((mark) => mark.dataset.kind)), ['box', 'pen', 'highlight', 'text', 'comment', 'comment'])
+    await library.mouse.move(5, 300)
+    await sleep(400)
+    await library.screenshot({ path: join(shots, 'all-tools.png') })
+    const picture = editor().getByRole('application', { name: 'Picture' }).locator('img')
+    const box = await picture.boundingBox()
+    const seen = await pixelsOf([...await library.screenshot({ clip: box })])
+    await done()
+    const saved = await library.evaluate(async ([address, width, height]) => {
+      const bitmap = await createImageBitmap(await (await fetch(address)).blob())
+      const pen = new OffscreenCanvas(width, height).getContext('2d')
+      pen.imageSmoothingQuality = 'high'
+      pen.drawImage(bitmap, 0, 0, width, height)
+      return { width, height, rgba: [...pen.getImageData(0, 0, width, height).data] }
+    }, [(await get(id)).image, seen.width, seen.height])
+    let different = 0
+    for (let at = 0; at < seen.rgba.length; at += 4) if (!isNear(seen.rgba.slice(at, at + 3), saved.rgba.slice(at, at + 3), 90)) different++
+    const share = different / (seen.rgba.length / 4)
+    console.log(`    ${(share * 100).toFixed(3)}% of the pixels differ`)
+    assert.ok(share < (seen.width === 880 ? 0.001 : 0.015), `${share}`)
+    const inside = colorAt(await pixelsOf((await get(id)).image), 264, 123)
+    assert.ok(isNear(inside, [138, 100, 32], 45), `the words under a highlight stay dark: ${inside}`)
+  })
+
+  await step('comments are listed beside the item, found by search and copied with the picture', async () => {
+    const item = (await library.evaluate(() => window.crumbs.query({ text: 'total is wrong' }))).items[0]
+    assert.equal(item.title, 'All tools')
+    const view = library.getByRole('dialog')
+    await view.getByRole('listitem').filter({ hasText: 'Name goes here' }).waitFor()
+    await library.screenshot({ path: join(shots, 'item-comments.png') })
+    await view.getByRole('button', { name: 'Copy with comments' }).click()
+    await library.getByText('Copied', { exact: true }).waitFor()
+    const picture = await pixelsOf(await copied())
+    assert.equal(picture.width, 880)
+    assert.ok(picture.height > 560 + 40, `${picture.height}`)
+    const words = await library.evaluate(({ width, height, rgba }) => {
+      let dark = 0
+      for (let y = 565; y < height; y++) for (let x = 0; x < width; x++) if (rgba[(y * width + x) * 4] < 90) dark++
+      return dark
+    }, picture)
+    assert.ok(words > 200, `${words}`)
+    await view.getByRole('button', { name: 'Copy', exact: true }).click()
+    await until('the picture alone', async () => (await pixelsOf(await copied())).height === 560)
+  })
+
+  await step('keys act on marks and never on the item, and typing keeps its own keys', async () => {
+    const before = (await library.evaluate(() => window.crumbs.query({}))).total
+    const { id } = await savePicture(1000, 640, { title: 'Keys' })
+    await openMarkup(id)
+    await library.keyboard.press('b')
+    await drag([0.2, 0.2], [0.4, 0.4])
+    const area = () => library.evaluate(() => document.querySelector('[data-mark] path').getBBox().x)
+    const start = await area()
+    await library.keyboard.press('ArrowRight')
+    await library.keyboard.press('Shift+ArrowRight')
+    assert.equal(Math.round(await area() - start), 11)
+    await library.keyboard.press(`${MOD}+z`)
+    assert.equal(Math.round(await area() - start), 0)
+    await library.keyboard.press(`${MOD}+Shift+z`)
+    assert.equal(Math.round(await area() - start), 11)
+    await library.keyboard.press('Backspace')
+    assert.equal(await marks().count(), 0)
+    await library.keyboard.press('Backspace')
+    await library.keyboard.press('ArrowRight')
+    await copyWords('pasted by mistake')
+    await library.keyboard.press(`${MOD}+v`)
+    await library.keyboard.press(`${MOD}+z`)
+    assert.equal(await marks().count(), 1)
+
+    await library.keyboard.press('c')
+    await click(0.7, 0.7)
+    await library.keyboard.type('abc')
+    await library.keyboard.press('Backspace')
+    await library.keyboard.press(`${MOD}+a`)
+    await library.keyboard.press(`${MOD}+c`)
+    await until('the words copied', async () => (await copiedWords()) === 'ab')
+    await library.keyboard.press('End')
+    await library.keyboard.press(`${MOD}+v`)
+    const field = editor().getByRole('textbox', { name: 'Comment 1' })
+    assert.equal(await field.inputValue(), 'abab')
+    assert.equal(await marks().count(), 2)
+    await editor().getByRole('button', { name: 'Delete comment 1' }).click()
+    assert.equal(await marks().count(), 1)
+    await library.keyboard.press(`${MOD}+z`)
+    assert.equal(await field.inputValue(), 'abab')
+
+    await library.keyboard.press('v')
+    await marks().first().focus()
+    assert.equal(await marks().first().getAttribute('aria-pressed'), 'true')
+    await library.keyboard.press('Tab')
+    assert.equal(await marks().nth(1).getAttribute('aria-pressed'), 'true')
+    await library.keyboard.press(`${MOD}+c`)
+    await editor().getByRole('button', { name: 'Copied' }).waitFor()
+    assert.deepEqual(await pixelsOf(await copied()), await pixelsOf((await get(id)).image))
+    await done()
+    assert.equal((await library.evaluate(() => window.crumbs.query({}))).total, before + 1)
+    assert.ok((await library.evaluate(() => location.hash)).includes(id))
+  })
+
+  await step('Escape never saves and asks before marks are lost', async () => {
+    const { id, image } = await savePicture(900, 600, { title: 'Leaving' })
+    await openMarkup(id)
+    await library.keyboard.press('Escape')
+    await isClosed()
+    await library.keyboard.press('m')
+    await tool('Done').waitFor()
+    await library.keyboard.press('a')
+    await drag([0.2, 0.2], [0.6, 0.6])
+    await library.keyboard.press('Escape')
+    assert.equal(await tool('Done').isVisible(), true)
+    await library.keyboard.press('Escape')
+    const ask = library.getByRole('dialog', { name: 'Save your marks?' })
+    await ask.waitFor()
+    await sleep(300)
+    await library.screenshot({ path: join(shots, 'ask.png') })
+    await ask.getByRole('button', { name: 'Keep editing' }).click()
+    await ask.waitFor({ state: 'detached' })
+    assert.equal(await marks().count(), 1)
+    await library.evaluate(() => history.back())
+    await ask.waitFor()
+    assert.equal(await library.locator('[data-mark]').count(), 1)
+    await ask.getByRole('button', { name: 'Discard' }).click()
+    await isClosed()
+    assert.equal((await get(id)).image, image)
+    await library.keyboard.press('m')
+    await tool('Done').waitFor()
+    assert.equal(await marks().count(), 0)
+    await library.keyboard.press('a')
+    await drag([0.2, 0.2], [0.6, 0.6])
+    await library.keyboard.press('Escape')
+    await library.keyboard.press('Escape')
+    await ask.waitFor()
+    await library.keyboard.press('Enter')
+    await isClosed()
+    assert.notEqual((await get(id)).image, image)
+  })
+
+  await step('another item opens once the marks are saved, and search asks first', async () => {
+    const { id } = await savePicture(900, 600, { title: 'Held' })
+    const other = await savePicture(900, 600, { title: 'Wanted' })
+    await openMarkup(id)
+    await library.keyboard.press('b')
+    await drag([0.2, 0.2], [0.6, 0.6])
+    await app.evaluate(({ BrowserWindow }, wanted) => {
+      BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).webContents.send('library:navigate', { view: 'item', id: wanted })
+    }, other.id)
+    await isClosed()
+    await until('the other item', () => library.evaluate((wanted) => location.hash.includes(wanted), other.id))
+    assert.match((await get(id)).image, /\?v=/)
+    await openMarkup(other.id)
+    await library.keyboard.press('b')
+    await drag([0.2, 0.2], [0.6, 0.6])
+    await library.keyboard.press(`${MOD}+k`)
+    await library.getByRole('dialog', { name: 'Save your marks?' }).getByRole('button', { name: 'Discard' }).click()
+    await isClosed()
+    assert.equal((await get(other.id)).image, other.image)
+  })
+
+  await step('each page has its own marks, and the page on screen is the one copied', async () => {
+    const { id, image } = await savePicture(700, 500, { title: 'Pages' })
+    await library.evaluate(async (wanted) => {
+      const canvas = new OffscreenCanvas(600, 400)
+      const pen = canvas.getContext('2d')
+      pen.fillStyle = '#d8ecff'
+      pen.fillRect(0, 0, 600, 400)
+      await window.crumbs.addPages(wanted, [new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())])
+    }, id)
+    await openMarkup(id)
+    await library.keyboard.press('a')
+    await drag([0.2, 0.2], [0.6, 0.6])
+    await editor().getByRole('button', { name: 'Page 2' }).click()
+    await editor().locator('[aria-label="Page 2"][aria-pressed="true"]').waitFor()
+    await until('the second page', async () => await marks().count() === 0 && await tool('Done').isVisible())
+    assert.notEqual((await get(id)).image, image)
+    await library.keyboard.press('b')
+    await drag([0.2, 0.2], [0.6, 0.6])
+    await library.screenshot({ path: join(shots, 'pages.png') })
+    await done()
+    await library.keyboard.press(`${MOD}+c`)
+    const second = await until('the second page copied', async () => {
+      const picture = await copied()
+      const pixels = picture && await pixelsOf(picture)
+      return pixels?.width === 600 && pixels
+    })
+    assert.deepEqual(second, await pixelsOf((await get(id)).pages[0].image))
+    assert.ok(isNear(colorAt(second, 240, 80), RED), colorAt(second, 240, 80).join())
+  })
+
+  await step('formats stay what they were, and turned photos and clear corners come out right', async () => {
+    const saveAs = (type, orientation) => library.evaluate(async ([mime, turned]) => {
+      const canvas = new OffscreenCanvas(640, 400)
+      const pen = canvas.getContext('2d')
+      pen.fillStyle = '#2f7d4f'
+      pen.fillRect(40, 40, 560, 320)
+      let bytes = new Uint8Array(await (await canvas.convertToBlob({ type: mime })).arrayBuffer())
+      if (turned) {
+        const exif = [0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, turned, 0, 0, 0, 0, 0, 0]
+        bytes = new Uint8Array([...bytes.subarray(0, 2), ...exif, ...bytes.subarray(2)])
+      }
+      return window.crumbs.save({ kind: 'image', bytes, title: `${mime} ${turned}` })
+    }, [type, orientation])
+    for (const [type, orientation] of [['image/png', 0], ['image/jpeg', 0], ['image/jpeg', 6], ['image/webp', 0]]) {
+      const { id } = await saveAs(type, orientation)
+      await openMarkup(id)
+      await library.keyboard.press('b')
+      await drag([0.3, 0.3], [0.6, 0.6])
+      await done()
+      const { image } = await get(id)
+      const kept = await library.evaluate(async (address) => (await fetch(address)).headers.get('content-type'), image)
+      assert.equal(kept, type === 'image/webp' ? 'image/png' : type)
+      const picture = await pixelsOf(image)
+      assert.deepEqual([picture.width, picture.height], orientation ? [400, 640] : [640, 400])
+      const [red, green] = colorAt(picture, picture.width * 0.45, picture.height * 0.3)
+      assert.ok(red - green > 60, `${type} ${orientation}: ${red} ${green}`)
+      assert.ok(isNear(colorAt(picture, picture.width * 0.45, picture.height * 0.45), [47, 125, 79], 12), 'the middle of a box stays clear')
+      if (type !== 'image/jpeg') assert.equal(picture.rgba[3], 0, 'clear corners stay clear')
+    }
+  })
+
+  await step('colours outside the usual range are kept', async () => {
+    const { id } = await library.evaluate(async () => {
+      const canvas = new OffscreenCanvas(400, 300)
+      const pen = canvas.getContext('2d', { colorSpace: 'display-p3' })
+      pen.fillStyle = 'color(display-p3 0 1 0)'
+      pen.fillRect(0, 0, 400, 300)
+      return window.crumbs.save({ kind: 'image', title: 'Vivid', bytes: new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()) })
+    })
+    await openMarkup(id)
+    await library.keyboard.press('b')
+    await drag([0.3, 0.3], [0.6, 0.6])
+    await done()
+    const corner = await library.evaluate(async (address) => {
+      const bitmap = await createImageBitmap(await (await fetch(address)).blob())
+      const pen = new OffscreenCanvas(1, 1).getContext('2d', { colorSpace: 'display-p3' })
+      pen.drawImage(bitmap, 0, 0)
+      return [...pen.getImageData(0, 0, 1, 1, { colorSpace: 'display-p3' }).data].slice(0, 3)
+    }, (await get(id)).image)
+    assert.ok(isNear(corner, [0, 255, 0], 4), corner.join())
+  })
+
+  await step('what can not be marked up says why, and only the library can read an original', async () => {
+    const gif = await library.evaluate(() => window.crumbs.save({ kind: 'image', title: 'Moving', bytes: Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (char) => char.charCodeAt(0)) }))
+    await library.evaluate((id) => { location.hash = `#/?item=${id}&markup=saved` }, gif.id)
+    await library.getByText('GIFs and moving pictures cannot be marked up.').waitFor()
+    await isClosed()
+    await library.getByRole('button', { name: 'Dismiss notification' }).click()
+    const { id } = await savePicture(300, 200, { title: 'Original' })
+    const dock = app.windows().find((window) => window.url().includes('#dock'))
+    if (dock) await assert.rejects(dock.evaluate((wanted) => window.crumbs.originalPicture(wanted, 0), id), /not allowed|not available|Crumbs/i)
+  })
+
+  await step('very large and very long pictures are marked and saved in good time', async () => {
+    for (const [width, height] of [[5120, 2880], [1200, 32_000], [10_000, 10_000]]) {
+      const { id } = await savePicture(width, height, { title: `${width} by ${height}` })
+      await openMarkup(id)
+      await library.keyboard.press('b')
+      await drag([0.2, 0.01], [0.6, 0.015])
+      const started = performance.now()
+      await done()
+      const took = performance.now() - started
+      console.log(`    ${width} x ${height} saved in ${Math.round(took)} ms`)
+      assert.ok(took < 20_000, `${took}`)
+      const { isRed, size } = await library.evaluate(async (address) => {
+        const bitmap = await createImageBitmap(await (await fetch(address)).blob())
+        const strip = Math.ceil(bitmap.height * 0.03)
+        const pen = new OffscreenCanvas(bitmap.width, strip).getContext('2d')
+        pen.drawImage(bitmap, 0, 0)
+        const { data } = pen.getImageData(0, 0, bitmap.width, strip)
+        let found = 0
+        for (let at = 0; at < data.length; at += 4) if (data[at] > 200 && data[at + 1] < 90) found++
+        return { isRed: found > 100, size: [bitmap.width, bitmap.height] }
+      }, (await get(id)).image)
+      assert.deepEqual(size, [width, height])
+      assert.ok(isRed, `${width} x ${height}`)
+    }
+  })
+
+  await step('everything fits from wide to narrow, in light and dark', async () => {
+    const { id } = await savePicture(1000, 640, { title: 'Fitting' })
+    for (const width of [1440, 760]) {
+      await app.evaluate(({ BrowserWindow }, wide) => {
+        const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().includes('library.html'))
+        window.setMinimumSize(400, 400)
+        window.setContentSize(wide, 860)
+      }, width)
+      for (const theme of ['light', 'dark']) {
+        await library.emulateMedia({ colorScheme: theme })
+        await openMarkup(id)
+        if (!(await marks().count())) {
+          await library.keyboard.press('a')
+          await drag([0.6, 0.6], [0.42, 0.42])
+          await library.keyboard.press('c')
+          await click(0.7, 0.3)
+          await library.keyboard.type('Make this easier to find')
+          await library.keyboard.press('Escape')
+          await library.keyboard.press('Escape')
+        }
+        await tool('Arrow').hover()
+        await sleep(900)
+        await library.screenshot({ path: join(shots, `view-${width}-${theme}.png`) })
+        const boxes = await editor().locator('header button').evaluateAll((all) => all.map((one) => {
+          const { left, right } = one.getBoundingClientRect()
+          return { name: one.getAttribute('aria-label') ?? one.textContent, left, right }
+        }).filter(({ left, right }) => right > left).sort((one, other) => one.left - other.left))
+        const actual = await library.evaluate(() => innerWidth)
+        assert.ok(boxes.length > 14 && boxes[0].left >= 0 && boxes.at(-1).right <= actual, JSON.stringify([actual, boxes.at(-1)]))
+        for (let at = 1; at < boxes.length; at++) assert.ok(boxes[at].left >= boxes[at - 1].right - 0.5, `${boxes[at - 1].name} is under ${boxes[at].name}`)
+        await done()
+        await sleep(300)
+        await library.screenshot({ path: join(shots, `item-${width}-${theme}.png`) })
+      }
+    }
+  })
+
+  await step('closing the window saves the marks, and a full disk keeps the window', async () => {
+    const { id, image } = await savePicture(900, 600, { title: 'Closing' })
+    const isOpen = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((window) => window.webContents.getURL().includes('library.html') && window.isVisible()))
+    const close = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('library.html')).close())
+    await openMarkup(id)
+    await library.keyboard.press('b')
+    await drag([0.2, 0.2], [0.6, 0.6])
+    await breakDisk()
+    await close()
+    await library.getByText('Could not save your marks').waitFor()
+    assert.equal(await isOpen(), true)
+    assert.equal(await marks().count(), 1)
+    void app.evaluate(({ app: crumbs }) => crumbs.quit()).catch(() => {})
+    await sleep(1500)
+    assert.equal(await isOpen(), true)
+    assert.equal((await get(id)).image, image)
+    await repairDisk()
+    await close()
+    await until('the window closed', async () => !(await isOpen()))
+    await app.close()
+    await launch()
+    assert.notEqual((await get(id)).image, image)
+  })
+
+  await step('quitting saves the marks first', async () => {
+    const { id, image } = await savePicture(900, 600, { title: 'Quitting' })
+    await openMarkup(id)
+    await library.keyboard.press('c')
+    await click(0.5, 0.5)
+    await library.keyboard.type('Kept while quitting')
+    const gone = app.waitForEvent('close')
+    void app.evaluate(({ app: crumbs }) => crumbs.quit()).catch(() => {})
+    await gone
+    await launch()
+    const item = await get(id)
+    assert.notEqual(item.image, image)
+    assert.equal(item.comments[0].text, 'Kept while quitting')
   })
 
   assert.deepEqual(errors, [])
