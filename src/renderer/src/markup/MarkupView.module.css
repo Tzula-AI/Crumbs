@@ -57,4 +57,7 @@
 @media (max-width: 900px) {
   .doneKeys { display: none; }
   .bar { padding-inline: var(--space-3); }
+  .group { gap: 0; }
+  .divider { margin-inline: var(--space-1); }
+  .color { width: 24px; }
 }

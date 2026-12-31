@@ -128,7 +128,7 @@ try {
   await library.evaluate(() => window.crumbs.updateSettings({ hasFinishedSetup: true }))
   await library.reload()
   const permission = await library.evaluate(() => window.crumbs.screenPermission())
-  const isRoomy = await app.evaluate(({ screen }, needed) => screen.getPrimaryDisplay().bounds.width >= needed, PAGE.x + 1000 + 120)
+  const isRoomy = await app.evaluate(({ screen }, needed) => screen.getPrimaryDisplay().bounds.width >= needed, PAGE.x + 600 + 120)
   const canCapture = ['granted', 'not-needed'].includes(permission) && isRoomy
 
   if (canCapture) await step('a new capture opens for marking up, and Done replaces the copied picture', async () => {
@@ -536,6 +536,7 @@ try {
           await library.keyboard.press('a')
           await drag([0.6, 0.6], [0.42, 0.42])
           await library.keyboard.press('c')
+          await sleep(300)
           await click(0.7, 0.3)
           await library.keyboard.type('Make this easier to find')
           await library.keyboard.press('Escape')
@@ -549,7 +550,7 @@ try {
           return { name: one.getAttribute('aria-label') ?? one.textContent, left, right }
         }).filter(({ left, right }) => right > left).sort((one, other) => one.left - other.left))
         const actual = await library.evaluate(() => innerWidth)
-        assert.ok(boxes.length > 14 && boxes[0].left >= 0 && boxes.at(-1).right <= actual, JSON.stringify([actual, boxes.at(-1)]))
+        assert.ok(boxes.length > 14 && boxes[0].left >= 0 && boxes.at(-1).right <= actual - 8, JSON.stringify([actual, boxes.at(-1)]))
         for (let at = 1; at < boxes.length; at++) assert.ok(boxes[at].left >= boxes[at - 1].right - 0.5, `${boxes[at - 1].name} is under ${boxes[at].name}`)
         await done()
         await sleep(300)
