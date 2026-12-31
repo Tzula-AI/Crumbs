@@ -181,7 +181,7 @@ npm run check
 npm run hooks
 ```
 
-`npm run hooks` turns on the Git hooks once per clone. They stop keys, passwords, private addresses, key files and personal email addresses before they are committed or pushed, also in commits that delete them again. Add words that must stay private, one per line, to `~/.config/Crumbs/private-words.txt`. A commit also needs clean source, types and no unused code; a push also needs passing tests, a build and safe packages. The same checks run in CI.
+`npm run hooks` turns on the Git hooks once per clone. They stop keys, passwords, private addresses, key files and personal email addresses before they are committed or pushed, also in commits that delete them again. Add words that must stay private, one per line, to `~/.config/Crumbs/private-words.txt`. A commit also needs clean source, types and no unused code; a push also needs passing tests, a build and safe packages. The same checks run in CI. Types are checked by [tsrs](https://github.com/oxc-project/tsrs), which reports the same errors as TypeScript in less memory; `npm run typecheck:tsc` runs TypeScript itself to compare.
 
 <details>
 <summary>The rules</summary>
