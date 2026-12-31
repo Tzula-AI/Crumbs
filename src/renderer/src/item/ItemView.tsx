@@ -41,7 +41,7 @@ function useItem(id: string) {
   const [state, setState] = useState<{ id: string; item: Item | null; missing: boolean }>({ id, item: null, missing: false })
   useEffect(() => {
     let current = true
-    const load = () => void window.crumbs.get(id).then(item => { if (current) setState({ id, item, missing: !item }) })
+    const load = () => void window.crumbs.get(id).then(item => { if (current) setState(last => ({ id, item: item ?? (last.id === id ? last.item : null), missing: !item })) })
     load()
     const stop = window.crumbs.onLibraryChange(load)
     return () => { current = false; stop() }
@@ -191,7 +191,8 @@ export function ItemView({ id }: { id: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [canMarkUp, close, go, hasFile, id, isPicture, markup, moveToBin, next, pageIndex, previous])
 
-  useEffect(() => { if (missing) navigate({ item: '' }, 'replace') }, [missing, markup])
+  const isMarking = !!markup && item?.id === id
+  useEffect(() => { if (missing && !isMarking) navigate({ item: '', markup: '' }, 'replace') }, [missing, isMarking])
 
   const service = item?.type === 'music' ? musicServiceOf(item.url, item.source) : null
   const pages: Page[] = item && item.pages.length ? [{ image: item.image, thumb: item.thumb, width: item.width, height: item.height }, ...item.pages] : []
@@ -334,7 +335,7 @@ export function ItemView({ id }: { id: string }) {
 
       </>}
     </ScrollArea>
-    {markup && item?.id === id && <MarkupView key={`${id}:${pageIndex}`} item={item} pages={pages} page={pageIndex} isNew={markup === 'new'} onPage={setPageIndex} />}
+    {isMarking && <MarkupView key={`${id}:${pageIndex}`} id={id} isGone={missing} pages={pages} page={pageIndex} isNew={markup === 'new'} onPage={setPageIndex} />}
     {isFull && isPicture && item && <FullView image={page?.image ?? item.image} title={item.title} onClose={() => setIsFull(false)} onStep={by => go(by > 0 ? next : previous)} />}
   </section>
 }

@@ -15,6 +15,11 @@ interface MarkingParts {
 
 const notSaved = 'These marks could not be saved.'
 
+function sayPlainly(error: unknown): never {
+  if (!(error instanceof Error && 'code' in error)) throw error
+  throw new Error(error.code === 'ENOSPC' ? 'There is not enough space on this computer.' : 'Crumbs cannot write to its library folder.', { cause: error })
+}
+
 export class Marking {
   private readonly saves = new Map<string, Promise<unknown>>()
 
@@ -26,7 +31,7 @@ export class Marking {
     const bytes = await readFile(media.picturePath(id, picture)).catch(() => {
       throw new Error('The saved picture could not be opened.')
     })
-    const { seq, type } = library.visibleRow(id)
+    const { seq, type } = library.keptRow(id)
     const saved = library.markups.get(seq, picture.key)
     return {
       problem: markupProblem({ type, isMoving: isMoving(bytes), ...size }),
@@ -36,7 +41,7 @@ export class Marking {
   }
 
   save(id: string, page: number, given: MarkupSave): Promise<number> {
-    const saving = (this.saves.get(id) ?? Promise.resolve()).then(() => this.write(id, page, given))
+    const saving = (this.saves.get(id) ?? Promise.resolve()).then(() => this.write(id, page, given)).catch(sayPlainly)
     const settled = saving.then(() => undefined, () => undefined).then(() => {
       if (this.saves.get(id) === settled) this.saves.delete(id)
     })
@@ -78,7 +83,7 @@ export class Marking {
 
   private originalOf(id: string, page: number): { picture: StoredPicture; size: Size } {
     const { library } = this.parts
-    const row = library.visibleRow(id)
+    const row = library.keptRow(id)
     const picture = Number.isSafeInteger(page) ? library.originalPictureOf(row, page) : null
     if (!picture) throw new Error('This has no picture.')
     return { picture, size: page === 0 ? { width: row.width, height: row.height } : library.pageSize(row.seq, page) }

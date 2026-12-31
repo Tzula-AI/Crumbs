@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -118,6 +119,8 @@ test('only still pictures of a size the canvas can draw can be marked up', async
   await expect(mark(video.id, [arrow])).rejects.toThrow('Only pictures')
   const long = await engine.save({ kind: 'image', bytes: fakePng(40, 33_000) })
   expect(await problemOf(long.id)).toBe('This picture is too large to mark up.')
+  expect(await problemOf((await engine.save({ kind: 'image', bytes: fakePng(7, 7) })).id)).toBe('This picture is too small to mark up.')
+  expect(await problemOf((await engine.save({ kind: 'image', bytes: fakePng(8, 3) })).id)).toBe('')
   await expect(engine.markup((await engine.save({ kind: 'text', text: 'words' })).id, 0)).rejects.toThrow('no picture')
 })
 
@@ -151,7 +154,6 @@ test('marks survive the bin and a restart, and deleting for good removes both pi
   const { id } = await save()
   await mark(id, [arrow])
   await engine.moveToBin([id])
-  await expect(mark(id, [arrow], 1)).rejects.toThrow('no longer exists')
   await engine.restoreFromBin([id])
   await engine.close()
   engine = await space.open()
@@ -163,6 +165,39 @@ test('marks survive the bin and a restart, and deleting for good removes both pi
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
   expect(db.prepare('SELECT count(*) AS count FROM markups').get()).toEqual({ count: 0 })
   db.close()
+})
+
+test('marks can still be saved with an item in the bin, but not with one deleted for good', async () => {
+  const { id } = await save()
+  await engine.moveToBin([id])
+  await mark(id, [comment('Kept in the bin')])
+  expect(await titles(engine.query({ text: 'bin' }))).toEqual([])
+  expect((await engine.findShared({ text: 'bin' })).items).toEqual([])
+  await engine.restoreFromBin([id])
+  expect(bytesOf(engine.mediaFile('item', id))).toEqual(marked)
+  expect(await titles(engine.query({ text: 'bin' }))).toEqual(['Orders'])
+  await engine.moveToBin([id])
+  await engine.deleteForever([id])
+  await expect(mark(id, [arrow], 1)).rejects.toThrow('This item was deleted for good.')
+  expect(mediaNames()).toEqual([])
+})
+
+test('a folder that can not be written to is told in plain words', async () => {
+  const { id } = await save()
+  const folder = join(space.dir, 'media')
+  const files = process.getBuiltinModule('node:fs/promises')
+  const { open } = files
+  try {
+    for (const [code, told] of [['EACCES', 'Crumbs cannot write to its library folder.'], ['ENOSPC', 'There is not enough space on this computer.']]) {
+      files.open = async () => { throw Object.assign(new Error(`${code}: refused, open '${folder}/x.partial'`), { code }) }
+      syncBuiltinESMExports()
+      await expect(mark(id, [arrow])).rejects.toThrow(new Error(told))
+    }
+  } finally {
+    files.open = open
+    syncBuiltinESMExports()
+  }
+  await mark(id, [arrow])
 })
 
 test('comments and drawn words are found at once, and a match says it is in a comment', async () => {

@@ -139,6 +139,12 @@ export class Library {
     return row
   }
 
+  keptRow(id: string): ItemRow {
+    const row = this.row(id)
+    if (!row) throw new Error('This item was deleted for good.')
+    return row
+  }
+
   mayAllLeave(ids: readonly string[]): boolean {
     const wanted = new Set(ids)
     const { count } = this.db
@@ -291,7 +297,7 @@ export class Library {
 
   setMarkup(id: string, markup: Omit<MarkupRow, 'item_seq'>): MarkupRow | null {
     return transaction(this.db, () => {
-      const row = this.visibleRow(id)
+      const row = this.keptRow(id)
       const before = this.markups.get(row.seq, markup.picture)
       if (markup.revision !== (before?.revision ?? 0) + 1) throw new Error('These marks changed somewhere else. Open the picture again.')
       this.markups.put({ item_seq: row.seq, ...markup })

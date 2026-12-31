@@ -13,6 +13,7 @@ import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { problemText } from '@/app/actions'
 import { useAppData } from '@/app/data'
 import { navigate } from '@/app/route'
+import { saveUnfinished } from '@/app/unsaved'
 import { acceleratorToShortcut, shortcutToAccelerator } from '@/app/shortcuts'
 import { useScreenPermission } from '@/library/FirstRun'
 import { ModelPicker } from '@/setup/ModelPicker'
@@ -294,7 +295,7 @@ function SettingsBody({ settings }: { settings: Settings }) {
 
     <section className={styles.group}>
       <div className={styles.row}><span>How Crumbs works</span>
-        <Button variant="secondary" size="sm" onClick={() => navigate({ settings: false, tutorial: true }, 'replace')}>Show tutorial</Button>
+        <Button variant="secondary" size="sm" onClick={() => void saveUnfinished().then(isSaved => { if (isSaved) navigate({ settings: false, tutorial: true }, 'replace') })}>Show tutorial</Button>
       </div>
     </section>
 

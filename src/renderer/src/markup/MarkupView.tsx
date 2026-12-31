@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Add01Icon, MinusSignIcon } from '@hugeicons/core-free-icons'
 import type { Size } from '@shared/capture'
 import { colorsFor, commentsIn, mostMarks, type Mark, type MarkColor, type Markup } from '@shared/marks'
-import type { Item, Page } from '@shared/types'
+import type { Page } from '@shared/types'
 import { problemText } from '@/app/actions'
 import { holdRoute, navigate } from '@/app/route'
 import { Button } from '@/components/arc/button/button'
@@ -27,10 +27,10 @@ const STEP_PX = 1
 const BIG_STEP_PX = 10
 
 interface Opened { markup: Markup; original: OriginalPicture; image: HTMLImageElement }
-interface MarkupViewProps { item: Item; pages: Page[]; page: number; isNew: boolean; onPage(page: number): void }
+interface MarkupViewProps { id: string; isGone: boolean; pages: Page[]; page: number; isNew: boolean; onPage(page: number): void }
 
 export function MarkupView(props: MarkupViewProps) {
-  const { item: { id }, page } = props
+  const { id, page } = props
   const { toast } = useToastStack()
   const [opened, setOpened] = useState<Opened | null>(null)
 
@@ -60,7 +60,7 @@ export function MarkupView(props: MarkupViewProps) {
   return <section className={styles.view} aria-label="Mark up">{opened && <Editor {...props} opened={opened} />}</section>
 }
 
-function Editor({ item: { id }, pages, page, isNew, onPage, opened: { markup, original, image } }: MarkupViewProps & { opened: Opened }) {
+function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, original, image } }: MarkupViewProps & { opened: Opened }) {
   const { toast } = useToastStack()
   const showMenu = useMenu()
   const size = useMemo<Size>(() => ({ width: image.naturalWidth, height: image.naturalHeight }), [image])
@@ -133,6 +133,15 @@ function Editor({ item: { id }, pages, page, isNew, onPage, opened: { markup, or
     mayLeave.current = true
     navigate({ markup: '' }, 'replace')
   }, [])
+  const leaveSaved = useCallback((hasMarks: boolean) => {
+    if (isGone) toast({ title: hasMarks ? 'Moved to the bin with your marks' : 'This item was moved to the bin', duration: Infinity })
+    leave()
+  }, [isGone, leave, toast])
+  useEffect(() => {
+    if (!isGone) return
+    const hasMarks = isUnsavedNow()
+    void save().then(() => leaveSaved(hasMarks), () => undefined)
+  }, [isGone, isUnsavedNow, leaveSaved, save])
   const done = useCallback(async () => {
     if (isFinishing.current) return
     isFinishing.current = true
@@ -140,13 +149,13 @@ function Editor({ item: { id }, pages, page, isNew, onPage, opened: { markup, or
       const hadMore = isUnsavedNow()
       await save()
       if (isNew && (hadMore || hasSaved)) await window.crumbs.replaceCopied(id, page).catch(error => toast({ type: 'error', title: 'Saved, but not copied', description: problemText(error) }))
-      leave()
+      leaveSaved(hadMore)
     } catch {
       root.current?.focus({ preventScroll: true })
     } finally {
       isFinishing.current = false
     }
-  }, [hasSaved, id, isNew, isUnsavedNow, leave, page, save, toast])
+  }, [hasSaved, id, isNew, isUnsavedNow, leaveSaved, page, save, toast])
   const copy = useCallback(async (withComments: boolean) => {
     const isSaved = await save().then(() => true, () => false)
     if (!isSaved) return

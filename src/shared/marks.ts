@@ -38,6 +38,7 @@ export interface ItemComment {
 export const mostWritten = 2000
 export const mostPoints = 5000
 export const mostMarks = 500
+const leastSide = 8
 const mostSide = 32_767
 const mostPixels = 100_000_000
 const notSaved = 'These marks could not be saved.'
@@ -47,6 +48,7 @@ export const colorsFor = (kind: string): readonly MarkColor[] => (kind === 'high
 export function markupProblem({ type, isMoving, width, height }: Size & { type: ItemType; isMoving: boolean }): string {
   if (type !== 'image' && type !== 'component') return 'Only pictures can be marked up.'
   if (isMoving) return 'GIFs and moving pictures cannot be marked up.'
+  if (Math.max(width, height) < leastSide) return 'This picture is too small to mark up.'
   if (Math.max(width, height) > mostSide || width * height > mostPixels) return 'This picture is too large to mark up.'
   return ''
 }

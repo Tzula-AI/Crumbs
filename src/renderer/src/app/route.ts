@@ -65,7 +65,7 @@ function currentRoute(): Route {
 }
 
 let hold: { route: Route; mayLeave: () => boolean } | null = null
-const isHeldFrom = (next: Route) => !!hold && (next.item !== hold.route.item || !next.markup) && !hold.mayLeave()
+const isHeldFrom = (next: Route) => !!hold && (next.item !== hold.route.item || !next.markup || next.tutorial) && !hold.mayLeave()
 
 export function holdRoute(mayLeave: () => boolean): () => void {
   hold = { route: currentRoute(), mayLeave }

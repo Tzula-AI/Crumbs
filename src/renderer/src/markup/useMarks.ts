@@ -54,6 +54,15 @@ export function useMarks({ id, page, opened, draw }: MarksOptions) {
     window.crumbs.setMarksUnsaved(isUnsaved)
     return () => window.crumbs.setMarksUnsaved(false)
   }, [isUnsaved])
+  useEffect(() => {
+    const saveFirst = (event: Event) => {
+      if (!isUnsavedNow()) return
+      event.preventDefault()
+      void save().then(() => location.reload(), () => undefined)
+    }
+    window.addEventListener('beforeunload', saveFirst)
+    return () => window.removeEventListener('beforeunload', saveFirst)
+  }, [isUnsavedNow, save])
 
   return {
     marks: history.marks,

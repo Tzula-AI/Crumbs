@@ -656,7 +656,10 @@ else {
     connect?.stop()
     closeDecoder()
   })
-  app.whenReady().then(start).catch((error) => {
+  app.whenReady().then(() => {
+    for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => app.quit())
+    return start()
+  }).catch((error) => {
     dialog.showErrorBox('Crumbs could not start', plainMessage(error))
     app.exit(1)
   })
