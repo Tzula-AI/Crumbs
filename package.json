@@ -74,8 +74,9 @@
     "vitest": "4.1.12"
   },
   "overrides": {
-    "tar": "8.1.10",
-    "minimatch": "11.0.12",
+    "tar": "8.2.1",
+    "minimatch": "11.0.23",
+    "@isaacs/nonrecursive-glob-match": "1.1.11",
     "semver@7": "7.8.6"
   }
 }
