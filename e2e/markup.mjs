@@ -85,7 +85,13 @@ const editor = () => library.getByRole('region', { name: 'Mark up' })
 const tool = (name) => editor().getByRole('button', { name, exact: true })
 const marks = () => editor().locator('[data-mark]')
 const placeOf = async () => {
-  const { x, y, width, height } = await editor().getByRole('application', { name: 'Picture' }).locator('img').boundingBox()
+  let last = ''
+  const { x, y, width, height } = await until('the picture at rest', async () => {
+    const box = await editor().getByRole('application', { name: 'Picture' }).locator('img').boundingBox()
+    const isAtRest = JSON.stringify(box) === last
+    last = JSON.stringify(box)
+    return isAtRest && box
+  })
   return (across, down) => [x + width * across, y + height * down]
 }
 const drag = async (from, to, steps = 6) => {
@@ -540,7 +546,6 @@ try {
           await library.keyboard.press('a')
           await drag([0.6, 0.6], [0.42, 0.42])
           await library.keyboard.press('c')
-          await sleep(300)
           await click(0.7, 0.3)
           await library.keyboard.type('Make this easier to find')
           await library.keyboard.press('Escape')
@@ -755,7 +760,12 @@ try {
   assert.deepEqual(errors, [])
   console.log('All markup checks passed')
 } finally {
-  await app?.close().catch(() => {})
+  const running = app?.process()
+  const hasQuit = !app || await Promise.race([app.close().then(() => true, () => true), sleep(15_000, false)])
+  if (!hasQuit) {
+    console.log('    Crumbs did not quit by itself')
+    running.kill('SIGKILL')
+  }
   await desktop?.close()
   await rm(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch((error) => console.log(`    left behind: ${error.message}`))
 }
