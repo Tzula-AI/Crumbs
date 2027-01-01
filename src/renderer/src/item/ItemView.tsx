@@ -1,5 +1,5 @@
 import { dragPictureOut } from '@/app/incoming'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { Item, Page } from '@shared/types'
 import { animate, useReducedMotion } from 'motion/react'
@@ -19,7 +19,7 @@ import { useBoardPicker } from '@/app/pickers'
 import { itemSequence, morph } from '@/app/morph'
 import { useAppData } from '@/app/data'
 import { navigate, styleRoute, useRoute } from '@/app/route'
-import { DelayedSave } from '@/app/unsaved'
+import { DelayedSave, keepUntilSaved } from '@/app/unsaved'
 import { ServiceLogo, musicServiceOf } from '@/ui/brand'
 import { fileKind, sizeText } from '@/ui/format'
 import { isEditable, overlayOpen } from '@/ui/keys'
@@ -120,15 +120,25 @@ export function ItemView({ id }: { id: string }) {
     const known = storedNote.current
     storedNote.current = { id: item.id, text: item.note }
     if (known.id !== item.id) setNote(storedNote.current)
-    else if (known.text !== item.note) setNote(written => written?.id === item.id && written.text !== known.text ? written : storedNote.current)
+    else if (known.text !== item.note) takeNote(known.text, item.note)
   }, [item])
 
-  useEffect(() => () => void noteSave.now(), [id, noteSave])
+  useEffect(() => () => noteSave.finish(), [id, noteSave])
 
   const writeNote = (text: string) => {
     setNote({ id, text })
-    noteSave.later(() => window.crumbs.update(id, { note: text }).catch(failed))
+    noteSave.later(() => window.crumbs.update(id, { note: text }).then(
+      saved => { if (storedNote.current.id === id) storedNote.current = { id, text: saved.note } },
+      error => { failed(error); throw error }
+    ))
   }
+
+  const takeNote = useEffectEvent((before: string, now: string) => {
+    const written = note?.id === id ? note.text : before
+    if (written === before) return setNote({ id, text: now })
+    const added = now.endsWith(before) ? now.slice(0, now.length - before.length).trim() : ''
+    if (added && !written.includes(added)) writeNote(`${added}\n\n${written}`)
+  })
 
   useLayoutEffect(() => {
     const node = picture.current
@@ -325,7 +335,7 @@ export function ItemView({ id }: { id: string }) {
             .then(() => toast({ title: 'Copied' }), error => toast({ type: 'error', title: 'Could not copy that', description: problemText(error) }))}><Icon icon={Copy01Icon} />Copy with comments</Button>
         </section>}
 
-        <div data-words="tags"><Tags tags={item.tags} onChange={tags => void window.crumbs.update(item.id, { tags }).catch(failed)} /></div>
+        <div data-words="tags"><Tags tags={item.tags} onChange={tagChange => void keepUntilSaved(window.crumbs.update(item.id, { tagChange })).catch(failed)} /></div>
 
         {item.component
           ? <ComponentDetail component={item.component} colours={item.colorsByDominance.length > 0 && <Palette colors={item.colorsByDominance} />} />

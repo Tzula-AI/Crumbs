@@ -258,9 +258,11 @@ export class Library {
     if (typeof patch.note === 'string' && patch.note !== row.note) {
       Object.assign(changes, { note: patch.note, note_by: writtenBy(row.note, row.note_by, patch.note, writer) })
     }
-    if (Array.isArray(patch.tags)) {
-      const tags = normalizeTags(patch.tags)
-      const before = new Set(JSON.parse(row.tags) as string[])
+    const before = new Set(JSON.parse(row.tags) as string[])
+    const { add = [], remove = [] } = patch.tagChange ?? {}
+    const wanted = patch.tagChange ? [...before, ...add].filter((tag) => !remove.includes(tag)) : patch.tags
+    if (Array.isArray(wanted)) {
+      const tags = normalizeTags(wanted)
       const addedBy = (list: string, by: Writer) => JSON.stringify(tags.filter((tag) => (before.has(tag) ? (JSON.parse(list) as string[]).includes(tag) : writer === by)))
       if (JSON.stringify(tags) !== row.tags) Object.assign(changes, { tags: JSON.stringify(tags), tags_edited: 1, own_tags: addedBy(row.own_tags, 'person'), agent_tags: addedBy(row.agent_tags, 'ai') })
     }

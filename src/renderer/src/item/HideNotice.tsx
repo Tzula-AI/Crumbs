@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { Item } from '@shared/types'
+import { problemText } from '@/app/actions'
 import { boardRoute, navigate, styleRoute } from '@/app/route'
+import { afterSaving } from '@/app/unsaved'
 import { Button } from '@/components/arc/button/button'
+import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
 import styles from './ItemView.module.css'
 import { TakenList, takenKinds } from './TakenWords'
 
@@ -30,6 +33,8 @@ const editButton = (name: string) => () => {
 
 export function HideNotice({ item, notice: { title, tags, note, link, groups, items, taken, left, isUnread } }: { item: Item; notice: NonNullable<Item['hideNotice']> }) {
   const { id, hidesPart, comments } = item
+  const { toast } = useToastStack()
+  const failed = (error: unknown) => toast({ type: 'error', title: 'Could not save your change', description: problemText(error) })
   const [showsAll, setShowsAll] = useState(false)
   const words = [
     ...(title ? [{ key: 'title', label: `Title “${title}”`, open: editButton('title') }] : []),
@@ -71,6 +76,6 @@ export function HideNotice({ item, notice: { title, tags, note, link, groups, it
     {hidesPart && <p>{isUnread
       ? 'Crumbs has not read this picture, so it cannot tell whether other titles, notes or boards mention the hidden part.'
       : 'Crumbs can only look for words it read from the picture. Other words about the hidden part may remain elsewhere.'}</p>}
-    <span className={styles.fixes}><Button variant="secondary" size="sm" onClick={() => void window.crumbs.closeHideNotice(id)}>OK</Button></span>
+    <span className={styles.fixes}><Button variant="secondary" size="sm" onClick={() => void afterSaving(() => window.crumbs.closeHideNotice(id)).catch(failed)}>OK</Button></span>
   </div>
 }

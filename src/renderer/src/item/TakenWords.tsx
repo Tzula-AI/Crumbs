@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { TakenWords } from '@shared/types'
 import { problemText } from '@/app/actions'
+import { afterSaving } from '@/app/unsaved'
 import { Button } from '@/components/arc/button/button'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
 import styles from './ItemView.module.css'
@@ -10,8 +11,8 @@ export const takenKinds: Record<TakenWords['kind'], string> = { title: 'Title', 
 export function TakenList({ taken, nameOf, canDelete = false }: { taken: TakenWords[]; nameOf(words: TakenWords): string; canDelete?: boolean }) {
   const { toast } = useToastStack()
   const failed = (error: unknown) => toast({ type: 'error', title: 'Could not save your change', description: problemText(error) })
-  const putBack = (id: string) => void window.crumbs.putBackTaken(id).then(typedInstead => {
-    if (typedInstead && !canDelete) toast({ title: 'What you typed is kept', description: `“${typedInstead}” waits where it was, not shared. Put it back or delete it there.` })
+  const putBack = (id: string) => void afterSaving(() => window.crumbs.putBackTaken(id)).then(typedInstead => {
+    if (typedInstead && !canDelete) toast({ title: 'Earlier words are kept', description: `“${typedInstead}” waits where it was, not shared. Put it back or delete it there.` })
   }, failed)
   return <ul className={styles.taken}>{taken.map(entry => {
     const words = entry.words.join(', ')
@@ -21,7 +22,7 @@ export function TakenList({ taken, nameOf, canDelete = false }: { taken: TakenWo
       <span><b>{name}</b> {words}</span>
       <span className={styles.takenActions}>
         <Button variant="secondary" size="sm" aria-label={`Put back ${label}`} onClick={() => putBack(entry.id)}>Put back</Button>
-        {canDelete && <Button variant="ghost" size="sm" aria-label={`Delete ${label}`} onClick={() => void window.crumbs.deleteTaken(entry.id).catch(failed)}>Delete</Button>}
+        {canDelete && <Button variant="ghost" size="sm" aria-label={`Delete ${label}`} onClick={() => void afterSaving(() => window.crumbs.deleteTaken(entry.id)).catch(failed)}>Delete</Button>}
       </span>
     </li>
   })}</ul>
@@ -29,7 +30,7 @@ export function TakenList({ taken, nameOf, canDelete = false }: { taken: TakenWo
 
 function nameHere({ kind, isReplaced }: TakenWords): string {
   const name = kind === 'board' || kind === 'style' ? 'Name' : takenKinds[kind]
-  return isReplaced ? `${name} you typed` : name
+  return isReplaced ? `Earlier ${name.toLowerCase()}` : name
 }
 
 export function TakenOff({ ownerId }: { ownerId: string }) {
@@ -44,7 +45,7 @@ export function TakenOff({ ownerId }: { ownerId: string }) {
   if (found.ownerId !== ownerId || !found.taken.length) return null
   return <div className={styles.unfinished} role="status">
     {found.taken.every(({ isReplaced }) => isReplaced)
-      ? <p><b>What you typed waits here,</b> as you put other words back in its place. It is not shared.</p>
+      ? <p><b>Earlier words wait here,</b> as you put other words back in their place. They are not shared.</p>
       : <p><b>Crumbs took words off here,</b> as they may mention a part you hid in a picture. They are not shared.</p>}
     <div className={styles.noticeWords}><TakenList taken={found.taken} nameOf={nameHere} canDelete /></div>
   </div>

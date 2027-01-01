@@ -220,7 +220,12 @@ export type SaveInput = {
   | { kind: 'music'; title: string; artist: string; url?: string; artworkUrl?: string }
 )
 
-export type ItemPatch = Partial<Pick<Item, 'title' | 'note' | 'tags' | 'isPrivate'>>
+export interface TagChange {
+  add?: string[]
+  remove?: string[]
+}
+
+export type ItemPatch = Partial<Pick<Item, 'title' | 'note' | 'tags' | 'isPrivate'>> & { tagChange?: TagChange }
 
 export interface Settings {
   aiEnabled: boolean

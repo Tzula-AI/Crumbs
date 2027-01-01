@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { DelayedSave, holdUnsaved, saveUnfinished } from '@/app/unsaved'
+import { afterSaving, DelayedSave, holdUnsaved, keepUntilSaved, saveUnfinished } from '@/app/unsaved'
 
 class Field {
   blur = vi.fn()
@@ -62,4 +62,39 @@ test('closing leaves the field being typed in, so it saves the way it does on bl
   vi.stubGlobal('document', { activeElement: field })
   await saveUnfinished()
   expect(field.blur).toHaveBeenCalledTimes(1)
+})
+
+test('a change waits for what was typed and for saves under way, and changes keep their order', async () => {
+  const order: string[] = []
+  const title = Promise.withResolvers<void>()
+  const saving = new DelayedSave(500)
+  saving.later(() => order.push('note'))
+  void keepUntilSaved(title.promise.then(() => order.push('title')))
+  const putBack = afterSaving(async () => order.push('put back'))
+  const closed = afterSaving(async () => order.push('OK'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(order).toEqual(['note'])
+  title.resolve()
+  await Promise.all([putBack, closed])
+  expect(order).toEqual(['note', 'title', 'put back', 'OK'])
+})
+
+test('a change does not run while typing can not be saved, and the typing is tried again', async () => {
+  const change = vi.fn(async () => undefined)
+  const save = vi.fn(async () => undefined as void).mockRejectedValueOnce(new Error('disk full')).mockRejectedValueOnce(new Error('disk full'))
+  const saving = new DelayedSave(500)
+  saving.later(save)
+  await vi.advanceTimersByTimeAsync(500)
+  await expect(afterSaving(change)).rejects.toThrow('could not be saved')
+  expect(change).not.toHaveBeenCalled()
+  await afterSaving(change)
+  expect([save.mock.calls.length, change.mock.calls.length]).toEqual([3, 1])
+})
+
+test('typing that can not be saved holds nothing up once its page is left', async () => {
+  const saving = new DelayedSave(500)
+  saving.later(async () => { throw new Error('gone') })
+  saving.finish()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(await saveUnfinished()).toBe(true)
 })

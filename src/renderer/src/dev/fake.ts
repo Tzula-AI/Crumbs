@@ -454,8 +454,8 @@ const api: CrumbsApi = {
     }
     return saved
   },
-  async update(id, patch) {
-    items = items.map(item => item.id === id ? { ...item, ...patch, ...(patch.isPrivate ? { ai: 'off' as const } : {}) } : item)
+  async update(id, { tagChange: { add = [], remove = [] } = {}, ...patch }) {
+    items = items.map(item => item.id === id ? { ...item, tags: [...new Set([...item.tags, ...add])].filter(tag => !remove.includes(tag)), ...patch, ...(patch.isPrivate ? { ai: 'off' as const } : {}) } : item)
     changed()
     return find(id)!
   },

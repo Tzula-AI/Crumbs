@@ -130,6 +130,20 @@ test('a title or name the person typed since waits when the old one is put back,
   expect(counted('taken_words')).toBe(0)
 })
 
+test('a tag added or taken off changes only that tag, also right after others are put back', async () => {
+  await start()
+  const [id, lamp] = [await savePicture(), await savePicture('Lamp', clean)]
+  await engine.update(lamp, { tags: ['work', 'garden'] })
+  await rewrite(lamp, { addTags: ['zebrafish'] })
+  await hide(id)
+  const [waiting] = engine.takenOff(lamp)
+  engine.putBackTaken(waiting.id)
+  await engine.update(lamp, { tagChange: { remove: ['garden'] } })
+  expect((await engine.update(lamp, { tagChange: { add: ['Spring', 'work'] } })).tags).toEqual(['work', 'zebrafish', 'spring'])
+  await hide(await savePicture())
+  expect((await engine.get(lamp))!.tags).toEqual(['work', 'zebrafish', 'spring'])
+})
+
 test('on the hidden picture itself a typed title waits beside the notice, one by AI just goes', async () => {
   await start()
   const [typed, untouched] = [await savePicture(), await savePicture()]
