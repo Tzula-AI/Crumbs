@@ -378,6 +378,42 @@ try {
     assert.equal((await get(id)).image, image)
   })
 
+  await step('the copy that is still on the clipboard is covered too, and another copy is left alone', async () => {
+    const { id } = await drawPage({ title: 'Copied before' })
+    await library.evaluate((wanted) => window.crumbs.copyItem(wanted), id)
+    assert.equal(await showsSecret(await copied()), true)
+    await openMarkup(id)
+    await coverSecret()
+    await done()
+    assert.equal(await showsSecret(await copied()), false)
+    await app.evaluate(({ clipboard }) => clipboard.writeText('mine'))
+    await openMarkup(id)
+    await library.keyboard.press('x')
+    await drag([0.05, 0.05], [0.2, 0.2])
+    await done()
+    assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'mine')
+  })
+
+  await step('a part of a very large picture is covered in good time', async () => {
+    const id = await library.evaluate(async () => {
+      const canvas = new OffscreenCanvas(10_000, 10_000)
+      const pen = canvas.getContext('2d')
+      pen.fillStyle = '#ff00ff'
+      pen.fillRect(0, 0, 10_000, 10_000)
+      const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())
+      return (await window.crumbs.save({ kind: 'image', title: 'Huge', bytes })).id
+    })
+    await openMarkup(id)
+    await library.keyboard.press('x')
+    await drag([0.02, 0.02], [0.97, 0.97])
+    const started = performance.now()
+    await done()
+    const took = Math.round(performance.now() - started)
+    console.log(`    saved in ${took} ms`)
+    assert.ok(took < 20_000, `${took}`)
+    assert.equal((await get(id)).hidesPart, true)
+  })
+
   await step('a slow AI answer about the open picture changes nothing', async () => {
     slow = Promise.withResolvers()
     asked.length = 0
