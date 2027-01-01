@@ -404,8 +404,9 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     },
     takenOff: (ownerId) => takenFrom(db, ownerId),
     putBackTaken(takenId) {
-      hiding.putBack(takenId)
+      const typedInstead = hiding.putBack(takenId)
       changes.report()
+      return typedInstead
     },
     deleteTaken(takenId) {
       removeTaken(db, takenId)

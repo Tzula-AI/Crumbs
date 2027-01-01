@@ -504,7 +504,7 @@ const api: CrumbsApi = {
   async finishMarking() {},
   async closeHideNotice() {},
   async takenOff() { return [] },
-  async putBackTaken() {},
+  async putBackTaken() { return '' },
   async deleteTaken() {},
   async copyWithComments() {},
   async retryAi(id) {

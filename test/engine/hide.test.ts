@@ -8,21 +8,13 @@ import { LibraryDesk } from '../../src/main/connect/agent-desk'
 import type { Engine, EngineOptions } from '../../src/main/engine/contract'
 import { AgentPost } from '../../src/main/send-to-agent'
 import { FakeReader } from './fake-reader'
+import { block, clean, covered, open, secretWord, told } from './hidden-pictures'
 import { eventually, exampleAi, fakeAi, fakePng, settled, testSpace, titles, withoutHiding, withoutTakenWords, type FakeAi, type TestSpace } from './helpers'
 
-const secretWord = /zebrafish/i
 const secretColor = /#ff0000|\bred\b/i
-const open = fakePng(40, 30, [[255, 0, 0], [255, 0, 0], [20, 60, 220]])
-const covered = fakePng(40, 30, [[0, 0, 0], [0, 0, 0], [20, 60, 220]])
 const coveredMore = fakePng(40, 30, [[0, 0, 0], [0, 0, 0], [0, 0, 0]])
-const clean = fakePng(40, 30, [[90, 200, 90]])
-const block = (x = 4, id = 'h'): Mark => ({ id, color: 'black', kind: 'hide', area: { x, y: 5, width: 12, height: 9 } })
 const arrow: Mark = { id: 'a', color: 'blue', kind: 'arrow', from: { x: 1, y: 2 }, to: { x: 30, y: 20 }, line: 2, head: 12 }
 const card: ComponentDetails = { name: 'Zebrafish card', html: '<b>zebrafish</b>', css: '.zebrafish{}', svg: '', fonts: [{ family: 'Zebrafish Sans', weight: '400', sizePx: 12 }], spacing: [] } as unknown as ComponentDetails
-
-const told = (content: unknown) => (JSON.stringify(content).includes(Buffer.from(open).toString('base64'))
-  ? { title: 'Zebrafish invoice', summary: 'A zebrafish on a red page.', tags: ['zebrafish', 'red'], readable_text: 'ZEBRAFISH 42' }
-  : { title: 'Plain page', summary: 'A page with a covered part.', tags: ['page'], readable_text: 'Total' })
 
 let space: TestSpace
 let engine: Engine
@@ -478,65 +470,6 @@ test('the notice is the same after a restart, with the boards the person put the
   await restart()
   expect((await engine.get(id))!.hideNotice).toEqual(before)
   expect(before!.groups.map(({ name }) => name)).toEqual(['My own board'])
-})
-
-test.each<[string, (id: string) => Promise<unknown>]>([
-  ['is deleted for good', (id) => engine.deleteForever([id])],
-  ['goes when the bin is emptied', () => engine.emptyBin()],
-  ['leaves the bin by itself after 30 days', async () => {
-    await engine.close()
-    const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
-    db.exec(`UPDATE items SET binned_at = binned_at - ${31 * 24 * 60 * 60 * 1000} WHERE binned_at IS NOT NULL`)
-    db.close()
-    await start()
-  }]
-])('words taken off other things are kept, and not shared, when the hidden picture %s', async (_, goes) => {
-  await start()
-  const [id, lamp, chair] = [await savePicture(), await savePicture('Lamp', clean), await savePicture('Chair', clean)]
-  await rewrite(lamp, { note: 'Goes with the zebrafish' })
-  await engine.update(lamp, { note: 'Goes with the zebrafish, ask Bo' })
-  await rewrite(chair, { addTags: ['zebrafish'] })
-  await engine.changeForAgent('Codex', { do: 'add', kind: 'board', name: 'Zebrafish board', ids: [chair], mayCreate: true })
-  await engine.changeForAgent('Codex', { do: 'add', kind: 'style', name: 'Zebrafish style', ids: [chair], mayCreate: true })
-  await hide(id)
-  engine.finishMarking(id)
-  await settled(engine, id)
-  await engine.moveToBin([id])
-  await goes(id)
-  expect(counted('items')).toBe(2)
-  const [[board], [style]] = [await engine.boards(), await engine.styles()]
-  expect([board.name, style.name]).toEqual(['Board', 'Style'])
-  const shared = [await engine.getShared(lamp), await engine.getShared(chair), await engine.findShared({}), await engine.boards(), await engine.stylesForAgents()]
-  expect(JSON.stringify(shared)).not.toMatch(secretWord)
-  expect(everythingStored()).not.toMatch(secretWord)
-  const off = [lamp, chair, board.id, style.id].map((owner) => engine.takenOff(owner))
-  expect(off.map((taken) => taken.map(({ kind, words }) => [kind, ...words]))).toEqual([
-    [['note', 'Goes with the zebrafish, ask Bo']], [['tags', 'zebrafish']], [['board', 'Zebrafish board']], [['style', 'Zebrafish style']]
-  ])
-  for (const [{ id: takenId }] of [off[0], off[2]]) engine.putBackTaken(takenId)
-  for (const [{ id: takenId }] of [off[1], off[3]]) engine.deleteTaken(takenId)
-  expect(await engine.get(lamp)).toMatchObject({ title: 'Lamp', note: 'Goes with the zebrafish, ask Bo' })
-  expect((await engine.boards())[0].name).toBe('Zebrafish board')
-  expect((await engine.styles())[0].name).toBe('Style')
-  expect(counted('taken_words')).toBe(0)
-})
-
-test('the other thing shows the words taken off it until the person answers there or on the hidden picture', async () => {
-  await start()
-  const [id, lamp, chair] = [await savePicture(), await savePicture('Lamp', clean), await savePicture('Chair', clean)]
-  for (const other of [lamp, chair]) await rewrite(other, { note: 'Goes with the zebrafish' })
-  await rewrite(id, { note: 'A zebrafish' })
-  await engine.update(id, { note: 'A zebrafish for Bo' })
-  await hide(id)
-  expect(engine.takenOff(id)).toEqual([])
-  const [words] = engine.takenOff(lamp)
-  expect(words).toMatchObject({ kind: 'note', words: ['Goes with the zebrafish'], ownerId: lamp, ownerName: 'Lamp' })
-  engine.putBackTaken(words.id)
-  expect(engine.takenOff(lamp)).toEqual([])
-  expect((await engine.get(id))!.hideNotice).toMatchObject({ items: [{ id: lamp, title: 'Lamp' }], taken: [{ ownerId: id }, { ownerId: chair }] })
-  engine.closeHideNotice(id)
-  expect(engine.takenOff(chair)).toEqual([])
-  expect(counted('taken_words')).toBe(0)
 })
 
 test('words that are still to be seen in the covered picture are not named as common ones', async () => {

@@ -10,6 +10,9 @@ export const takenKinds: Record<TakenWords['kind'], string> = { title: 'Title', 
 export function TakenList({ taken, nameOf, canDelete = false }: { taken: TakenWords[]; nameOf(words: TakenWords): string; canDelete?: boolean }) {
   const { toast } = useToastStack()
   const failed = (error: unknown) => toast({ type: 'error', title: 'Could not save your change', description: problemText(error) })
+  const putBack = (id: string) => void window.crumbs.putBackTaken(id).then(typedInstead => {
+    if (typedInstead && !canDelete) toast({ title: 'What you typed is kept', description: `“${typedInstead}” waits where it was, not shared. Put it back or delete it there.` })
+  }, failed)
   return <ul className={styles.taken}>{taken.map(entry => {
     const words = entry.words.join(', ')
     const name = nameOf(entry)
@@ -17,11 +20,16 @@ export function TakenList({ taken, nameOf, canDelete = false }: { taken: TakenWo
     return <li key={entry.id}>
       <span><b>{name}</b> {words}</span>
       <span className={styles.takenActions}>
-        <Button variant="secondary" size="sm" aria-label={`Put back ${label}`} onClick={() => void window.crumbs.putBackTaken(entry.id).catch(failed)}>Put back</Button>
+        <Button variant="secondary" size="sm" aria-label={`Put back ${label}`} onClick={() => putBack(entry.id)}>Put back</Button>
         {canDelete && <Button variant="ghost" size="sm" aria-label={`Delete ${label}`} onClick={() => void window.crumbs.deleteTaken(entry.id).catch(failed)}>Delete</Button>}
       </span>
     </li>
   })}</ul>
+}
+
+function nameHere({ kind, isReplaced }: TakenWords): string {
+  const name = kind === 'board' || kind === 'style' ? 'Name' : takenKinds[kind]
+  return isReplaced ? `${name} you typed` : name
 }
 
 export function TakenOff({ ownerId }: { ownerId: string }) {
@@ -35,7 +43,9 @@ export function TakenOff({ ownerId }: { ownerId: string }) {
   }, [ownerId])
   if (found.ownerId !== ownerId || !found.taken.length) return null
   return <div className={styles.unfinished} role="status">
-    <p><b>Crumbs took words off here,</b> as they may mention a part you hid in a picture. They are not shared.</p>
-    <div className={styles.noticeWords}><TakenList taken={found.taken} nameOf={({ kind }) => kind === 'board' || kind === 'style' ? 'Name' : takenKinds[kind]} canDelete /></div>
+    {found.taken.every(({ isReplaced }) => isReplaced)
+      ? <p><b>What you typed waits here,</b> as you put other words back in its place. It is not shared.</p>
+      : <p><b>Crumbs took words off here,</b> as they may mention a part you hid in a picture. They are not shared.</p>}
+    <div className={styles.noticeWords}><TakenList taken={found.taken} nameOf={nameHere} canDelete /></div>
   </div>
 }

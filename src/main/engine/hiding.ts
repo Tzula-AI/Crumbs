@@ -6,12 +6,12 @@ import type { AgentChanges } from './agent-changes'
 import type { WordsOfItem } from './chat/changes'
 import type { Chats } from './chat/chats'
 import { transaction } from './database'
-import { makeNamesPlain, markName } from './groupnames'
+import { makeNamesPlain, markName, nameWriterOf } from './groupnames'
 import { storedNotice, type StoredNotice } from './hidenotice'
 import type { ItemRow, Library } from './library'
 import { ForgottenWords } from './sharedwords'
 import type { Styles } from './styles'
-import { addTaken, groupTables, removeTaken, takenFor, takenWith } from './takenwords'
+import { addTaken, groupTables, removeTaken, replaced, takenFor, takenWith } from './takenwords'
 
 interface HidingParts {
   db: DatabaseSync
@@ -59,13 +59,15 @@ export class Hiding {
     })
   }
 
-  putBack(takenId: string): void {
+  putBack(takenId: string): string {
     const { db, library } = this.parts
     const found = takenWith(db, takenId)
-    if (!found) return
+    if (!found) return ''
     const { kind, words, ownerId, hiddenId } = found
-    transaction(db, () => {
+    return transaction(db, () => {
+      const typedInstead = this.typedNow(found)
       removeTaken(db, takenId)
+      if (typedInstead) addTaken(db, replaced, { id: randomUUID(), ownerId, kind, words: [typedInstead] })
       if (kind === 'board' || kind === 'style') {
         db.prepare(`UPDATE ${groupTables[kind]} SET name = ? WHERE id = ?`).run(words[0], ownerId)
         markName(db, groupTables[kind], ownerId, 'person', [])
@@ -74,12 +76,21 @@ export class Hiding {
         library.applyChanges(owner.seq, { ...withWords(owner, { kind, words }), text_version: owner.text_version + 1 })
       }
       const hidden = library.row(hiddenId)
-      if (!hidden?.hide_notice || ownerId === hiddenId) return
+      if (!hidden?.hide_notice || ownerId === hiddenId) return typedInstead
       const notice = storedNotice(hidden)
       if (kind === 'board' || kind === 'style') notice.groups.push({ kind, id: ownerId })
       else if (!notice.items.includes(ownerId)) notice.items.push(ownerId)
       library.applyChanges(hidden.seq, { hide_notice: noticeWith(notice) })
+      return typedInstead
     })
+  }
+
+  private typedNow({ kind, words, ownerId, ownerName }: TakenWords): string {
+    const { db, library } = this.parts
+    if (ownerName === words[0]) return ''
+    if (kind === 'board' || kind === 'style') return nameWriterOf(db, groupTables[kind], ownerId).name_by === 'ai' ? '' : ownerName
+    const row = kind === 'title' ? library.row(ownerId) : null
+    return row?.title_edited && row.title_by !== 'ai' ? row.title : ''
   }
 
   private withoutWords(row: ItemRow, earlier: StoredNotice): Partial<ItemRow> {

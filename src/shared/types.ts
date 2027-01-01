@@ -70,6 +70,7 @@ export interface TakenWords {
   words: string[]
   ownerId: string
   ownerName: string
+  isReplaced: boolean
 }
 
 export interface HideNotice {
@@ -355,7 +356,7 @@ export interface CrumbsApi extends UpdatesApi {
   finishMarking(id: string): Promise<void>
   closeHideNotice(id: string): Promise<void>
   takenOff(ownerId: string): Promise<TakenWords[]>
-  putBackTaken(takenId: string): Promise<void>
+  putBackTaken(takenId: string): Promise<string>
   deleteTaken(takenId: string): Promise<void>
   copyWithComments(id: string, page: number, png: Uint8Array): Promise<void>
   setMarksUnsaved(isUnsaved: boolean): void

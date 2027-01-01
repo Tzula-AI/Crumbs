@@ -2,12 +2,11 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron } from 'playwright'
-import { openAgent } from './agent-client.mjs'
+import { askBridge, openAgent } from './agent-client.mjs'
 import { openPrivateDesktop } from './private-desktop.mjs'
 
 const shots = join(import.meta.dirname, 'shots', 'hide')
@@ -166,33 +165,7 @@ const copied = () => app.evaluate(async ({ clipboard }) => {
 
 const connectAgent = () => openAgent(userData, env)
 
-async function askAsExtension(question) {
-  const { socket: path } = JSON.parse(await readFile(join(userData, 'bridge', 'place.json'), 'utf8'))
-  const socket = connect(path)
-  const send = (message) => {
-    const body = Buffer.from(JSON.stringify(message))
-    const length = Buffer.alloc(4)
-    length.writeUInt32LE(body.length)
-    socket.write(Buffer.concat([length, body]))
-  }
-  let held = Buffer.alloc(0)
-  const answers = new Map()
-  socket.on('data', (bytes) => {
-    held = Buffer.concat([held, bytes])
-    while (held.length >= 4 && held.length >= 4 + held.readUInt32LE()) {
-      const end = 4 + held.readUInt32LE()
-      const message = JSON.parse(held.subarray(4, end))
-      if ('ok' in message) answers.set(message.id, message.value)
-      held = held.subarray(end)
-    }
-  })
-  send({ id: 1, ask: 'hello', with: { role: 'extension', browser: 'Test', canReadPages: false } })
-  await until('the extension let in', () => answers.has(1))
-  send({ id: 2, ask: question })
-  await until('the answer', () => answers.has(2))
-  socket.end()
-  return answers.get(2)
-}
+const askAsExtension = (question) => askBridge(userData, question, until)
 
 async function everyWayOut(id, page = 0) {
   const ways = {}
@@ -744,12 +717,20 @@ try {
     assert.equal(await get(id), null)
     const line = library.getByRole('status').filter({ hasText: 'Crumbs took words off here' })
     const { boardIds: [boardId], styleIds: [styleId] } = await get(lamp.id)
+    await library.evaluate(([board, name]) => window.crumbs.renameBoard(board, name), [boardId, 'Garden ideas'])
     for (const [kind, hash] of [['board', `#/board/${boardId}`], ['style', `#/style/${styleId}`]]) {
       await library.evaluate((place) => { location.hash = place }, hash)
       await line.getByText(`Zebrafish ${kind}s`).waitFor()
       await sleep(300)
       await library.screenshot({ path: join(shots, `taken-${kind}.png`) })
       await line.getByRole('button', { name: kind === 'board' ? /^Put back/ : /^Delete/ }).click()
+      if (kind === 'board') {
+        const typed = library.getByRole('status').filter({ hasText: 'What you typed waits here' })
+        await typed.getByText('Garden ideas').waitFor()
+        await sleep(300)
+        await library.screenshot({ path: join(shots, 'typed-waits.png') })
+        await typed.getByRole('button', { name: 'Delete name you typed Garden ideas' }).click()
+      }
       await line.waitFor({ state: 'detached' })
     }
     assert.ok((await library.evaluate(() => window.crumbs.boards())).some(({ name }) => name === 'Zebrafish boards'))

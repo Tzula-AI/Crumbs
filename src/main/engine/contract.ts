@@ -24,7 +24,7 @@ export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   finishMarking(id: string): void
   closeHideNotice(id: string): void
   takenOff(ownerId: string): TakenWords[]
-  putBackTaken(takenId: string): void
+  putBackTaken(takenId: string): string
   deleteTaken(takenId: string): void
   timesMarked(): number
   findShared(query: Query): Promise<QueryResult>
