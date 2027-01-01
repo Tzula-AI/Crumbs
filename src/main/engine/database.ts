@@ -268,34 +268,37 @@ export const migrations = [
   `
   ALTER TABLE items ADD COLUMN hides_part INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE items ADD COLUMN is_being_marked INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE items ADD COLUMN has_hide_notice INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE items ADD COLUMN title_ai TEXT NOT NULL DEFAULT '[]';
-  ALTER TABLE items ADD COLUMN note_ai TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE items ADD COLUMN hide_notice TEXT NOT NULL DEFAULT '';
+  ALTER TABLE items ADD COLUMN title_by TEXT NOT NULL DEFAULT 'unknown';
+  ALTER TABLE items ADD COLUMN note_by TEXT NOT NULL DEFAULT 'unknown';
   ALTER TABLE items ADD COLUMN own_tags TEXT NOT NULL DEFAULT '[]';
-  ALTER TABLE boards ADD COLUMN name_ai INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE items ADD COLUMN unsure_tags TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE items ADD COLUMN agent_tags TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE boards ADD COLUMN name_by TEXT NOT NULL DEFAULT 'unknown';
   ALTER TABLE boards ADD COLUMN name_sources TEXT NOT NULL DEFAULT '[]';
-  ALTER TABLE styles ADD COLUMN name_ai INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE styles ADD COLUMN name_by TEXT NOT NULL DEFAULT 'unknown';
   ALTER TABLE styles ADD COLUMN name_sources TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE styles ADD COLUMN description_ai INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE chat_messages ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0;
   CREATE TEMP TABLE written AS
     SELECT change.value AS change FROM chat_messages, json_each(changes) AS change UNION ALL SELECT change FROM agent_changes;
-  CREATE TEMP TABLE written_edits AS
-    SELECT edit.value ->> '$.itemId' AS item_id, edit.value ->> '$.after.title' AS title, edit.value ->> '$.after.note' AS note
-      FROM written, json_each(change, '$.edits') AS edit
-    UNION ALL SELECT change ->> '$.itemId', change ->> '$.title', change ->> '$.note' FROM written WHERE change ->> '$.what' = 'saved';
-  UPDATE items SET own_tags = tags WHERE tags_edited = 1;
-  UPDATE items SET title_ai = '[[0,9007199254740991]]' WHERE title_edited = 1 AND (id, title) IN (SELECT item_id, title FROM written_edits);
-  UPDATE items SET note_ai = '[[0,9007199254740991]]' WHERE note <> '' AND (id, note) IN (SELECT item_id, note FROM written_edits);
+  CREATE TEMP TABLE written_words AS
+    SELECT change ->> '$.itemId' AS item_id, change ->> '$.title' AS title, change ->> '$.note' AS note, 'ai' AS title_by, 'ai' AS note_by
+      FROM written WHERE change ->> '$.what' = 'saved'
+    UNION ALL SELECT edit.value ->> '$.itemId', edit.value ->> '$.after.title', edit.value ->> '$.after.note', 'mixed', iif(edit.value ->> '$.before.note' = '', 'ai', 'mixed')
+      FROM written, json_each(change, '$.edits') AS edit;
+  UPDATE items SET unsure_tags = tags WHERE tags_edited = 1;
+  UPDATE items SET title_by = iif(title_edited, coalesce((SELECT max(w.title_by) FROM written_words AS w WHERE item_id = id AND w.title = items.title), 'unknown'), 'ai');
+  UPDATE items SET note_by = iif(note = '', 'person', coalesce((SELECT max(w.note_by) FROM written_words AS w WHERE item_id = id AND w.note = items.note), 'unknown'));
   CREATE TEMP TABLE written_names AS
     SELECT change ->> '$.group.id' AS id, change ->> '$.group.name' AS name FROM written
       WHERE change ->> '$.what' = 'renamed' OR (change ->> '$.what' = 'added' AND change ->> '$.isNew');
-  UPDATE boards SET name_ai = 1 WHERE (id, name) IN (SELECT id, name FROM written_names);
-  UPDATE styles SET name_ai = 1 WHERE (id, name) IN (SELECT id, name FROM written_names) OR (suggested_name <> '' AND name = suggested_name);
+  UPDATE boards SET name_by = 'ai' WHERE (id, name) IN (SELECT id, name FROM written_names);
+  UPDATE styles SET name_by = 'ai' WHERE (id, name) IN (SELECT id, name FROM written_names) OR (suggested_name <> '' AND name = suggested_name);
   UPDATE styles SET description_ai = 1 WHERE suggested_description <> '' AND description = suggested_description;
   UPDATE styles SET name_sources = named_from;
   DROP TABLE written_names;
-  DROP TABLE written_edits;
+  DROP TABLE written_words;
   DROP TABLE written;
   `
 ]

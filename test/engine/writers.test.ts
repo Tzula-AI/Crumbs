@@ -1,41 +1,35 @@
 import { expect, test } from 'vitest'
-import { allByAi, isAnotherText, noneByAi, ownPart, rewritten, type Writer } from '../../src/main/engine/writers'
+import { tellingWords, writtenBy, type Writer, type WrittenBy } from '../../src/main/engine/writers'
 
-function written(...steps: [writer: Writer, text: string][]): string {
-  let [text, ai] = ['', noneByAi]
-  for (const [writer, next] of steps) [text, ai] = [next, rewritten(text, ai, next, writer)]
-  return ownPart(text, ai)
+function written(...steps: [writer: Writer, text: string][]): WrittenBy {
+  let [text, by]: [string, WrittenBy] = ['', 'person']
+  for (const [writer, next] of steps) [text, by] = [next, writtenBy(text, by, next, writer)]
+  return by
 }
 
-test.each<[string, [Writer, string][], string]>([
-  ['all by AI', [['ai', 'The card says zebra']], ''],
-  ['all by the person', [['person', 'Ask Bo']], 'Ask Bo'],
-  ['the person adds behind', [['ai', 'It says zebra'], ['person', 'It says zebra and Bo knows']], 'and Bo knows'],
-  ['the person writes in the middle', [['ai', 'It says zebra'], ['person', 'It really says zebra']], 'really'],
-  ['the person types against a word of AI', [['ai', 'Zebrafish'], ['person', 'Zebrafish!'], ['person', 'Zebrafishes! ok']], 'ok'],
-  ['the person deletes a word letter by letter', [['ai', 'Zebrafish now'], ['person', 'Zebrafis now'], ['person', 'Zebrafi now'], ['person', 'Zebra now']], ''],
-  ['the person starts over', [['ai', 'It says zebra'], ['person', ''], ['person', 'It is mine']], 'It is mine'],
-  ['AI adds to the words of the person', [['person', 'Ask Bo'], ['ai', 'Ask Bo\n\nzebra inside']], 'Ask Bo'],
-  ['AI keeps a phrase of the person', [['person', 'Call Bo about the lamp'], ['ai', 'zebra: call Bo about the lamp today']], 'Bo about the lamp'],
-  ['AI writes something else with the same small words', [['person', 'The one from Bo'], ['ai', 'The zebra from Bo']], ''],
-  ['AI writes the same again', [['person', 'Ask Bo'], ['ai', 'Ask Bo']], 'Ask Bo'],
-  ['the person types a word AI had used and removed', [['ai', 'zebra'], ['ai', 'horse'], ['person', 'horse zebra']], 'zebra']
-])('%s', (_name, steps, own) => expect(written(...steps)).toBe(own))
-
-test('a very long note is still split between its writers', () => {
-  const long = Array.from({ length: 4500 }, (_, at) => `w${at}`).join(' ')
-  const ai = rewritten('', noneByAi, long, 'ai')
-  const changed = `mine ${long.replace('w10 ', 'between ').replace('w4400 ', 'end ')} last`
-  expect(ownPart(changed, rewritten(long, ai, changed, 'person'))).toMatch(/^mine\s+between\s+end\s+last$/)
+test.each<[string, [Writer, string][], WrittenBy]>([
+  ['only the person', [['person', 'Ask Bo'], ['person', 'Ask Bo first']], 'person'],
+  ['only AI', [['ai', 'A zebrafish'], ['ai', 'Two zebrafish']], 'ai'],
+  ['AI after the person', [['person', 'Buy paint'], ['ai', 'A zebrafish']], 'mixed'],
+  ['a word of AI corrected', [['ai', 'A TEAPOT'], ['person', 'Teapots']], 'mixed'],
+  ['more after the words of AI', [['ai', 'A zebrafish'], ['person', 'A zebrafish, paid']], 'mixed'],
+  ['all other words by the person', [['ai', 'A zebrafish'], ['person', 'A letter from Bo']], 'person'],
+  ['mixed, then all other words by the person', [['person', 'Buy paint'], ['ai', 'Buy zebrafish'], ['person', 'Letter from Bo']], 'person'],
+  ['one word of AI among those of the person', [['ai', 'A zebrafish on a page'], ['person', 'Ask Bo about the zebrafish']], 'person'],
+  ['words of AI cut short', [['ai', 'A card that shows one zebrafish'], ['person', 'one zebrafish']], 'mixed'],
+  ['emptied, then AI', [['person', 'Ask Bo'], ['person', ''], ['ai', 'A zebrafish']], 'ai']
+])('who wrote a text: %s', (_, steps, by) => {
+  expect(written(...steps)).toBe(by)
 })
 
-test('everything by AI means everything, however long', () => {
-  expect(ownPart('a'.repeat(5000), allByAi)).toBe('')
-  expect(ownPart('mine', noneByAi)).toBe('mine')
+test('words of an unknown writer stay unknown when the person adds to them', () => {
+  expect(writtenBy('Ask Bo', 'unknown', 'Ask Bo first', 'person')).toBe('unknown')
+  expect(writtenBy('Ask Bo', 'unknown', 'Ask Bo first', 'ai')).toBe('mixed')
 })
 
-test('a title is another one when half of the old words or more are gone', () => {
-  expect(isAnotherText('Zebrafish invoice', 'Zebrafish invoice, paid')).toBe(false)
-  expect(isAnotherText('Order page', 'Order list')).toBe(true)
-  expect(isAnotherText('Order 4200 for Maya', 'Order page mine')).toBe(true)
+test('texts share a word when it tells something, in any form and script', () => {
+  const known = tellingWords('The page of Maya Brandt, card 5544, 東京の写真')
+  const sharesWord = (text: string) => [...tellingWords(text)].some((word) => known.has(word))
+  for (const text of ['BRANDT board', 'brandts', 'for_maya', '5544', '東京']) expect(sharesWord(text), text).toBe(true)
+  for (const text of ['The page of my own', 'Kitchen', 'New board', '']) expect(sharesWord(text), text).toBe(false)
 })

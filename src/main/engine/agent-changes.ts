@@ -2,13 +2,12 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AgentActivity, ChatSubject, Item, Placement, SaveInput } from '@shared/types'
 import type { Boards } from './boards'
-import { sentence, things, withoutOldWords, type ChangeRecord, type Forgotten, type LibraryChanges } from './chat/changes'
+import { sentence, things, type ChangeRecord, type Forgotten, type LibraryChanges } from './chat/changes'
 import type { Overview } from './chat/overview'
 import type { AgentChange, AgentChangeDone } from './contract'
 import { transaction } from './database'
 import type { Library, NewItem } from './library'
 import type { Styles } from './styles'
-import { allByAi } from './writers'
 
 type Saved = { what: 'saved'; itemId: string; title: string; note: string; tags: string }
 type Binned = { what: 'binned'; itemIds: string[]; binnedAt: number }
@@ -46,7 +45,7 @@ export class AgentChanges {
     if (item.is_private) throw new Error('Agents can only save shared items.')
     return transaction(db, () => {
       if (input.boardId && !overview.boards().some(({ id }) => id === input.boardId)) throw new Error('This board is not available.')
-      const { id, title, note, tags } = library.insert({ ...item, title_ai: allByAi, note_ai: allByAi })
+      const { id, title, note, tags } = library.insert({ ...item, title_by: 'ai', note_by: 'ai' })
       if (input.boardId) boards.add(input.boardId, [id])
       const changeId = this.record(agent, { what: 'saved', itemId: id, title, note, tags })
       return { item: library.item(id)!, changeId }
@@ -103,9 +102,9 @@ export class AgentChanges {
 
   forgetWords(gone: Forgotten): void {
     this.rewrite((change) => {
-      if (change.what === 'saved') return change.itemId === gone.itemId ? null : change
+      if (change.what === 'saved') return gone.items.has(change.itemId) ? null : change
       if (change.what === 'binned') return change
-      const clean = withoutOldWords(change, gone)
+      const clean = this.parts.changes.withoutWords(change, gone)
       if (clean.what === 'renamed' && clean.before === clean.group.name) return null
       if (clean.what !== 'edited') return { ...change, ...clean }
       const edits = clean.edits.filter(({ before }) => Object.keys(before).length)

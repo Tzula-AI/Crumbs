@@ -1,14 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Size } from '@shared/capture'
 import { commentsIn, type Mark } from '@shared/marks'
-import type { AiState, ChatSubject, HexColor, Item, ItemPatch, ItemType } from '@shared/types'
+import type { AiState, HexColor, HideNotice, Item, ItemPatch, ItemType } from '@shared/types'
 import { transaction } from './database'
 import { componentOf, detailWords } from './details'
 import type { FileType } from './filetypes'
+import { noticeOf } from './hidenotice'
 import { finishedPicture, Markups, type MarkupRow } from './markups'
 import { mimeByExt, type MediaExt, type Picture, type StoredFiles, type StoredPicture } from './media'
 import { normalizeTags } from './text'
-import { allByAi, isAnotherText, noneByAi, rewritten, type Writer } from './writers'
+import { writtenBy, type Writer, type WrittenBy } from './writers'
 
 export type PageState = 'none' | 'pending' | 'read' | 'failed'
 
@@ -52,15 +53,17 @@ export interface ItemRow {
   spoken_text: string
   hides_part: 0 | 1
   is_being_marked: 0 | 1
-  has_hide_notice: 0 | 1
-  title_ai: string
-  note_ai: string
+  hide_notice: string
+  title_by: WrittenBy
+  note_by: WrittenBy
   own_tags: string
+  unsure_tags: string
+  agent_tags: string
 }
 
 type GivenField =
   | 'id' | 'type' | 'title' | 'title_edited' | 'note' | 'url' | 'source' | 'artist' | 'artwork_url' | 'ai' | 'ai_error' | 'page'
-  | 'file_name' | 'duration_ms' | 'waveform' | 'component' | 'is_private' | 'created_at' | 'title_ai' | 'note_ai'
+  | 'file_name' | 'duration_ms' | 'waveform' | 'component' | 'is_private' | 'created_at' | 'title_by' | 'note_by'
 
 export type NewItem = Pick<ItemRow, GivenField> & {
   picture: Picture | null
@@ -77,7 +80,7 @@ interface PageRow {
   height: number
 }
 
-export type Written = Pick<ItemRow, 'title_edited' | 'title_ai' | 'note_ai' | 'tags_edited' | 'own_tags'>
+export type Written = Pick<ItemRow, 'title_edited' | 'title_by' | 'note_by' | 'tags_edited' | 'own_tags' | 'unsure_tags' | 'agent_tags'>
 
 type ItemChanges = Partial<Omit<ItemRow, 'seq' | 'id' | 'created_at'>>
 
@@ -122,7 +125,7 @@ export class Library {
   }
 
   closeHideNotice(id: string): void {
-    this.db.prepare('UPDATE items SET has_hide_notice = 0 WHERE id = ?').run(id)
+    this.db.prepare(`UPDATE items SET hide_notice = '' WHERE id = ?`).run(id)
   }
 
   timesHiddenIn(id: string): number {
@@ -217,12 +220,11 @@ export class Library {
     const fileTexts = this.db
       .prepare('SELECT item_seq, substr(text, 1, ?) AS text FROM file_texts WHERE item_seq IN (SELECT value FROM json_each(?))')
       .all(maxShownFileText, wanted) as { item_seq: number; text: string }[]
-    const noticeNames = new Map(rows.filter((row) => row.has_hide_notice).map(({ seq }) => [seq, this.ownNamesAround(seq)]))
     const fileTextBySeq = new Map(fileTexts.map(({ item_seq, text }) => [item_seq, text]))
     const rowBySeq = new Map(rows.map((row) => [row.seq, row]))
     return seqs.flatMap((seq) => {
       const row = rowBySeq.get(seq)
-      return row ? [toItem(row, boards.get(seq) ?? [], styles.get(seq) ?? [], pages.get(seq) ?? [], markups.get(seq) ?? [], fileTextBySeq.get(seq) ?? '', noticeNames.get(seq) ?? [])] : []
+      return row ? [toItem(row, boards.get(seq) ?? [], styles.get(seq) ?? [], pages.get(seq) ?? [], markups.get(seq) ?? [], fileTextBySeq.get(seq) ?? '', noticeOf(this.db, row))] : []
     })
   }
 
@@ -248,16 +250,16 @@ export class Library {
     const changes: ItemChanges = {}
     if (typeof patch.title === 'string') {
       const title = patch.title.trim().slice(0, 300)
-      if (title && title !== row.title) Object.assign(changes, { title, title_edited: 1, title_ai: titleByAi(row, title, writer) })
+      if (title && title !== row.title) Object.assign(changes, { title, title_edited: 1, title_by: writtenBy(row.title, row.title_edited ? row.title_by : 'ai', title, writer) })
     }
     if (typeof patch.note === 'string' && patch.note !== row.note) {
-      Object.assign(changes, { note: patch.note, note_ai: rewritten(row.note, row.note_ai, patch.note, writer) })
+      Object.assign(changes, { note: patch.note, note_by: writtenBy(row.note, row.note_by, patch.note, writer) })
     }
     if (Array.isArray(patch.tags)) {
       const tags = normalizeTags(patch.tags)
-      const [before, own] = [row.tags, row.own_tags].map((list) => new Set(JSON.parse(list) as string[]))
-      const own_tags = JSON.stringify(tags.filter((tag) => own.has(tag) || (writer === 'person' && !before.has(tag))))
-      if (JSON.stringify(tags) !== row.tags) Object.assign(changes, { tags: JSON.stringify(tags), tags_edited: 1, own_tags })
+      const before = new Set(JSON.parse(row.tags) as string[])
+      const addedBy = (list: string, by: Writer) => JSON.stringify(tags.filter((tag) => (before.has(tag) ? (JSON.parse(list) as string[]).includes(tag) : writer === by)))
+      if (JSON.stringify(tags) !== row.tags) Object.assign(changes, { tags: JSON.stringify(tags), tags_edited: 1, own_tags: addedBy(row.own_tags, 'person'), agent_tags: addedBy(row.agent_tags, 'ai') })
     }
     if (Object.keys(changes).length) changes.text_version = row.text_version + 1
     if (typeof patch.isPrivate === 'boolean' && patch.isPrivate !== Boolean(row.is_private)) {
@@ -273,9 +275,12 @@ export class Library {
   putBack(id: string, { title, note, tags }: Pick<ItemPatch, 'title' | 'note' | 'tags'>, was: Partial<Written>): void {
     const row = this.visibleRow(id)
     this.change(row.seq, {
-      ...(title !== undefined && { title, title_edited: was.title_edited ?? 1, title_ai: was.title_ai ?? noneByAi }),
-      ...(note !== undefined && { note, note_ai: was.note_ai ?? noneByAi }),
-      ...(tags !== undefined && { tags: JSON.stringify(tags), tags_edited: was.tags_edited ?? 1, own_tags: was.own_tags ?? JSON.stringify(tags) }),
+      ...(title !== undefined && { title, title_edited: was.title_edited ?? 1, title_by: was.title_by ?? 'unknown' }),
+      ...(note !== undefined && { note, note_by: was.note_by ?? 'unknown' }),
+      ...(tags !== undefined && {
+        tags: JSON.stringify(tags), tags_edited: was.tags_edited ?? 1, own_tags: was.own_tags ?? '[]', agent_tags: was.agent_tags ?? '[]',
+        unsure_tags: was.unsure_tags ?? (was.own_tags ? '[]' : JSON.stringify(tags))
+      }),
       text_version: row.text_version + 1
     })
   }
@@ -478,15 +483,6 @@ export class Library {
     )
   }
 
-  private ownNamesAround(seq: number): ChatSubject[] {
-    return this.db
-      .prepare(
-        `SELECT 'board' AS kind, id, name FROM boards JOIN placements ON board_id = id WHERE item_seq = ? AND name_ai = 0
-         UNION ALL SELECT 'style', id, name FROM styles JOIN style_items ON style_id = id WHERE item_seq = ? AND name_ai = 0`
-      )
-      .all(seq, seq) as unknown as ChatSubject[]
-  }
-
   private firstSeq(sql: string, values: string[]): number | null {
     return (this.db.prepare(sql).get(...values) as { seq: number } | undefined)?.seq ?? null
   }
@@ -559,17 +555,12 @@ export class Library {
   }
 }
 
-function titleByAi(row: ItemRow, title: string, writer: Writer): string {
-  if (writer === 'person' && isAnotherText(row.title, title)) return noneByAi
-  return rewritten(row.title, row.title_edited ? row.title_ai : allByAi, title, writer)
-}
-
 function addressOf(kind: 'item' | 'thumb', id: string, page: number, markup: MarkupRow | null | undefined): string {
   const facts = [...(page ? [`page=${page}`] : []), ...(markup?.shown_key ? [`v=${markup.shown_key}`] : [])].join('&')
   return `media://${kind}/${id}${facts && `?${facts}`}`
 }
 
-function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: PageRow[], markups: MarkupRow[], fileText: string, namesAround: ChatSubject[]): Item {
+function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: PageRow[], markups: MarkupRow[], fileText: string, hideNotice: HideNotice | null): Item {
   const markupOf = (key: string) => markups.find(({ picture }) => picture === key)
   const pictures = [{ page: 0, key: '', width: row.width, height: row.height }, ...pages]
   return {
@@ -611,9 +602,7 @@ function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: Pag
     isPrivate: row.is_private === 1,
     hidesPart: row.hides_part === 1,
     isBeingMarked: row.is_being_marked === 1,
-    hideNotice: row.has_hide_notice
-      ? { title: row.title_edited ? row.title : '', note: row.note, tags: JSON.parse(row.own_tags) as string[], groups: namesAround }
-      : null,
+    hideNotice,
     binnedAt: row.binned_at
   }
 }

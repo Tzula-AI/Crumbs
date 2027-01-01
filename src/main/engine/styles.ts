@@ -138,13 +138,13 @@ export class Styles {
     return this.style(id)!
   }
 
-  update(id: string, patch: { name?: string; description?: string }): Style {
+  update(id: string, patch: { name?: string; description?: string }, writer: Writer = 'person'): Style {
     const style = this.requireStyle(id)
     const name = patch.name === undefined ? style.name : cleanName(patch.name)
     const description = patch.description === undefined ? style.description : shorten(patch.description, 500)
     const { db } = this.parts
     db.prepare('UPDATE styles SET name = ?, description = ? WHERE id = ?').run(name, description, id)
-    if (name !== style.name) markName(db, 'styles', id, 'person', [])
+    if (name !== style.name) markName(db, 'styles', id, writer, this.itemIds(id))
     if (description !== style.description) db.prepare('UPDATE styles SET description_ai = 0 WHERE id = ?').run(id)
     return this.style(id)!
   }
@@ -154,8 +154,7 @@ export class Styles {
   }
 
   rename(id: string, name: string, writer: Writer): void {
-    this.update(id, { name })
-    markName(this.parts.db, 'styles', id, writer, this.itemIds(id))
+    this.update(id, { name }, writer)
   }
 
   nameOf(id: string): string | undefined {
@@ -204,7 +203,7 @@ export class Styles {
     this.parts.db
       .prepare('UPDATE styles SET description = ?, description_ai = ?, suggested_name = ?, suggested_description = ?, named_from = ? WHERE id = ?')
       .run(chosen, chosen === description ? 1 : 0, name, description, JSON.stringify(namedFrom), style.id)
-    if (style.name === name) markName(this.parts.db, 'styles', style.id, 'ai', namedFrom)
+    markName(this.parts.db, 'styles', style.id, style.name === name ? 'ai' : 'person', namedFrom)
     this.close(suggestionId, 'accepted')
     return this.style(style.id)!
   }

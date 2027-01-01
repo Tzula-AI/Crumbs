@@ -57,9 +57,15 @@ const restart = async () => {
 function everythingStored(): string {
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'), { readOnly: true })
   const tables = ['items', 'picture_texts', 'views', 'index_work', 'agent_changes', 'styles', 'style_suggestions', 'chat_messages']
-  const rows = tables.map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all().map((row) => ({ ...row, component: '', text: table === 'chat_messages' ? '' : row.text }))])
+  const rows = tables.map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all().map((row) => ({ ...row, component: '', hide_notice: '', text: table === 'chat_messages' ? '' : row.text }))])
   db.close()
   return JSON.stringify(rows)
+}
+
+const taken = async (id: string) => (await engine.get(id))!.hideNotice!.taken.map(({ kind, words }) => [kind, ...words])
+const putBackAll = async (id: string) => {
+  for (const words of (await engine.get(id))!.hideNotice!.taken) engine.putBackHidden(id, words.id)
+  return (await engine.get(id))!
 }
 
 const counted = (sql: string) => {
@@ -321,32 +327,125 @@ test('of tags by AI and by the person only those of the person stay', async () =
   expect((await hideQuietly(id)).tags).toEqual(['work', 'later'])
 })
 
-test('in a note of two writers the words of the person stay', async () => {
+test.each<[string, (id: string) => Promise<unknown>, string[][]]>([
+  ['an agent adds a word to a title of the person', async (id) => {
+    await engine.update(id, { title: 'Kitchen idea' })
+    await rewrite(id, { title: 'Kitchen zebrafish idea' })
+  }, [['title', 'Kitchen zebrafish idea']]],
+  ['the person corrects a word of AI', (id) => engine.update(id, { title: 'Zebrafishes invoice' }), [['title', 'Zebrafishes invoice']]],
+  ['an agent writes over a note of the person', async (id) => {
+    await engine.update(id, { note: 'Buy paint' })
+    await rewrite(id, { note: 'Buy zebrafish' })
+  }, [['note', 'Buy zebrafish']]],
+  ['the person adds to a note of an agent', async (id) => {
+    await rewrite(id, { note: 'The card says zebrafish' })
+    await engine.update(id, { note: 'The card says zebrafish. Call Bo' })
+  }, [['note', 'The card says zebrafish. Call Bo']]]
+])('words of two writers are taken off and can be put back, also after a restart: %s', async (_, write, expected) => {
   await start()
-  const [added, continued, replaced] = [await savePicture(), await savePicture(), await savePicture()]
-  await rewrite(added, { note: 'The card says zebrafish' })
-  for (const note of ['The card says zebrafish.', 'The card says zebrafish. Call', 'Ask Bo first\n\nThe card says zebrafish. Call them']) await engine.update(added, { note })
-  await engine.update(continued, { note: 'Ask Bo' })
-  await rewrite(continued, { note: 'Ask Bo\n\nIt is a zebrafish' })
-  await engine.update(replaced, { note: 'The one from Bo' })
-  const change = await rewrite(replaced, { note: 'The zebrafish from Bo' })
-  expect((await hideQuietly(added)).note).toBe('Ask Bo first\n\nCall them')
-  expect((await hideQuietly(continued)).note).toBe('Ask Bo')
-  expect((await hideQuietly(replaced)).note).toBe('')
-  await engine.undoForAgent(change!.changeId).catch(() => undefined)
-  engine.finishMarking(replaced)
-  await settled(engine, replaced)
-  await engine.undoAgentChange(change!.changeId)
-  expect((await engine.get(replaced))!.note).toBe('The one from Bo')
+  const id = await savePicture()
+  await write(id)
+  const before = (await engine.get(id))!
+  await hide(id)
+  expect(everythingStored()).not.toMatch(secretWord)
+  const out = await everyWayOut(id)
+  expect(out.words).not.toMatch(/zebrafish|kitchen|buy|call bo/i)
+  await restart()
+  await settled(engine, id)
+  expect(await taken(id)).toEqual(expected)
+  await hideAgain(id)
+  expect(await taken(id)).toEqual(expected)
+  const back = await putBackAll(id)
+  expect(back[expected[0][0] as 'title' | 'note']).toBe(before[expected[0][0] as 'title' | 'note'])
+  expect(back.hideNotice).toMatchObject({ taken: [], [expected[0][0]]: expected[0][1] })
+  expect(await hideAgain(id)).toMatchObject({ [expected[0][0]]: expected[0][1], hideNotice: { taken: [] } })
 })
 
-test('a title the person changed a little loses the words of AI, a new one stays', async () => {
+test('a title the person wrote anew stays, and words that are not wanted back are deleted', async () => {
   await start()
-  const [changed, own] = [await savePicture(), await savePicture()]
-  await engine.update(changed, { title: 'Zebrafish invoice, paid by Bo' })
-  await engine.update(own, { title: 'Invoice of Bo' })
-  expect((await hideQuietly(changed)).title).toBe('paid by Bo')
-  expect((await hideQuietly(own)).title).toBe('Invoice of Bo')
+  const [own, mixed] = [await savePicture(), await savePicture()]
+  await engine.update(own, { title: 'Letter from Bo' })
+  expect(await hideQuietly(own)).toMatchObject({ title: 'Letter from Bo', hideNotice: { title: 'Letter from Bo', taken: [] } })
+  await engine.update(mixed, { title: 'Zebrafish invoice from Bo' })
+  await hide(mixed)
+  expect(counted("items WHERE hide_notice LIKE '%Zebrafish%'")).toBe(1)
+  await engine.update(mixed, { note: 'Mine' })
+  engine.closeHideNotice(mixed)
+  expect(counted("items WHERE hide_notice <> ''")).toBe(1)
+  expect(await engine.get(mixed)).toMatchObject({ note: 'Mine', hideNotice: null })
+})
+
+test('a note put back goes before what the person wrote since', async () => {
+  await start()
+  const id = await savePicture()
+  await rewrite(id, { note: 'A zebrafish' })
+  await engine.update(id, { note: 'A zebrafish for Bo' })
+  await hide(id)
+  await engine.update(id, { note: 'Later' })
+  expect((await putBackAll(id)).note).toBe('A zebrafish for Bo\n\nLater')
+})
+
+test('words chat or an agent wrote on other items go from there and can be put back, and words the person typed there are told', async () => {
+  await start()
+  const [id, noted, tagged, typed, plain] = [await savePicture(), await savePicture('Lamp', clean), await savePicture('Chair', clean), await savePicture('Rug', clean), await savePicture(undefined, clean)]
+  await rewrite(noted, { note: 'Goes with the zebrafish' })
+  await rewrite(tagged, { title: 'Zebrafish chair', addTags: ['zebrafish', 'oak'] })
+  await engine.update(typed, { note: 'My zebrafish note' })
+  await rewrite(plain, { note: 'An oak lamp' })
+  await hide(id)
+  const notice = (await engine.get(id))!.hideNotice!
+  expect(notice.taken.map(({ kind, words, ownerId }) => [ownerId, kind, ...words])).toEqual([
+    [noted, 'note', 'Goes with the zebrafish'], [tagged, 'title', 'Zebrafish chair'], [tagged, 'tags', 'zebrafish']
+  ])
+  expect(notice.taken[0].ownerName).toBe('Lamp')
+  expect(notice.items).toEqual([{ id: typed, title: 'Rug' }])
+  expect(JSON.stringify([await engine.getShared(noted), await engine.getShared(tagged), await engine.getShared(id)])).not.toMatch(secretWord)
+  expect(counted("shared_words WHERE shared_words MATCH 'zebrafish'")).toBe(1)
+  expect(await engine.get(typed)).toMatchObject({ title: 'Rug', note: 'My zebrafish note' })
+  expect((await engine.get(plain))!.note).toBe('An oak lamp')
+  await settled(engine, tagged)
+  expect((await engine.get(tagged))!.title).toBe('Plain page')
+  await restart()
+  await putBackAll(id)
+  expect((await engine.get(noted))!.note).toBe('Goes with the zebrafish')
+  expect(await engine.get(tagged)).toMatchObject({ title: 'Zebrafish chair', tags: expect.arrayContaining(['zebrafish', 'oak']) })
+})
+
+test('a word many other pictures show tells nothing, so words on other items with it stay', async () => {
+  await start()
+  const id = await savePicture()
+  const others = []
+  for (let index = 0; index < 5; index++) others.push(await savePicture(`Other ${index}`, clean))
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  db.prepare("UPDATE items SET summary = 'A red page' WHERE seq > 1").run()
+  db.close()
+  for (const other of others) await rewrite(other, { note: 'A red one' })
+  await rewrite(others[0], { note: 'A red zebrafish' })
+  await hide(id)
+  expect(await taken(id)).toEqual([['note', 'A red zebrafish']])
+  expect((await engine.get(others[1]))!.note).toBe('A red one')
+})
+
+test('a comment on the picture stays, and a link is told when its address has a hidden word', async () => {
+  await start()
+  const [told, other] = [
+    await engine.save({ kind: 'image', bytes: open, pageUrl: 'https://example.com/zebrafish' }), await engine.save({ kind: 'image', bytes: open, pageUrl: 'https://example.com/shop' })
+  ]
+  for (const { id } of [told, other]) await settled(engine, id)
+  await hide(other.id)
+  expect((await engine.get(other.id))!.hideNotice!.link).toBe('')
+  await hide(told.id, [block(), { id: 'c', color: 'red', kind: 'comment', at: { x: 2, y: 2 }, text: 'See zebrafish', size: 4 }])
+  expect(await engine.get(told.id)).toMatchObject({ comments: [{ text: 'See zebrafish' }], hideNotice: { link: 'https://example.com/zebrafish' } })
+})
+
+test('words that wait for an answer stay when the block is taken away', async () => {
+  await start()
+  const id = await savePicture()
+  await engine.update(id, { title: 'Zebrafish invoice from Bo' })
+  await hide(id)
+  await hide(id, [], 1)
+  expect(await taken(id)).toEqual([['title', 'Zebrafish invoice from Bo']])
+  expect((await putBackAll(id)).title).toBe('Zebrafish invoice from Bo')
 })
 
 test('names an agent gave to boards and styles become plain ones, and nothing else about them changes', async () => {
@@ -369,21 +468,47 @@ test('names an agent gave to boards and styles become plain ones, and nothing el
   expect(after.map((board) => [board.id, board.count])).toEqual(before.map((board) => [board.id, board.id === left.id ? 1 : board.count]))
   expect((await engine.styles()).map(({ name, count }) => [name, count])).toEqual([['Style', 2], ['Style 2', 2]])
   expect(everythingStored()).not.toMatch(secretWord)
-  expect((await engine.get(id))!.hideNotice!.groups).toEqual([{ kind: 'board', id: own.id, name: 'Desk' }, { kind: 'board', id: renamed.id, name: 'Work' }])
+  expect((await engine.get(id))!.hideNotice!.groups).toEqual([])
+  expect(await taken(id)).toEqual([['board', 'Zebrafish board'], ['board', 'Left zebrafish board'], ['style', 'Zebrafish style'], ['style', 'Left zebrafish style']])
   await hideAgain(id)
   expect((await engine.boards()).map(({ name }) => name)).toEqual(['Board', 'Board 2', 'Desk', 'Work'])
+  await putBackAll(id)
+  expect((await engine.boards()).map(({ name }) => name)).toEqual(['Zebrafish board', 'Left zebrafish board', 'Desk', 'Work'])
+  expect(own.id).toBe(before[2].id)
+})
+
+test('names made from the picture go from groups it was never on, and names the person typed stay and are told', async () => {
+  await start()
+  const [id, other] = [await savePicture(), await savePicture('Other', clean)]
+  await engine.createBoard('Plans', [other])
+  const typed = await engine.createBoard('Zebrafish of Bo', [other])
+  await engine.createBoard('Garden', [id])
+  await engine.changeForAgent('Codex', { do: 'rename', kind: 'board', name: 'Plans', newName: 'Zebrafish plans' })
+  await engine.changeForAgent('Codex', { do: 'add', kind: 'board', name: 'For zebrafishes', ids: [other], mayCreate: true })
+  await engine.changeForAgent('Codex', { do: 'add', kind: 'board', name: 'Zebrafish red', ids: [id], mayCreate: true })
+  const renamed = (await engine.boards()).at(-1)!
+  await engine.renameBoard(renamed.id, 'Zebrafish red of Bo')
+  await engine.changeForAgent('Codex', { do: 'add', kind: 'style', name: 'Zebrafish look', ids: [other], mayCreate: true })
+  await engine.changeForAgent('Codex', { do: 'add', kind: 'board', name: 'Kitchen', ids: [other], mayCreate: true })
+  await hide(id)
+  expect((await engine.boards()).map(({ name, count }) => [name, count])).toEqual([['Board', 1], ['Zebrafish of Bo', 1], ['Garden', 1], ['Board 2', 1], ['Zebrafish red of Bo', 1], ['Kitchen', 1]])
+  expect((await engine.styles()).map(({ name }) => name)).toEqual(['Style'])
+  expect(await taken(id)).toEqual([['board', 'Zebrafish plans'], ['board', 'For zebrafishes'], ['style', 'Zebrafish look']])
+  await hideAgain(id)
+  expect((await engine.get(id))!.hideNotice!.groups).toEqual([{ kind: 'board', id: typed.id, name: 'Zebrafish of Bo' }, { kind: 'board', id: renamed.id, name: 'Zebrafish red of Bo' }])
+  expect(everythingStored()).not.toMatch(/zebrafish plans|zebrafishes|zebrafish look/i)
 })
 
 test('after hiding the person is told which of their words are still shared, until they close it', async () => {
   await start()
   const [plain, worded] = [await savePicture(), await savePicture()]
   expect((await engine.get(plain))!.hideNotice).toBeNull()
-  expect((await hideQuietly(plain)).hideNotice).toEqual({ title: '', note: '', tags: [], groups: [] })
+  expect((await hideQuietly(plain)).hideNotice).toEqual({ title: '', note: '', tags: [], groups: [], link: '', items: [], taken: [] })
   await engine.update(worded, { title: 'My page', note: 'Ask Bo', tags: ['work'] })
-  expect((await hideQuietly(worded)).hideNotice).toEqual({ title: 'My page', note: 'Ask Bo', tags: ['work'], groups: [] })
+  expect((await hideQuietly(worded)).hideNotice).toEqual({ title: 'My page', note: 'Ask Bo', tags: ['work'], groups: [], link: '', items: [], taken: [] })
   await restart()
   await engine.update(worded, { tags: [] })
-  expect((await engine.get(worded))!.hideNotice).toEqual({ title: 'My page', note: 'Ask Bo', tags: [], groups: [] })
+  expect((await engine.get(worded))!.hideNotice).toEqual({ title: 'My page', note: 'Ask Bo', tags: [], groups: [], link: '', items: [], taken: [] })
   engine.closeHideNotice(worded)
   expect((await engine.get(worded))!.hideNotice).toBeNull()
   await hide(plain, [], 1)
@@ -396,7 +521,7 @@ test('a name made up from the picture goes, a name the person chose stays', asyn
   const [made, chosen] = [await engine.createStyle('Zebrafish red', [id]), await engine.createStyle('My look', [id])]
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
   db.prepare(`UPDATE styles SET description = 'Red zebrafish', suggested_name = 'Zebrafish red', suggested_description = 'Red zebrafish', description_ai = 1, named_from = ?`).run(JSON.stringify([id]))
-  db.prepare('UPDATE styles SET name_ai = 1 WHERE id = ?').run(made.id)
+  db.prepare(`UPDATE styles SET name_by = 'ai' WHERE id = ?`).run(made.id)
   db.prepare(`INSERT INTO style_suggestions (id, name, description, item_seqs, look, state, offered_at) SELECT 'offer', 'Zebrafish red', 'Red', json_array(seq), ?, 'open', 1 FROM items`)
     .run(JSON.stringify({ tags: [['zebrafish', 1]], colors: ['#ff0000'], namedFrom: [id] }))
   db.close()
@@ -501,7 +626,9 @@ test.each([12, 13])('a library from version %i keeps its pictures, marks and wor
   expect(await engine.get(id)).toEqual(before)
   expect((await engine.markup(id, 0)).marks).toEqual(version === 13 ? [arrow] : [])
   await hide(id, [block(), arrow], version === 13 ? 1 : 0)
-  expect(await settled(engine, id)).toMatchObject({ title: 'Plain page', note: 'My note', hidesPart: true })
+  expect(await settled(engine, id)).toMatchObject({ title: 'Plain page', note: '', hidesPart: true })
+  expect(await taken(id)).toEqual([['note', 'My note']])
+  expect((await putBackAll(id)).note).toBe('My note')
 })
 
 test('an older library knows what agents wrote from its records, and tells the person about the rest', async () => {
@@ -519,8 +646,9 @@ test('an older library knows what agents wrote from its records, and tells the p
   await start()
   expect([await engine.get(written), await engine.get(unknown), await engine.boards()]).toEqual(before)
   expect(await hideQuietly(written)).toMatchObject({ title: 'Picture', note: '', hideNotice: { title: '', note: '', groups: [{ id: desk.id }] } })
+  expect(await taken(written)).toEqual([['title', 'Invoice zebrafish'], ['board', 'Zebrafish board']])
   expect((await engine.boards()).map(({ name }) => name)).toEqual(['Board', 'Desk'])
-  expect(await hideQuietly(unknown)).toMatchObject({
-    title: 'Bo and the page', note: 'Ask Bo', tags: ['red', 'work'], hideNotice: { title: 'Bo and the page', note: 'Ask Bo', tags: ['red', 'work'], groups: [{ name: 'Desk' }] }
-  })
+  expect(await hideQuietly(unknown)).toMatchObject({ title: 'Picture', note: '', tags: [], hideNotice: { groups: [{ name: 'Desk' }] } })
+  expect(await taken(unknown)).toEqual([['title', 'Bo and the page'], ['tags', 'red', 'work'], ['note', 'Ask Bo']])
+  expect(await putBackAll(unknown)).toMatchObject({ title: 'Bo and the page', note: 'Ask Bo', tags: ['red', 'work'] })
 })

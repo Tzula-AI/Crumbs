@@ -60,8 +60,26 @@ export interface Item {
   isPrivate: boolean
   hidesPart: boolean
   isBeingMarked: boolean
-  hideNotice: { title: string; note: string; tags: string[]; groups: ChatSubject[] } | null
+  hideNotice: HideNotice | null
   binnedAt: number | null
+}
+
+export interface TakenWords {
+  id: string
+  kind: 'title' | 'tags' | 'note' | ChatSubject['kind']
+  words: string[]
+  ownerId: string
+  ownerName: string
+}
+
+export interface HideNotice {
+  title: string
+  note: string
+  tags: string[]
+  link: string
+  groups: ChatSubject[]
+  items: { id: string; title: string }[]
+  taken: TakenWords[]
 }
 
 export interface Style {
@@ -334,6 +352,7 @@ export interface CrumbsApi extends UpdatesApi {
   startMarking(id: string): Promise<void>
   finishMarking(id: string): Promise<void>
   closeHideNotice(id: string): Promise<void>
+  putBackHidden(id: string, takenId: string): Promise<void>
   copyWithComments(id: string, page: number, png: Uint8Array): Promise<void>
   setMarksUnsaved(isUnsaved: boolean): void
 

@@ -4,7 +4,7 @@ import type { Chat, ChatMessage, ChatSubject } from '@shared/types'
 import { transaction } from '../database'
 import type { Library } from '../library'
 import { shorten } from '../text'
-import { withoutOldWords, type ChangeRecord, type Forgotten, type LibraryChanges } from './changes'
+import { type ChangeRecord, type Forgotten, type LibraryChanges } from './changes'
 import { readableText } from './text'
 
 export interface MessageRow {
@@ -84,13 +84,13 @@ export class ChatStore {
   forget(gone: Forgotten): void {
     const replies = this.db
       .prepare(
-        `SELECT id, text, changes, EXISTS (SELECT 1 FROM json_each(given_ids) WHERE value = ?) AS knewIt FROM chat_messages
+        `SELECT id, text, changes, EXISTS (SELECT 1 FROM json_each(given_ids) WHERE value IN (SELECT value FROM json_each(?))) AS knewIt FROM chat_messages
          WHERE sender = 'crumbs'`
       )
-      .all(gone.itemId) as { id: string; text: string; changes: string; knewIt: 0 | 1 }[]
+      .all(JSON.stringify([...gone.items.keys()])) as { id: string; text: string; changes: string; knewIt: 0 | 1 }[]
     for (const { id, text, changes, knewIt } of replies) {
-      const clean = (JSON.parse(changes) as ChangeRecord[]).map((change) => withoutOldWords(change, gone))
-      const saysName = gone.names.some(({ before, name }) => before !== name && text.toLowerCase().includes(before.toLowerCase()))
+      const clean = (JSON.parse(changes) as ChangeRecord[]).map((change) => this.libraryChanges.withoutWords(change, gone))
+      const saysName = gone.renamed.some(({ before }) => text.toLowerCase().includes(before.toLowerCase()))
       if (knewIt || saysName || JSON.stringify(clean) !== changes) this.changeReply(id, { is_outdated: 1, changes: clean })
     }
   }

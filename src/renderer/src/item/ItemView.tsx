@@ -269,15 +269,15 @@ export function ItemView({ id }: { id: string }) {
     </div>
     <ScrollArea inert={!!markup} className={styles.panel} viewportClassName={styles.details} fade={24}>
       {item && <>
-        {item.hideNotice && !markup && <HideNotice id={item.id} notice={item.hideNotice} />}
+        {item.hideNotice && !markup && <HideNotice item={item} notice={item.hideNotice} />}
         <div data-words="title"><InlineEdit key={item.id} as="h1" variant="title" multiline label="Title" value={item.title} placeholder="Add a title" className={styles.title}
           onSave={title => window.crumbs.update(item.id, { title }).catch(error => { failed(error); throw error })} /></div>
         {item.artist && <p className={styles.source}>{item.artist}</p>}
 
         <div className={styles.actions}>
-          {item.url && <Button variant="secondary" size="sm" onClick={() => void window.crumbs.openUrl(item.url)}>
+          {item.url && <span data-words="link"><Button variant="secondary" size="sm" onClick={() => void window.crumbs.openUrl(item.url)}>
             {service ? <ServiceLogo service={service} /> : <Icon icon={LinkSquare02Icon} />}{item.source ? `Open ${service ? 'in' : 'on'} ${item.source}` : 'Open original page'}
-          </Button>}
+          </Button></span>}
           <Button variant="secondary" size="sm" onClick={event => pickBoard([item], event.currentTarget)}><Icon icon={FolderAddIcon} />Add to board</Button>
           {!item.isPrivate && <Button variant="secondary" size="sm" onClick={() => askAbout({ items: [item] })}><Icon icon={Message01Icon} />Ask about this</Button>}
           {!item.isPrivate && <Button variant="secondary" size="sm" onClick={event => void pickAgent([item.id], event.currentTarget)}><Icon icon={SentIcon} />Send to agent</Button>}

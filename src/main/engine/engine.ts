@@ -299,9 +299,15 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
 
   return {
     query: (query) => retrieval.retrieve(query, callers.person),
-    findShared: (query) => retrieval.retrieve(query, callers.agent),
+    async findShared(query) {
+      const found = await retrieval.retrieve(query, callers.agent)
+      return { ...found, items: found.items.map((item) => ({ ...item, hideNotice: null })) }
+    },
     get: async (id) => library.item(id),
-    getShared: async (id) => library.mayAllLeave([id]) ? library.item(id) : null,
+    async getShared(id) {
+      const item = library.mayAllLeave([id]) ? library.item(id) : null
+      return item && { ...item, hideNotice: null }
+    },
     changeForAgent: async (agent, request) => agentChanges.change(agent, request),
     saveForAgent: (agent, input) => untilClosed(() => save(input, (item) => agentChanges.save(agent, input, item))),
     undoForAgent: async (id) => agentChanges.undo(id, true),
@@ -393,6 +399,10 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     },
     closeHideNotice(id) {
       library.closeHideNotice(id)
+      changes.report()
+    },
+    putBackHidden(id, takenId) {
+      hiding.putBack(id, takenId)
       changes.report()
     },
     timesMarked: () => library.timesMarked,

@@ -10,7 +10,6 @@ import { previewOfFile, readPicture, type MediaStore } from './media'
 import { siteFromAddress } from './page/reader'
 import { drawSwatch, maxSwatchColors } from './swatch'
 import { hostName, parseWebUrl, shorten } from './text'
-import { noneByAi } from './writers'
 
 interface SaveParts<T> {
   now(): number
@@ -20,7 +19,7 @@ interface SaveParts<T> {
   insert(item: NewItem): T
 }
 
-type ItemBasics = Omit<NewItem, 'id' | 'source' | 'is_private' | 'ai' | 'ai_error' | 'title_edited' | 'created_at' | 'title_ai' | 'note_ai'>
+type ItemBasics = Omit<NewItem, 'id' | 'source' | 'is_private' | 'ai' | 'ai_error' | 'title_edited' | 'created_at' | 'title_by' | 'note_by'>
 
 const maxTitle = 200
 const maxWaveformPoints = 1000
@@ -38,8 +37,8 @@ export async function saveItem<T>(input: SaveInput, parts: SaveParts<T>): Promis
       ...basics,
       ...(givenTitle && { title: givenTitle }),
       title_edited: givenTitle ? 1 : 0,
-      title_ai: noneByAi,
-      note_ai: noneByAi,
+      title_by: givenTitle ? 'person' : 'ai',
+      note_by: 'person',
       id,
       created_at: savedAt(input.createdAt, parts.now()),
       source: input.source?.trim() || siteFromAddress(basics.url),

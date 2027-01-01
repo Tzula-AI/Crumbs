@@ -452,6 +452,7 @@ function connectMarkup(): void {
     },
     finishMarking,
     closeHideNotice: (id: string) => engine.closeHideNotice(id),
+    putBackHidden: (id: string, takenId: string) => engine.putBackHidden(id, takenId),
     copyWithComments: (id: string, page: number, png: Uint8Array) => ownCopy.put(Promise.resolve({ id }), () => copyPicture(png), page)
   }
   for (const name of markupMethods) handle(name, answers[name], isLibrary)

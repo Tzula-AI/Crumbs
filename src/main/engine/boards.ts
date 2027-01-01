@@ -50,8 +50,9 @@ export class Boards {
 
   rename(id: string, name: string, writer: Writer = 'person'): void {
     this.requireBoard(id)
-    if (cleanName(name) === this.nameOf(id)) return
-    this.db.prepare('UPDATE boards SET name = ? WHERE id = ?').run(cleanName(name), id)
+    const now = cleanName(name)
+    if (now === this.nameOf(id)) return
+    this.db.prepare('UPDATE boards SET name = ? WHERE id = ?').run(now, id)
     markName(this.db, 'boards', id, writer, this.itemIds(id))
   }
 
