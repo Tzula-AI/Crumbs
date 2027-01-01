@@ -85,6 +85,7 @@ export function ItemView({ id }: { id: string }) {
   const picture = useRef<HTMLElement>(null)
   const back = useRef<HTMLButtonElement>(null)
   const wasMarking = useRef(false)
+  const markedHere = useRef('')
   const { markup } = useRoute()
   const [origin] = useState(() => morph.take(id))
   const entered = useRef(false)
@@ -194,6 +195,7 @@ export function ItemView({ id }: { id: string }) {
   const isMarking = !!markup && item?.id === id
   useEffect(() => {
     if (!isMarking) return
+    markedHere.current = id
     void window.crumbs.startMarking(id)
     return () => void window.crumbs.finishMarking(id)
   }, [isMarking, id])
@@ -294,7 +296,7 @@ export function ItemView({ id }: { id: string }) {
             <Button variant="ghost" size="sm" onClick={() => navigate({ settings: true })}>Open settings</Button>
           </span>
         </div>}
-        {item.isBeingMarked && !markup && <div className={styles.unfinished}>
+        {item.isBeingMarked && !markup && markedHere.current !== id && <div className={styles.unfinished}>
           <p>You did not finish marking this up, so AI and agents cannot see it yet.</p>
           <span className={styles.fixes}>
             <Button variant="secondary" size="sm" onClick={() => navigate({ markup: 'saved' })}>Mark up</Button>

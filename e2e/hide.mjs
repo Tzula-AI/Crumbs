@@ -302,6 +302,10 @@ try {
     for (const name of ['Red', 'Yellow', 'Blue', 'Black']) assert.equal(await tool(name).isDisabled(), true, name)
     await sleep(400)
     await library.screenshot({ path: join(shots, 'hiding.png') })
+    await library.evaluate(() => {
+      window.saidUnfinished = false
+      new MutationObserver(() => { window.saidUnfinished ||= document.body.innerText.includes('You did not finish marking this up') }).observe(document.body, { childList: true, subtree: true })
+    })
     await done()
     await library.getByText('Hidden from now on').waitFor()
     const { image, width, height } = await get(card)
@@ -315,6 +319,8 @@ try {
       return { isBlack: inside.every((value, at) => value === (at % 4 === 3 ? 255 : 0)), isAround: edge.every((value) => value > 200) }
     }, { id: card, image, width, height })
     assert.deepEqual([isBlack, isAround], [true, true])
+    await sleep(500)
+    assert.equal(await library.evaluate(() => window.saidUnfinished), false, 'a finished picture is never called unfinished')
   })
 
   await step('no way out shows it afterwards, not even after a restart', async () => {
@@ -411,7 +417,7 @@ try {
     const took = Math.round(performance.now() - started)
     console.log(`    saved in ${took} ms`)
     assert.ok(took < 20_000, `${took}`)
-    assert.equal((await get(id)).hidesPart, true)
+    assert.equal((await settled(id)).hidesPart, true)
   })
 
   await step('a slow AI answer about the open picture changes nothing', async () => {
