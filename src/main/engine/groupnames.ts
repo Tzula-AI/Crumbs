@@ -31,7 +31,7 @@ export function putNameWriter(db: DatabaseSync, table: Table, id: string, { name
   db.prepare(`UPDATE ${table} SET name_by = ?, name_sources = ? WHERE id = ?`).run(name_by, name_sources, id)
 }
 
-export function makeNamesPlain(db: DatabaseSync, table: Table, item: { seq: number; id: string }, tells: (text: string) => boolean): { renamed: PlainName[]; stillShared: string[] } {
+export function makeNamesPlain(db: DatabaseSync, table: Table, item: { seq: number; id: string }, tells: (text: string) => boolean): { renamed: PlainName[]; stillShared: string[]; left: string[] } {
   const { plain, members, ownText } = kinds[table]
   const isPlain = new RegExp(`^${plain}( \\d+)?$`)
   const groups = db
@@ -43,6 +43,7 @@ export function makeNamesPlain(db: DatabaseSync, table: Table, item: { seq: numb
   const taken = new Set(groups.map(({ name }) => name.toLowerCase()))
   const renamed: PlainName[] = []
   const stillShared: string[] = []
+  const left: string[] = []
   for (const { id, name: before, name_by, own_text, is_around } of groups) {
     const isTelling = tells(before)
     const goes = !isPlain.test(before) && (isTelling ? name_by !== 'person' : name_by === 'ai' && is_around)
@@ -53,7 +54,8 @@ export function makeNamesPlain(db: DatabaseSync, table: Table, item: { seq: numb
       db.prepare(`UPDATE ${table} SET name = ?, name_by = 'ai' WHERE id = ?`).run(name, id)
       renamed.push({ id, before, name })
     }
-    if ((!goes && (isTelling || (name_by === 'unknown' && is_around))) || tells(own_text)) stillShared.push(id)
+    if ((!goes && (isTelling || (name_by !== 'ai' && is_around))) || tells(own_text)) stillShared.push(id)
+    else if (!goes) left.push(before)
   }
-  return { renamed, stillShared }
+  return { renamed, stillShared, left }
 }

@@ -9,8 +9,8 @@ import { transaction } from './database'
 import { makeNamesPlain, markName } from './groupnames'
 import { groupTables, storedNotice, type StoredNotice } from './hidenotice'
 import type { ItemRow, Library } from './library'
+import { ForgottenWords } from './sharedwords'
 import type { Styles } from './styles'
-import { tellingWords } from './writers'
 
 interface HidingParts {
   db: DatabaseSync
@@ -24,10 +24,12 @@ interface HidingParts {
 type Taken = StoredNotice['taken']
 type Tells = (text: string) => boolean
 type ItemWords = Pick<TakenWords, 'kind' | 'words'>
+type OtherRow = Pick<ItemRow, typeof otherFields[number]>
 
+const otherFields = [
+  'seq', 'id', 'type', 'title', 'title_edited', 'title_by', 'note', 'note_by', 'tags', 'own_tags', 'unsure_tags', 'agent_tags', 'file_name', 'is_private', 'ai', 'text_version', 'binned_at'
+] as const
 const learned = ['views', 'index_work', 'embeddings']
-const everydayFrom = 5
-const wholeWordBelow = 4
 const plainTitles: Record<ItemRow['type'], string> = {
   image: 'Picture', component: 'Component', video: 'Video', sound: 'Sound', music: 'Music', colour: 'Colour', link: 'Link', note: 'Note', file: 'File'
 }
@@ -39,11 +41,15 @@ export class Hiding {
     const { db, library, startingAiState } = this.parts
     const hidesPart = library.markups.hidesPart(row.seq)
     const earlier = storedNotice(row)
+    const isRead = (picture === '' && (row.ai === 'ready' || row.summary + row.readable_text !== ''))
+      || db.prepare('SELECT 1 FROM picture_texts WHERE item_seq = ? AND picture = ?').get(row.seq, picture) !== undefined
+    if (isRead) earlier.readPictures.push(picture)
+    if (!earlier.readPictures.includes(picture)) earlier.isUnread = true
     for (const table of learned) db.prepare(`DELETE FROM ${table} WHERE item_seq = ?`).run(row.seq)
     db.prepare('DELETE FROM picture_texts WHERE item_seq = ? AND picture = ?').run(row.seq, picture)
     library.applyChanges(row.seq, {
       hides_part: hidesPart ? 1 : 0,
-      ...(hidesPart ? this.withoutWords(row, earlier) : { hide_notice: earlier.taken.length ? noticeWith({ ...earlier, groups: [], items: [] }) : '' }),
+      ...(hidesPart ? this.withoutWords(row, earlier) : { hide_notice: earlier.taken.length ? noticeWith({ ...storedNotice({ hide_notice: '' }), taken: earlier.taken }) : '' }),
       summary: '',
       readable_text: '',
       local_text: library.pictureWords(row.seq),
@@ -82,7 +88,8 @@ export class Hiding {
     const own = listed(row.own_tags)
     const otherTags = listed(row.tags).filter((tag) => !own.includes(tag))
     const now = { title: keepsTitle ? row.title : plainTitle(row), note: keepsNote ? row.note : '', tags: own }
-    const tells = this.tellsOf(row.seq, [keepsTitle ? '' : row.title, keepsNote ? '' : row.note, ...otherTags, row.summary, row.readable_text, row.local_text])
+    const words = new ForgottenWords(db, row.seq, [keepsTitle ? '' : row.title, keepsNote ? '' : row.note, ...otherTags, row.summary, row.readable_text, row.local_text])
+    const { tells } = words
     const taken: Taken = []
     const take = (ownerId: string, kind: TakenWords['kind'], words: string[]) => taken.push({ id: randomUUID(), kind, words, ownerId })
     if (row.title_edited && !keepsTitle && row.title_by !== 'ai') take('', 'title', [row.title])
@@ -95,6 +102,7 @@ export class Hiding {
       const names = makeNamesPlain(db, groupTables[kind], row, tells)
       for (const { id, before } of names.renamed) take(id, kind, [before])
       for (const id of names.stillShared) if (!groups.some((group) => group.id === id)) groups.push({ kind, id })
+      for (const name of names.left) words.leave(name)
       return names.renamed
     })
     const items = new Map<string, WordsOfItem>([[row.id, { was: wordsIn(row), now }]])
@@ -103,7 +111,10 @@ export class Hiding {
       const gone = agentWords(other, tells)
       for (const { kind, words } of gone) take(other.id, kind, words)
       if (gone.length) items.set(other.id, { was: wordsIn(other), now: this.takeFrom(other, gone) })
-      if (other.binned_at === null && this.typedWords(other, gone).some(tells)) typedOn.add(other.id)
+      if (other.binned_at !== null) continue
+      const { typed, notTyped } = this.wordsLeftOn(other, gone)
+      if (typed.some(tells)) typedOn.add(other.id)
+      for (const text of [...typed.filter((text) => !tells(text)), ...notTyped]) words.leave(text)
     }
     const gone = { items, renamed, tells }
     agentChanges.forgetWords(gone)
@@ -114,37 +125,18 @@ export class Hiding {
       note: now.note, note_by: 'person',
       tags: row.own_tags, tags_edited: 0, unsure_tags: '[]', agent_tags: '[]',
       hide_notice: noticeWith({
+        ...earlier, left: words.left(earlier.left),
         taken: [...earlier.taken, ...taken], groups, items: [...typedOn],
         hasTellingLink: earlier.hasTellingLink || tells(library.rowBySeq(row.seq)!.url)
       })
     }
   }
 
-  private tellsOf(seq: number, texts: readonly string[]): Tells {
-    const forgotten = tellingWords(texts.join(' '))
-    const shownByOthers = this.parts.db.prepare('SELECT count(*) AS count FROM (SELECT 1 FROM shared_words WHERE shared_words MATCH ? AND rowid <> ? LIMIT ?)')
-    const isEveryday = (word: string) => {
-      const { count } = shownByOthers.get(`{summary readable_text} : "${word}"${word.length < wholeWordBelow ? '' : ' *'}`, seq, everydayFrom) as { count: number }
-      return count === everydayFrom
-    }
-    return (text) => [...tellingWords(text)].some((word) => {
-      if (!forgotten.has(word)) return false
-      if (!isEveryday(word)) return true
-      forgotten.delete(word)
-      return false
-    })
+  private otherItems(seq: number): OtherRow[] {
+    return this.parts.db.prepare(`SELECT ${otherFields.join(', ')} FROM items WHERE seq <> ? ORDER BY seq`).all(seq) as unknown as OtherRow[]
   }
 
-  private otherItems(seq: number): ItemRow[] {
-    return this.parts.db
-      .prepare(
-        `SELECT * FROM items WHERE seq <> ? AND (title_edited = 1 OR note <> '' OR own_tags <> '[]' OR unsure_tags <> '[]' OR agent_tags <> '[]'
-           OR seq IN (SELECT item_seq FROM markups)) ORDER BY seq`
-      )
-      .all(seq) as unknown as ItemRow[]
-  }
-
-  private takeFrom(row: ItemRow, gone: readonly ItemWords[]): WordsOfItem['now'] {
+  private takeFrom(row: OtherRow, gone: readonly ItemWords[]): WordsOfItem['now'] {
     const { library, startingAiState } = this.parts
     const kinds = new Set(gone.map(({ kind }) => kind))
     const goneTags = new Set(gone.flatMap(({ kind, words }) => (kind === 'tags' ? words : [])))
@@ -158,20 +150,26 @@ export class Hiding {
     return wordsIn(library.rowBySeq(row.seq)!)
   }
 
-  private typedWords(row: ItemRow, gone: readonly ItemWords[]): string[] {
-    const isTaken = (kind: TakenWords['kind']) => gone.some((words) => words.kind === kind)
-    return [
-      row.title_edited && !isTaken('title') ? row.title : '', isTaken('note') ? '' : row.note,
-      ...listed(row.own_tags), ...listed(row.unsure_tags).filter((tag) => listed(row.tags).includes(tag)), this.parts.library.markups.writtenOn(row.seq)
-    ].filter(Boolean)
+  private wordsLeftOn(row: OtherRow, gone: readonly ItemWords[]): { typed: string[]; notTyped: string[] } {
+    const goneWords = (kind: TakenWords['kind']) => gone.find((words) => words.kind === kind)?.words ?? []
+    const tags = listed(row.tags).filter((tag) => !goneWords('tags').includes(tag))
+    const typedTags = [...listed(row.own_tags), ...listed(row.unsure_tags)]
+    const title = goneWords('title').length ? '' : row.title
+    const note = goneWords('note').length ? '' : row.note
+    const isTyped = (by: ItemRow['note_by']) => by === 'person' || by === 'unknown'
+    const isTypedTitle = row.title_edited === 1 && isTyped(row.title_by)
+    return {
+      typed: [isTypedTitle ? title : '', isTyped(row.note_by) ? note : '', tags.filter((tag) => typedTags.includes(tag)).join(' '), this.parts.library.markups.writtenOn(row.seq)],
+      notTyped: [isTypedTitle ? '' : title, isTyped(row.note_by) ? '' : note, tags.filter((tag) => !typedTags.includes(tag)).join(' ')]
+    }
   }
 }
 
 const listed = (tags: string): string[] => JSON.parse(tags) as string[]
 const noticeWith = (notice: StoredNotice): string => JSON.stringify(notice)
-const wordsIn = ({ title, note, tags }: ItemRow): WordsOfItem['now'] => ({ title, note, tags: listed(tags) })
+const wordsIn = ({ title, note, tags }: OtherRow): WordsOfItem['now'] => ({ title, note, tags: listed(tags) })
 
-function agentWords(row: ItemRow, tells: Tells): ItemWords[] {
+function agentWords(row: OtherRow, tells: Tells): ItemWords[] {
   const isByAgent = (by: ItemRow['note_by']) => by === 'ai' || by === 'mixed'
   const tags = listed(row.agent_tags).filter((tag) => listed(row.tags).includes(tag) && tells(tag))
   return [
@@ -188,6 +186,6 @@ function withWords(row: ItemRow, { kind, words }: ItemWords): Partial<ItemRow> {
   return { note: [words[0], row.note].filter(Boolean).join('\n\n'), note_by: row.note && row.note_by !== 'person' ? 'mixed' : 'person' }
 }
 
-function plainTitle({ type, title, file_name }: ItemRow): string {
+function plainTitle({ type, title, file_name }: OtherRow): string {
   return title === screenshotTitle ? title : file_name || plainTitles[type]
 }

@@ -141,6 +141,11 @@ const drag = async (from, to) => {
   await library.mouse.move(...at(to), { steps: 8 })
   await library.mouse.up()
 }
+const resize = (wide, high) => app.evaluate(({ BrowserWindow }, [width, height]) => {
+  const window = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().includes('library.html'))
+  window.setMinimumSize(400, 400)
+  window.setContentSize(width, height)
+}, [wide, high])
 const coverSecret = async () => {
   await library.keyboard.press('x')
   await drag([0.32, 0.53], [0.715, 0.82])
@@ -557,11 +562,6 @@ try {
       const { tags } = await window.crumbs.get(wanted)
       await window.crumbs.update(wanted, { title: 'Letter from Bo', tags: [...tags, 'work'] })
     }, id)
-    const resize = (wide, high) => app.evaluate(({ BrowserWindow }, [width, height]) => {
-      const window = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().includes('library.html'))
-      window.setMinimumSize(400, 400)
-      window.setContentSize(width, height)
-    }, [wide, high])
     await resize(1000, 700)
     await openMarkup(id)
     await coverSecret()
@@ -660,6 +660,49 @@ try {
     await tool('Done').waitFor()
     await done()
     agent.stop()
+  })
+
+  await step('"Put back" is in sight beside long words and links, at every width', async () => {
+    const long = 'Zebrafish'.repeat(12)
+    const lamp = await drawPage({ title: `Ideas for the new kitchen and the hall that Bo likes, with ${long}` })
+    const { id } = await drawPage({ pageUrl: `https://example.com/a-rather-long-address/with-parts/zebrafish/${long}?from=newsletter&page=2` })
+    await settled(id)
+    const agent = connectAgent()
+    await agent.start()
+    await agent.call('edit_items', { ids: [lamp.id], note: `Goes with the zebrafish https://example.com/${long}` })
+    await agent.call('add_to_group', { kind: 'board', name: `Zebrafish ${long.slice(0, 80)}`, ids: [id], create: true })
+    await agent.call('edit_items', { ids: [id], note: 'The card says zebrafish' })
+    agent.stop()
+    await library.evaluate(async ([wanted, words]) => {
+      await window.crumbs.update(wanted, { note: `The card says zebrafish ${words}` })
+      await window.crumbs.createBoard(`My own ${words}`.slice(0, 90), [wanted])
+    }, [id, long])
+    await openMarkup(id)
+    await coverSecret()
+    await done()
+    const notice = library.getByRole('dialog').getByRole('status').filter({ hasText: 'hidden from now on' })
+    await notice.getByRole('button', { name: /^Put back/ }).nth(2).waitFor()
+    for (const width of [760, 860, 1000, 1440]) {
+      await resize(width, 860)
+      await until(`the window ${width} wide`, () => library.evaluate((wanted) => innerWidth === wanted, width))
+      await sleep(300)
+      await library.screenshot({ path: join(shots, `notice-${width}.png`) })
+      const found = await notice.evaluate((box) => {
+        const outer = box.getBoundingClientRect()
+        const sideways = [box, ...box.querySelectorAll('div, ul, li, span')].filter((part) => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline').map((part) => part.className)
+        const buttons = [...box.querySelectorAll('button')].filter((button) => button.textContent === 'Put back').map((button) => {
+          button.scrollIntoView({ block: 'nearest', inline: 'start' })
+          const { left, right, top, height } = button.getBoundingClientRect()
+          return left >= outer.left && right <= outer.right && right <= innerWidth && button.contains(document.elementFromPoint((left + right) / 2, top + height / 2))
+        })
+        return { sideways, buttons }
+      })
+      assert.deepEqual(found, { sideways: [], buttons: [true, true, true] }, `${width} wide`)
+    }
+    await resize(1280, 820)
+    await notice.getByText('A description in other words may remain.').waitFor()
+    await notice.getByRole('button', { name: 'OK' }).click()
+    await notice.waitFor({ state: 'detached' })
   })
 
   await step('a picture copied with its comments is covered on the clipboard too', async () => {

@@ -80,6 +80,8 @@ export interface HideNotice {
   groups: ChatSubject[]
   items: { id: string; title: string }[]
   taken: TakenWords[]
+  left: { words: string[]; places: number }
+  isUnread: boolean
 }
 
 export interface Style {

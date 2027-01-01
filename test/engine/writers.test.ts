@@ -27,9 +27,9 @@ test('words of an unknown writer stay unknown when the person adds to them', () 
   expect(writtenBy('Ask Bo', 'unknown', 'Ask Bo first', 'ai')).toBe('mixed')
 })
 
-test('texts share a word when it tells something, in any form and script', () => {
-  const known = tellingWords('The page of Maya Brandt, card 5544, 東京の写真')
+test('texts share a word when it tells something, as a whole word in any script', () => {
+  const known = tellingWords('The page of Maya Brandt, card 5544 or 5, 東京の写真')
   const sharesWord = (text: string) => [...tellingWords(text)].some((word) => known.has(word))
-  for (const text of ['BRANDT board', 'brandts', 'for_maya', '5544', '東京']) expect(sharesWord(text), text).toBe(true)
-  for (const text of ['The page of my own', 'Kitchen', 'New board', '']) expect(sharesWord(text), text).toBe(false)
+  for (const text of ['BRANDT board', 'for_maya', '5544', '東京']) expect(sharesWord(text), text).toBe(true)
+  for (const text of ['The page of my own', 'brandts', '5 lamps', 'Kitchen', 'New board', '']) expect(sharesWord(text), text).toBe(false)
 })

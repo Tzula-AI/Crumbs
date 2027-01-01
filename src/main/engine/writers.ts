@@ -8,22 +8,22 @@ const everyday = new Set(
 const words = new Intl.Segmenter(undefined, { granularity: 'word' })
 const startOfWord = 4
 
-function wordsOf(text: string, isLeftOut: (word: string) => boolean = () => false): Set<string> {
+const isOneSign = /^[a-z\d]$/
+
+function wordsOf(text: string): Set<string> {
   const plain = text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')
-  const found = new Set<string>()
-  for (const { segment, isWordLike } of words.segment(plain)) {
-    if (isWordLike && !isLeftOut(segment)) found.add([...segment].slice(0, startOfWord).join(''))
-  }
-  return found
+  return new Set([...words.segment(plain)].filter(({ isWordLike }) => isWordLike).map(({ segment }) => segment))
 }
 
-export const tellingWords = (text: string): Set<string> => wordsOf(text, (word) => everyday.has(word))
+const beginningsIn = (text: string): Set<string> => new Set([...wordsOf(text)].map((word) => [...word].slice(0, startOfWord).join('')))
+
+export const tellingWords = (text: string): Set<string> => new Set([...wordsOf(text)].filter((word) => !everyday.has(word) && !isOneSign.test(word)))
 
 export function writtenBy(before: string, by: WrittenBy, after: string, writer: Writer): WrittenBy {
   if (by === writer) return by
   if (!before.trim()) return writer
   if (writer === 'ai') return 'mixed'
-  const [old, now] = [wordsOf(before), wordsOf(after)]
+  const [old, now] = [beginningsIn(before), beginningsIn(after)]
   const kept = [...now].filter((word) => old.has(word)).length
   return kept * 2 > Math.min(old.size, now.size) ? (by === 'unknown' ? by : 'mixed') : 'person'
 }

@@ -8,6 +8,16 @@ import styles from './ItemView.module.css'
 
 const kinds: Record<TakenWords['kind'], string> = { title: 'Title', tags: 'Tags', note: 'Note', board: 'Board', style: 'Style' }
 
+const mostWordsShown = 3
+
+function leftText({ words, places }: NonNullable<Item['hideNotice']>['left']): string {
+  const shown = words.slice(0, mostWordsShown).map(word => `“${word}”`)
+  const more = words.length - shown.length
+  const parts = more ? [...shown, more === 1 ? '1 more word' : `${more} more words`] : shown
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]
+  return `${list} also ${parts.length > 1 ? 'appear' : 'appears'} in ${places === 1 ? '1 other title, tag, note or board' : `${places} other titles, tags, notes or boards`}.`
+}
+
 function showField(name: string): HTMLElement | null {
   const field = document.querySelector<HTMLElement>(`[data-words="${name}"]`)
   field?.scrollIntoView({ block: 'nearest' })
@@ -20,7 +30,7 @@ const editButton = (name: string) => () => {
   if (edit instanceof HTMLButtonElement) edit.click()
 }
 
-export function HideNotice({ item, notice: { title, tags, note, link, groups, items, taken } }: { item: Item; notice: NonNullable<Item['hideNotice']> }) {
+export function HideNotice({ item, notice: { title, tags, note, link, groups, items, taken, left, isUnread } }: { item: Item; notice: NonNullable<Item['hideNotice']> }) {
   const { id, hidesPart, comments } = item
   const { toast } = useToastStack()
   const words = [
@@ -35,7 +45,8 @@ export function HideNotice({ item, notice: { title, tags, note, link, groups, it
     })),
     ...items.map(other => ({ key: other.id, label: `Your words on “${other.title}”`, open: () => navigate({ item: other.id }) }))
   ]
-  const needsAnswer = words.length > 0 || taken.length > 0
+  const hasList = words.length > 0 || taken.length > 0
+  const needsAnswer = hasList || left.places > 0
   useEffect(() => {
     if (needsAnswer) return
     return () => void window.crumbs.closeHideNotice(id)
@@ -44,7 +55,7 @@ export function HideNotice({ item, notice: { title, tags, note, link, groups, it
 
   return <div className={styles.unfinished} role="status">
     {hidesPart && <p><b>Part of this picture is hidden from now on.</b> Earlier copies may still show it.</p>}
-    {needsAnswer && <div className={styles.noticeWords}>
+    {hasList && <div className={styles.noticeWords}>
       {taken.length > 0 && <>
         <p>Crumbs took these words off, as they may mention the hidden part. Put back any you want to share. OK deletes the rest.</p>
         <ul className={styles.taken}>{taken.map(({ id: takenId, kind, words: old, ownerId, ownerName }) => {
@@ -61,6 +72,10 @@ export function HideNotice({ item, notice: { title, tags, note, link, groups, it
         <div className={styles.stillShared}>{words.map(({ key, label, open }) => <button key={key} type="button" title={label} onClick={open}>{label}</button>)}</div>
       </>}
     </div>}
+    {hidesPart && left.places > 0 && <p>{leftText(left)}</p>}
+    {hidesPart && <p>{isUnread
+      ? 'Crumbs has not read this picture, so it cannot tell whether other titles, notes or boards mention the hidden part.'
+      : 'Crumbs looked for the same words elsewhere. A description in other words may remain.'}</p>}
     <span className={styles.fixes}><Button variant="secondary" size="sm" onClick={() => void window.crumbs.closeHideNotice(id)}>OK</Button></span>
   </div>
 }
