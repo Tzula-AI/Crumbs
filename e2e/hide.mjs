@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron } from 'playwright'
+import { openAgent } from './agent-client.mjs'
 import { openPrivateDesktop } from './private-desktop.mjs'
 
 const shots = join(import.meta.dirname, 'shots', 'hide')
@@ -118,6 +117,12 @@ const drawPage = (extra = {}) => library.evaluate(async (more) => {
   if (more.addTo) return window.crumbs.addPages(more.addTo, [bytes])
   return window.crumbs.save({ kind: more.component ? 'component' : 'image', bytes, component: more.component, title: more.title, pageUrl: more.pageUrl, isPrivate: more.isPrivate })
 }, extra)
+const emptyLibrary = () => library.evaluate(async () => {
+  for (const { id } of await window.crumbs.boards()) await window.crumbs.deleteBoardKeepingItems(id)
+  await window.crumbs.moveToBin((await window.crumbs.query({ limit: 500 })).items.map(({ id }) => id))
+  await window.crumbs.emptyBin()
+})
+const saveColour = (title) => library.evaluate((name) => window.crumbs.save({ kind: 'colour', colors: ['#8fb7a3'], title: name }), title)
 const editor = () => library.getByRole('region', { name: 'Mark up' })
 const tool = (name) => editor().getByRole('button', { name, exact: true })
 const isClosed = () => library.locator('section[aria-label="Mark up"]').waitFor({ state: 'detached' })
@@ -159,30 +164,7 @@ const copied = () => app.evaluate(async ({ clipboard }) => {
   return held?.types.includes('image/png') ? [...new Uint8Array(await (await held.getType('image/png')).arrayBuffer())] : null
 })
 
-function connectAgent() {
-  const child = spawn(join(userData, 'bridge', 'crumbs-agent'), [], { env })
-  const waiting = new Map()
-  let count = 0
-  createInterface({ input: child.stdout }).on('line', (line) => {
-    const message = JSON.parse(line)
-    waiting.get(message.id)?.(message)
-  })
-  const ask = (method, params) => new Promise((answer) => {
-    waiting.set(++count, answer)
-    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: count, method, params })}\n`)
-  })
-  return {
-    stop: () => child.kill(),
-    start: () => ask('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'codex', version: '1' } }),
-    async call(name, args) {
-      const { result } = await ask('tools/call', { name, arguments: args })
-      return {
-        words: result.content.filter(({ type }) => type === 'text').map(({ text }) => text).join('\n'),
-        pictures: result.content.filter(({ type }) => type === 'image').map(({ data }) => Buffer.from(data, 'base64'))
-      }
-    }
-  }
-}
+const connectAgent = () => openAgent(userData, env)
 
 async function askAsExtension(question) {
   const { socket: path } = JSON.parse(await readFile(join(userData, 'bridge', 'place.json'), 'utf8'))
@@ -579,7 +561,7 @@ try {
     await view.getByRole('button', { name: 'Page 1' }).click({ timeout: 3000 })
     await view.getByRole('button', { name: 'Page 2' }).click({ timeout: 3000 })
     const status = view.getByRole('status').filter({ hasText: 'hidden from now on' })
-    assert.deepEqual(await status.getByRole('button').allTextContents(), ['Put back', 'Title “Letter from Bo”', 'Tags “work”', 'Board “Desk of Zebrafish”', 'OK'])
+    assert.deepEqual(await status.getByRole('button').allTextContents(), ['Title “Letter from Bo”', 'Tags “work”', 'Board “Desk of Zebrafish”', 'Put back', 'OK'])
     const note = view.getByRole('textbox', { name: 'Note' })
     assert.equal(await note.inputValue(), '', 'the note of the agent is gone from the field too')
     await note.fill('Mine')
@@ -655,6 +637,7 @@ try {
     assert.match(await library.evaluate(() => document.activeElement.textContent), /^Open/)
     await notice.getByRole('button', { name: 'Put back note on “Lamp”' }).click()
     await until('the note back', async () => (await get(lamp.id)).note === 'Goes with the zebrafish')
+    await notice.getByRole('button', { name: /^Show \d+ more$/ }).click()
     await notice.getByRole('button', { name: 'Your words on “Lamp”' }).waitFor()
     await notice.getByRole('button', { name: 'Comment “see zebrafish”' }).click()
     await tool('Done').waitFor()
@@ -700,9 +683,86 @@ try {
       assert.deepEqual(found, { sideways: [], buttons: [true, true, true] }, `${width} wide`)
     }
     await resize(1280, 820)
-    await notice.getByText('A description in other words may remain.').waitFor()
+    await notice.getByText('Crumbs can only look for words it read from the picture.').waitFor()
     await notice.getByRole('button', { name: 'OK' }).click()
     await notice.waitFor({ state: 'detached' })
+  })
+
+  await step('with a long list both "still shared" and "Put back" are in sight at once', async () => {
+    await emptyLibrary()
+    const { id } = await drawPage()
+    await settled(id)
+    const agent = connectAgent()
+    await agent.start()
+    for (let number = 1; number <= 8; number++) {
+      const other = await saveColour(`Thing ${number}`)
+      await agent.call('edit_items', { ids: [other.id], note: `Number ${number} goes with the zebrafish` })
+      await library.evaluate(([wanted, name]) => window.crumbs.createBoard(name, [wanted]), [id, `Board of Bo ${number}`])
+    }
+    agent.stop()
+    await openMarkup(id)
+    await coverSecret()
+    await done()
+    const notice = library.getByRole('dialog').getByRole('status').filter({ hasText: 'hidden from now on' })
+    await notice.getByRole('button', { name: /^Put back/ }).nth(7).waitFor()
+    for (const [width, height] of [[1000, 860], [760, 860], [1440, 620]]) {
+      await resize(width, height)
+      await until(`the window ${width} wide`, () => library.evaluate((wanted) => innerWidth === wanted, width))
+      await sleep(300)
+      await library.screenshot({ path: join(shots, `long-${width}.png`) })
+      const inSight = (part) => part.evaluate((node) => {
+        const { left, top, width: wide, height: high } = node.getBoundingClientRect()
+        const found = document.elementFromPoint(left + Math.min(wide / 2, 40), top + high / 2)
+        return node === found || node.contains(found)
+      })
+      assert.deepEqual([await inSight(notice.getByText('These words are still shared')), await inSight(notice.getByRole('button', { name: /^Put back/ }).first())], [true, true], `${width} x ${height}`)
+    }
+    await resize(1280, 820)
+    await notice.getByRole('button', { name: 'Show 5 more' }).click()
+    await notice.getByRole('button', { name: 'Board “Board of Bo 8”' }).waitFor()
+    await notice.getByRole('button', { name: 'OK' }).click()
+    await notice.waitFor({ state: 'detached' })
+  })
+
+  await step('another thing shows the words taken off it, also when the hidden picture is deleted for good', async () => {
+    await emptyLibrary()
+    const lamp = await saveColour('Lamp')
+    const { id } = await drawPage()
+    await settled(id)
+    const agent = connectAgent()
+    await agent.start()
+    await agent.call('edit_items', { ids: [lamp.id], note: 'Goes with the zebrafish' })
+    for (const kind of ['board', 'style']) await agent.call('add_to_group', { kind, name: `Zebrafish ${kind}s`, ids: [lamp.id], create: true })
+    await openMarkup(id)
+    await coverSecret()
+    await done()
+    await until('the note taken off', async () => (await get(lamp.id)).note === '')
+    await library.evaluate(async (wanted) => {
+      await window.crumbs.moveToBin([wanted])
+      await window.crumbs.deleteForever([wanted])
+    }, id)
+    assert.equal(await get(id), null)
+    const line = library.getByRole('status').filter({ hasText: 'Crumbs took words off here' })
+    const { boardIds: [boardId], styleIds: [styleId] } = await get(lamp.id)
+    for (const [kind, hash] of [['board', `#/board/${boardId}`], ['style', `#/style/${styleId}`]]) {
+      await library.evaluate((place) => { location.hash = place }, hash)
+      await line.getByText(`Zebrafish ${kind}s`).waitFor()
+      await sleep(300)
+      await library.screenshot({ path: join(shots, `taken-${kind}.png`) })
+      await line.getByRole('button', { name: kind === 'board' ? /^Put back/ : /^Delete/ }).click()
+      await line.waitFor({ state: 'detached' })
+    }
+    assert.ok((await library.evaluate(() => window.crumbs.boards())).some(({ name }) => name === 'Zebrafish boards'))
+    assert.ok(!(await library.evaluate(() => window.crumbs.styles())).some(({ name }) => name === 'Zebrafish styles'))
+    await library.evaluate((wanted) => { location.hash = `#/?item=${wanted}` }, lamp.id)
+    await line.getByText('Goes with the zebrafish').waitFor()
+    await sleep(300)
+    await library.screenshot({ path: join(shots, 'taken-item.png') })
+    assert.doesNotMatch((await agent.call('get', { id: lamp.id })).words, /goes with/i)
+    agent.stop()
+    await line.getByRole('button', { name: 'Put back note Goes with the zebrafish' }).click()
+    await until('the note back', async () => (await get(lamp.id)).note === 'Goes with the zebrafish')
+    await line.waitFor({ state: 'detached' })
   })
 
   await step('a picture copied with its comments is covered on the clipboard too', async () => {

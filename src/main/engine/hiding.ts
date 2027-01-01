@@ -7,10 +7,11 @@ import type { WordsOfItem } from './chat/changes'
 import type { Chats } from './chat/chats'
 import { transaction } from './database'
 import { makeNamesPlain, markName } from './groupnames'
-import { groupTables, storedNotice, type StoredNotice } from './hidenotice'
+import { storedNotice, type StoredNotice } from './hidenotice'
 import type { ItemRow, Library } from './library'
 import { ForgottenWords } from './sharedwords'
 import type { Styles } from './styles'
+import { addTaken, groupTables, removeTaken, takenFor, takenWith } from './takenwords'
 
 interface HidingParts {
   db: DatabaseSync
@@ -21,7 +22,6 @@ interface HidingParts {
   startingAiState(): Pick<ItemRow, 'ai' | 'ai_error'>
 }
 
-type Taken = StoredNotice['taken']
 type Tells = (text: string) => boolean
 type ItemWords = Pick<TakenWords, 'kind' | 'words'>
 type OtherRow = Pick<ItemRow, typeof otherFields[number]>
@@ -49,7 +49,7 @@ export class Hiding {
     db.prepare('DELETE FROM picture_texts WHERE item_seq = ? AND picture = ?').run(row.seq, picture)
     library.applyChanges(row.seq, {
       hides_part: hidesPart ? 1 : 0,
-      ...(hidesPart ? this.withoutWords(row, earlier) : { hide_notice: earlier.taken.length ? noticeWith({ ...storedNotice({ hide_notice: '' }), taken: earlier.taken }) : '' }),
+      ...(hidesPart ? this.withoutWords(row, earlier) : { hide_notice: takenFor(db, row.id).length ? noticeWith(storedNotice({ hide_notice: '' })) : '' }),
       summary: '',
       readable_text: '',
       local_text: library.pictureWords(row.seq),
@@ -59,25 +59,26 @@ export class Hiding {
     })
   }
 
-  putBack(itemId: string, takenId: string): void {
+  putBack(takenId: string): void {
     const { db, library } = this.parts
-    const row = library.visibleRow(itemId)
-    const notice = storedNotice(row)
-    const found = notice.taken.find(({ id }) => id === takenId)
+    const found = takenWith(db, takenId)
     if (!found) return
-    const { kind, words, ownerId } = found
-    notice.taken = notice.taken.filter(({ id }) => id !== takenId)
+    const { kind, words, ownerId, hiddenId } = found
     transaction(db, () => {
+      removeTaken(db, takenId)
       if (kind === 'board' || kind === 'style') {
         db.prepare(`UPDATE ${groupTables[kind]} SET name = ? WHERE id = ?`).run(words[0], ownerId)
         markName(db, groupTables[kind], ownerId, 'person', [])
-        notice.groups.push({ kind, id: ownerId })
       } else {
-        const owner = ownerId ? library.row(ownerId) : row
-        if (owner) library.applyChanges(owner.seq, { ...withWords(owner, { kind, words }), text_version: owner.text_version + 1 })
-        if (ownerId && !notice.items.includes(ownerId)) notice.items.push(ownerId)
+        const owner = library.row(ownerId)!
+        library.applyChanges(owner.seq, { ...withWords(owner, { kind, words }), text_version: owner.text_version + 1 })
       }
-      library.applyChanges(row.seq, { hide_notice: noticeWith(notice) })
+      const hidden = library.row(hiddenId)
+      if (!hidden?.hide_notice || ownerId === hiddenId) return
+      const notice = storedNotice(hidden)
+      if (kind === 'board' || kind === 'style') notice.groups.push({ kind, id: ownerId })
+      else if (!notice.items.includes(ownerId)) notice.items.push(ownerId)
+      library.applyChanges(hidden.seq, { hide_notice: noticeWith(notice) })
     })
   }
 
@@ -90,12 +91,11 @@ export class Hiding {
     const now = { title: keepsTitle ? row.title : plainTitle(row), note: keepsNote ? row.note : '', tags: own }
     const words = new ForgottenWords(db, row.seq, [keepsTitle ? '' : row.title, keepsNote ? '' : row.note, ...otherTags, row.summary, row.readable_text, row.local_text])
     const { tells } = words
-    const taken: Taken = []
-    const take = (ownerId: string, kind: TakenWords['kind'], words: string[]) => taken.push({ id: randomUUID(), kind, words, ownerId })
-    if (row.title_edited && !keepsTitle && row.title_by !== 'ai') take('', 'title', [row.title])
+    const take = (ownerId: string, kind: TakenWords['kind'], taken: string[]) => addTaken(db, row.id, { id: randomUUID(), kind, words: taken, ownerId })
+    if (row.title_edited && !keepsTitle && row.title_by !== 'ai') take(row.id, 'title', [row.title])
     const unsure = otherTags.filter((tag) => listed(row.unsure_tags).includes(tag))
-    if (unsure.length) take('', 'tags', unsure)
-    if (!keepsNote && row.note_by !== 'ai' && row.note.trim()) take('', 'note', [row.note])
+    if (unsure.length) take(row.id, 'tags', unsure)
+    if (!keepsNote && row.note_by !== 'ai' && row.note.trim()) take(row.id, 'note', [row.note])
 
     const groups = [...earlier.groups]
     const renamed = (['board', 'style'] as const).flatMap((kind) => {
@@ -125,8 +125,7 @@ export class Hiding {
       note: now.note, note_by: 'person',
       tags: row.own_tags, tags_edited: 0, unsure_tags: '[]', agent_tags: '[]',
       hide_notice: noticeWith({
-        ...earlier, left: words.left(earlier.left),
-        taken: [...earlier.taken, ...taken], groups, items: [...typedOn],
+        ...earlier, left: words.left(earlier.left), groups, items: [...typedOn],
         hasTellingLink: earlier.hasTellingLink || tells(library.rowBySeq(row.seq)!.url)
       })
     }

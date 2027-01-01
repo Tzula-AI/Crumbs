@@ -80,7 +80,8 @@ export function testSpace(defaults: Partial<EngineOptions> = {}): TestSpace {
   }
 }
 
-export const withoutHiding = 'ALTER TABLE items DROP COLUMN hides_part; ALTER TABLE items DROP COLUMN is_being_marked; ALTER TABLE chat_messages DROP COLUMN is_outdated; '
+export const withoutTakenWords = 'DROP TRIGGER item_gone; DROP TRIGGER board_gone; DROP TRIGGER style_gone; DROP TABLE taken_words;'
+export const withoutHiding = `${withoutTakenWords} ` + 'ALTER TABLE items DROP COLUMN hides_part; ALTER TABLE items DROP COLUMN is_being_marked; ALTER TABLE chat_messages DROP COLUMN is_outdated; '
   + ['hide_notice', 'title_by', 'note_by', 'own_tags', 'unsure_tags', 'agent_tags'].map((name) => `ALTER TABLE items DROP COLUMN ${name};`).join(' ')
   + ['boards', 'styles'].map((table) => ` ALTER TABLE ${table} DROP COLUMN name_by; ALTER TABLE ${table} DROP COLUMN name_sources;`).join('') + ' ALTER TABLE styles DROP COLUMN description_ai;'
 export const withoutSounds = `${withoutHiding} DROP TABLE markups; DROP TABLE sound_parts; ALTER TABLE items DROP COLUMN sound_words; ALTER TABLE items DROP COLUMN spoken_text;`

@@ -503,7 +503,9 @@ const api: CrumbsApi = {
   async startMarking() {},
   async finishMarking() {},
   async closeHideNotice() {},
-  async putBackHidden() {},
+  async takenOff() { return [] },
+  async putBackTaken() {},
+  async deleteTaken() {},
   async copyWithComments() {},
   async retryAi(id) {
     items = items.map(item => item.id === id ? { ...item, ai: 'pending', aiError: '' } : item)

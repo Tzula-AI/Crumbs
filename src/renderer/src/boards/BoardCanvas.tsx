@@ -7,6 +7,7 @@ import { Button } from '@/components/arc/button/button'
 import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import { DelayedSave } from '@/app/unsaved'
 import { InlineEdit } from '@/components/arc/inline-edit/inline-edit'
+import { TakenOff } from '@/item/TakenWords'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
 import { AddButton } from '@/app/AddButton'
@@ -401,6 +402,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         ])}><Icon icon={MoreHorizontalIcon} /></Button></Tooltip>
       </span>
     </header>
+    <div className={styles.takenOff}><TakenOff ownerId={boardId} /></div>
     <div ref={surface} className={styles.surface} tabIndex={-1} role="application" aria-label={`${name} board`}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
       onContextMenu={event => {

@@ -32,6 +32,7 @@ import { MarkupView } from '@/markup/MarkupView'
 import { ComponentDetail } from './ComponentDetail'
 import { FullView } from './FullView'
 import { HideNotice } from './HideNotice'
+import { TakenOff } from './TakenWords'
 import { Palette } from './Palette'
 import { SoundPlayer, VideoPlayer } from './Players'
 import { Tags } from './Tags'
@@ -270,6 +271,7 @@ export function ItemView({ id }: { id: string }) {
     <ScrollArea inert={!!markup} className={styles.panel} viewportClassName={styles.details} fade={24}>
       {item && <>
         {item.hideNotice && !markup && <HideNotice item={item} notice={item.hideNotice} />}
+        <TakenOff ownerId={item.id} />
         <div data-words="title"><InlineEdit key={item.id} as="h1" variant="title" multiline label="Title" value={item.title} placeholder="Add a title" className={styles.title}
           onSave={title => window.crumbs.update(item.id, { title }).catch(error => { failed(error); throw error })} /></div>
         {item.artist && <p className={styles.source}>{item.artist}</p>}

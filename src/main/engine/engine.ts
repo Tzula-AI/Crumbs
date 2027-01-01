@@ -32,6 +32,7 @@ import { saveItem } from './save'
 import { canSignIn, noSignIn, SettingsStore } from './settings'
 import { ChatGptSession } from './signin/session'
 import { SignIn } from './signin/signin'
+import { removeTaken, takenFrom } from './takenwords'
 import { Styles } from './styles'
 import { Vectors } from './vectors'
 
@@ -401,8 +402,13 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
       library.closeHideNotice(id)
       changes.report()
     },
-    putBackHidden(id, takenId) {
-      hiding.putBack(id, takenId)
+    takenOff: (ownerId) => takenFrom(db, ownerId),
+    putBackTaken(takenId) {
+      hiding.putBack(takenId)
+      changes.report()
+    },
+    deleteTaken(takenId) {
+      removeTaken(db, takenId)
       changes.report()
     },
     timesMarked: () => library.timesMarked,

@@ -80,7 +80,7 @@ export interface HideNotice {
   groups: ChatSubject[]
   items: { id: string; title: string }[]
   taken: TakenWords[]
-  left: { words: string[]; places: number }
+  left: { words: string[]; places: number; isPending: boolean }
   isUnread: boolean
 }
 
@@ -354,7 +354,9 @@ export interface CrumbsApi extends UpdatesApi {
   startMarking(id: string): Promise<void>
   finishMarking(id: string): Promise<void>
   closeHideNotice(id: string): Promise<void>
-  putBackHidden(id: string, takenId: string): Promise<void>
+  takenOff(ownerId: string): Promise<TakenWords[]>
+  putBackTaken(takenId: string): Promise<void>
+  deleteTaken(takenId: string): Promise<void>
   copyWithComments(id: string, page: number, png: Uint8Array): Promise<void>
   setMarksUnsaved(isUnsaved: boolean): void
 

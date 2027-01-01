@@ -15,6 +15,7 @@ import { itemSequence } from '@/app/morph'
 import { LIBRARY_HOME, boardRoute, navigate, placeRoute } from '@/app/route'
 import { selection } from '@/app/selection'
 import board from '@/boards/BoardCanvas.module.css'
+import { TakenOff } from '@/item/TakenWords'
 import view from '@/item/ItemView.module.css'
 import { useTileActions } from '@/library/Library'
 import lib from '@/library/Library.module.css'
@@ -81,6 +82,7 @@ export function StylePage({ styleId }: { styleId: string }) {
     </header>
     <ScrollArea className={lib.scroll} viewportClassName={lib.viewport} viewportRef={setViewport} fade={0} label={style ? `Saved in ${style.name}` : 'Style'}>
       {style && <div className={styles.about}>
+        <TakenOff ownerId={styleId} />
         <InlineEdit as="p" variant="body" multiline label="Description" value={style.description} placeholder="Describe this look" className={styles.description}
           onSave={next => window.crumbs.updateStyle(styleId, { description: next.trim() }).then(setStyle, failed)} />
         {style.colors.length > 0 && <div className={view.palette} role="group" aria-label="Main colours">

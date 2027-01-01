@@ -1,6 +1,6 @@
 import type { dataMethods } from '@shared/ipc'
 import type { Markup, MarkupSave, MarkupSaved } from '@shared/marks'
-import type { Area, ChatMessage, CrumbsApi, Item, Query, QueryResult, SaveInput, Style } from '@shared/types'
+import type { Area, ChatMessage, CrumbsApi, Item, Query, QueryResult, SaveInput, Style, TakenWords } from '@shared/types'
 
 export type AgentChange =
   | { do: 'edit'; ids: string[]; title?: string; note?: string; addTags: string[]; removeTags: string[] }
@@ -23,7 +23,9 @@ export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   startMarking(id: string): void
   finishMarking(id: string): void
   closeHideNotice(id: string): void
-  putBackHidden(id: string, takenId: string): void
+  takenOff(ownerId: string): TakenWords[]
+  putBackTaken(takenId: string): void
+  deleteTaken(takenId: string): void
   timesMarked(): number
   findShared(query: Query): Promise<QueryResult>
   wordsIn(id: string): Promise<string>

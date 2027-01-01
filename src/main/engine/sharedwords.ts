@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { HideNotice } from '@shared/types'
+import type { LeftWords } from './hidenotice'
 import { tellingWords } from './writers'
 
 const commonFrom = 5
@@ -8,8 +8,7 @@ const mostChecked = 10
 export class ForgottenWords {
   private readonly forgotten: Set<string>
   private readonly common = new Map<string, boolean>()
-  private readonly placesOf = new Map<string, number>()
-  private places = 0
+  private readonly leftTogether = new Map<string, LeftWords>()
 
   constructor(
     private readonly db: DatabaseSync,
@@ -22,14 +21,17 @@ export class ForgottenWords {
   tells = (text: string): boolean => this.wordsIn(text).some((word) => !this.isCommon(word))
 
   leave(text: string): void {
-    const words = this.wordsIn(text)
-    if (words.length) this.places++
-    for (const word of words) this.placesOf.set(word, (this.placesOf.get(word) ?? 0) + 1)
+    const words = this.wordsIn(text).sort()
+    if (!words.length) return
+    const key = words.join(' ')
+    const together = this.leftTogether.get(key) ?? { words, places: 0 }
+    together.places++
+    this.leftTogether.set(key, together)
   }
 
-  left(earlier: HideNotice['left']): HideNotice['left'] {
-    const rareFirst = [...this.placesOf].sort(([, one], [, other]) => one - other).map(([word]) => word)
-    return { words: [...new Set([...earlier.words, ...rareFirst])], places: Math.max(earlier.places, this.places) }
+  left(earlier: readonly LeftWords[]): LeftWords[] {
+    const told = new Set(earlier.flatMap(({ words }) => words))
+    return [...earlier, ...[...this.leftTogether.values()].filter(({ words }) => !words.some((word) => told.has(word)))]
   }
 
   private wordsIn(text: string): string[] {

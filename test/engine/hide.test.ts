@@ -8,7 +8,7 @@ import { LibraryDesk } from '../../src/main/connect/agent-desk'
 import type { Engine, EngineOptions } from '../../src/main/engine/contract'
 import { AgentPost } from '../../src/main/send-to-agent'
 import { FakeReader } from './fake-reader'
-import { eventually, exampleAi, fakeAi, fakePng, settled, testSpace, titles, withoutHiding, type FakeAi, type TestSpace } from './helpers'
+import { eventually, exampleAi, fakeAi, fakePng, settled, testSpace, titles, withoutHiding, withoutTakenWords, type FakeAi, type TestSpace } from './helpers'
 
 const secretWord = /zebrafish/i
 const secretColor = /#ff0000|\bred\b/i
@@ -64,7 +64,7 @@ function everythingStored(): string {
 
 const taken = async (id: string) => (await engine.get(id))!.hideNotice!.taken.map(({ kind, words }) => [kind, ...words])
 const putBackAll = async (id: string) => {
-  for (const words of (await engine.get(id))!.hideNotice!.taken) engine.putBackHidden(id, words.id)
+  for (const words of (await engine.get(id))!.hideNotice!.taken) engine.putBackTaken(words.id)
   return (await engine.get(id))!
 }
 
@@ -368,10 +368,10 @@ test('a title the person wrote anew stays, and words that are not wanted back ar
   expect(await hideQuietly(own)).toMatchObject({ title: 'Letter from Bo', hideNotice: { title: 'Letter from Bo', taken: [] } })
   await engine.update(mixed, { title: 'Zebrafish invoice from Bo' })
   await hide(mixed)
-  expect(counted("items WHERE hide_notice LIKE '%invoice from Bo%'")).toBe(1)
+  expect(counted("taken_words WHERE words LIKE '%invoice from Bo%'")).toBe(1)
   await engine.update(mixed, { note: 'Mine' })
   engine.closeHideNotice(mixed)
-  expect(counted("items WHERE hide_notice <> ''")).toBe(1)
+  expect(counted('taken_words')).toBe(0)
   expect(await engine.get(mixed)).toMatchObject({ note: 'Mine', hideNotice: null })
 })
 
@@ -426,7 +426,10 @@ test('a word many other pictures show tells nothing, so words on other items wit
   expect(await taken(id)).toEqual([['note', 'A red zebrafish']])
   expect((await engine.get(others[1]))!.note).toBe('A red one')
   expect((await engine.boards())[0].name).toBe('Red things')
-  expect((await engine.get(id))!.hideNotice!.left).toEqual({ words: ['red'], places: 5 })
+  expect((await engine.get(id))!.hideNotice!.left).toEqual({ words: [], places: 0, isPending: true })
+  engine.finishMarking(id)
+  await settled(engine, id)
+  expect((await engine.get(id))!.hideNotice!.left).toEqual({ words: ['red'], places: 5, isPending: false })
 })
 
 test('words that only start the same as a hidden word do not make it common', async () => {
@@ -475,6 +478,82 @@ test('the notice is the same after a restart, with the boards the person put the
   await restart()
   expect((await engine.get(id))!.hideNotice).toEqual(before)
   expect(before!.groups.map(({ name }) => name)).toEqual(['My own board'])
+})
+
+test.each<[string, (id: string) => Promise<unknown>]>([
+  ['is deleted for good', (id) => engine.deleteForever([id])],
+  ['goes when the bin is emptied', () => engine.emptyBin()],
+  ['leaves the bin by itself after 30 days', async () => {
+    await engine.close()
+    const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+    db.exec(`UPDATE items SET binned_at = binned_at - ${31 * 24 * 60 * 60 * 1000} WHERE binned_at IS NOT NULL`)
+    db.close()
+    await start()
+  }]
+])('words taken off other things are kept, and not shared, when the hidden picture %s', async (_, goes) => {
+  await start()
+  const [id, lamp, chair] = [await savePicture(), await savePicture('Lamp', clean), await savePicture('Chair', clean)]
+  await rewrite(lamp, { note: 'Goes with the zebrafish' })
+  await engine.update(lamp, { note: 'Goes with the zebrafish, ask Bo' })
+  await rewrite(chair, { addTags: ['zebrafish'] })
+  await engine.changeForAgent('Codex', { do: 'add', kind: 'board', name: 'Zebrafish board', ids: [chair], mayCreate: true })
+  await engine.changeForAgent('Codex', { do: 'add', kind: 'style', name: 'Zebrafish style', ids: [chair], mayCreate: true })
+  await hide(id)
+  engine.finishMarking(id)
+  await settled(engine, id)
+  await engine.moveToBin([id])
+  await goes(id)
+  expect(counted('items')).toBe(2)
+  const [[board], [style]] = [await engine.boards(), await engine.styles()]
+  expect([board.name, style.name]).toEqual(['Board', 'Style'])
+  const shared = [await engine.getShared(lamp), await engine.getShared(chair), await engine.findShared({}), await engine.boards(), await engine.stylesForAgents()]
+  expect(JSON.stringify(shared)).not.toMatch(secretWord)
+  expect(everythingStored()).not.toMatch(secretWord)
+  const off = [lamp, chair, board.id, style.id].map((owner) => engine.takenOff(owner))
+  expect(off.map((taken) => taken.map(({ kind, words }) => [kind, ...words]))).toEqual([
+    [['note', 'Goes with the zebrafish, ask Bo']], [['tags', 'zebrafish']], [['board', 'Zebrafish board']], [['style', 'Zebrafish style']]
+  ])
+  for (const [{ id: takenId }] of [off[0], off[2]]) engine.putBackTaken(takenId)
+  for (const [{ id: takenId }] of [off[1], off[3]]) engine.deleteTaken(takenId)
+  expect(await engine.get(lamp)).toMatchObject({ title: 'Lamp', note: 'Goes with the zebrafish, ask Bo' })
+  expect((await engine.boards())[0].name).toBe('Zebrafish board')
+  expect((await engine.styles())[0].name).toBe('Style')
+  expect(counted('taken_words')).toBe(0)
+})
+
+test('the other thing shows the words taken off it until the person answers there or on the hidden picture', async () => {
+  await start()
+  const [id, lamp, chair] = [await savePicture(), await savePicture('Lamp', clean), await savePicture('Chair', clean)]
+  for (const other of [lamp, chair]) await rewrite(other, { note: 'Goes with the zebrafish' })
+  await rewrite(id, { note: 'A zebrafish' })
+  await engine.update(id, { note: 'A zebrafish for Bo' })
+  await hide(id)
+  expect(engine.takenOff(id)).toEqual([])
+  const [words] = engine.takenOff(lamp)
+  expect(words).toMatchObject({ kind: 'note', words: ['Goes with the zebrafish'], ownerId: lamp, ownerName: 'Lamp' })
+  engine.putBackTaken(words.id)
+  expect(engine.takenOff(lamp)).toEqual([])
+  expect((await engine.get(id))!.hideNotice).toMatchObject({ items: [{ id: lamp, title: 'Lamp' }], taken: [{ ownerId: id }, { ownerId: chair }] })
+  engine.closeHideNotice(id)
+  expect(engine.takenOff(chair)).toEqual([])
+  expect(counted('taken_words')).toBe(0)
+})
+
+test('words that are still to be seen in the covered picture are not named as common ones', async () => {
+  await start()
+  const id = await savePicture()
+  const others = []
+  for (let index = 0; index < 5; index++) others.push(await savePicture(`Other ${index}`, clean))
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  db.prepare("UPDATE items SET summary = 'A red page with a total and money' WHERE seq > 1").run()
+  db.prepare("UPDATE items SET readable_text = 'total money' WHERE seq = 1").run()
+  db.close()
+  for (const other of others) await rewrite(other, { note: 'The total' })
+  await rewrite(others[0], { note: 'The total is red' })
+  await hide(id)
+  engine.finishMarking(id)
+  await settled(engine, id)
+  expect((await engine.get(id))!.hideNotice!.left).toEqual({ words: ['red'], places: 1, isPending: false })
 })
 
 test('a comment on the picture stays, and a link is told when its address has a hidden word', async () => {
@@ -680,6 +759,35 @@ test.each([12, 13])('a library from version %i keeps its pictures, marks and wor
   expect(await settled(engine, id)).toMatchObject({ title: 'Plain page', note: '', hidesPart: true })
   expect(await taken(id)).toEqual([['note', 'My note']])
   expect((await putBackAll(id)).note).toBe('My note')
+})
+
+test('a library from 0.1.20 keeps its open notice, and the words that wait in it', async () => {
+  await start()
+  const [id, lamp] = [await savePicture(), await savePicture('Lamp', clean)]
+  const board = await engine.createBoard('Board', [lamp])
+  await hide(id)
+  engine.finishMarking(id)
+  await settled(engine, id)
+  await engine.close()
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  db.exec(withoutTakenWords)
+  db.prepare('UPDATE items SET hide_notice = ? WHERE id = ?').run(JSON.stringify({
+    taken: [
+      { id: 'one', kind: 'title', words: ['Zebrafish of Bo'], ownerId: '' }, { id: 'two', kind: 'note', words: ['A zebrafish'], ownerId: lamp },
+      { id: 'three', kind: 'board', words: ['Zebrafish board'], ownerId: board.id }, { id: 'four', kind: 'note', words: ['Gone'], ownerId: 'gone' }
+    ],
+    groups: [], items: [lamp], hasTellingLink: false, left: { words: ['red', 'covered'], places: 7 }, isUnread: false, readPictures: ['']
+  }), id)
+  db.exec('PRAGMA user_version = 14')
+  db.close()
+  await start()
+  expect((await engine.get(id))!.hideNotice).toMatchObject({
+    items: [{ title: 'Lamp' }], left: { words: ['red'], places: 7 },
+    taken: [{ id: 'one', ownerId: id }, { id: 'two', ownerId: lamp, ownerName: 'Lamp' }, { id: 'three', ownerId: board.id }]
+  })
+  await putBackAll(id)
+  expect(await engine.get(id)).toMatchObject({ title: 'Zebrafish of Bo', hideNotice: { taken: [] } })
+  expect([(await engine.get(lamp))!.note, (await engine.boards())[0].name]).toEqual(['A zebrafish', 'Zebrafish board'])
 })
 
 test('an older library knows what agents wrote from its records, and tells the person about the rest', async () => {

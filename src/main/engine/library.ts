@@ -125,7 +125,10 @@ export class Library {
   }
 
   closeHideNotice(id: string): void {
-    this.db.prepare(`UPDATE items SET hide_notice = '' WHERE id = ?`).run(id)
+    transaction(this.db, () => {
+      this.db.prepare('DELETE FROM taken_words WHERE hidden_id = ?').run(id)
+      this.db.prepare(`UPDATE items SET hide_notice = '' WHERE id = ?`).run(id)
+    })
   }
 
   timesHiddenIn(id: string): number {

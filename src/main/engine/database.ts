@@ -300,6 +300,26 @@ export const migrations = [
   DROP TABLE written_names;
   DROP TABLE written_words;
   DROP TABLE written;
+  `,
+  `
+  CREATE TABLE taken_words (
+    id TEXT PRIMARY KEY,
+    hidden_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    words TEXT NOT NULL
+  );
+  CREATE INDEX taken_words_hidden ON taken_words (hidden_id);
+  CREATE INDEX taken_words_owner ON taken_words (owner_id);
+  INSERT INTO taken_words (id, hidden_id, owner_id, kind, words)
+    SELECT taken.value ->> '$.id', items.id, iif(taken.value ->> '$.ownerId' = '', items.id, taken.value ->> '$.ownerId'), taken.value ->> '$.kind', taken.value -> '$.words'
+      FROM items, json_each(iif(hide_notice = '', '{}', hide_notice), '$.taken') AS taken ORDER BY seq, taken.key;
+  DELETE FROM taken_words WHERE owner_id NOT IN (SELECT id FROM items UNION ALL SELECT id FROM boards UNION ALL SELECT id FROM styles);
+  UPDATE items SET hide_notice = json_set(json_remove(hide_notice, '$.taken'), '$.left',
+    iif(hide_notice ->> '$.left.places' > 0, json_array(json(hide_notice -> '$.left')), json('[]'))) WHERE hide_notice <> '';
+  CREATE TRIGGER item_gone AFTER DELETE ON items BEGIN DELETE FROM taken_words WHERE owner_id = old.id; END;
+  CREATE TRIGGER board_gone AFTER DELETE ON boards BEGIN DELETE FROM taken_words WHERE owner_id = old.id; END;
+  CREATE TRIGGER style_gone AFTER DELETE ON styles BEGIN DELETE FROM taken_words WHERE owner_id = old.id; END;
   `
 ]
 
