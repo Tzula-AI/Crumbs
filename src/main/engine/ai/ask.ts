@@ -21,6 +21,7 @@ Reply with one JSON object and nothing else:
 {"answer": "the answer", "ids": ["ids of the items the answer is about, best first"]}`
 
 export async function ask(client: AiClient, retrieval: Retrieval, privacy: Privacy, question: string): Promise<Answer> {
+  const gatheredAt = privacy.now()
   const { items: relevant } = await retrieval.retrieve({ text: question, limit: maxRelevantItems }, callers.question)
   const needsRecent = timeWords.test(question) || relevant.length < maxRecentItems
   const recent = needsRecent ? retrieval.newestToShare(maxRecentItems) : []
@@ -35,7 +36,7 @@ export async function ask(client: AiClient, retrieval: Retrieval, privacy: Priva
   })
   for (let attempt = 0; attempt < 2; attempt++) {
     const reply = await privacy.whileShared(items.map(({ id }) => id), (stopped) =>
-      client.chat({ system: instructions, content, maxAnswerTokens: 1000, stopped })
+      client.chat({ system: instructions, content, maxAnswerTokens: 1000, stopped }), gatheredAt
     )
     const fields = parseJsonObject(reply)
     if (typeof fields?.answer !== 'string' || !fields.answer.trim()) continue

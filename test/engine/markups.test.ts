@@ -7,7 +7,7 @@ import type { Mark } from '@shared/marks'
 import type { Engine } from '../../src/main/engine/contract'
 import { isMoving } from '../../src/main/engine/media'
 import { FakeReader } from './fake-reader'
-import { eventually, exampleAi, fakeAi, fakePng, fullAnswer, settled, testSpace, titles, type FakeAi, type TestSpace } from './helpers'
+import { eventually, exampleAi, fakeAi, fakePng, fullAnswer, settled, testSpace, titles, withoutHiding, type FakeAi, type TestSpace } from './helpers'
 
 let space: TestSpace
 let engine: Engine
@@ -40,7 +40,7 @@ test('every address gives the finished picture and the original stays as it was'
   const { id, image, thumb, sizeBytes } = await save()
   const board = await engine.createBoard('Desk', [id])
   const style = await engine.createStyle('Plain', [id])
-  expect(await mark(id, [arrow])).toBe(1)
+  expect(await mark(id, [arrow])).toEqual({ revision: 1, hasChangedHidden: false })
 
   const item = (await engine.get(id))!
   expect(bytesOf(engine.mediaFile('item', id))).toEqual(marked)
@@ -64,7 +64,7 @@ test('a new save replaces the finished picture, and no marks bring the original 
   expect(bytesOf(engine.mediaFile('item', id))).toEqual(markedAgain)
   expect(mediaNames()).toHaveLength(2)
 
-  expect(await mark(id, [], 2)).toBe(3)
+  expect(await mark(id, [], 2)).toEqual({ revision: 3, hasChangedHidden: false })
   expect((await engine.get(id))!).toMatchObject({ image, comments: [] })
   expect(bytesOf(engine.mediaFile('item', id))).toEqual(blue)
   expect(mediaNames()).toEqual([`${id}.png`])
@@ -178,7 +178,7 @@ test('marks can still be saved with an item in the bin, but not with one deleted
   expect(await titles(engine.query({ text: 'bin' }))).toEqual(['Orders'])
   await engine.moveToBin([id])
   await engine.deleteForever([id])
-  await expect(mark(id, [arrow], 1)).rejects.toThrow('This item was deleted for good.')
+  expect(await mark(id, [arrow], 1)).toBeNull()
   expect(mediaNames()).toEqual([])
 })
 
@@ -262,7 +262,7 @@ test('a library from the version before opens with its pictures and can be marke
   const { id } = await save()
   await engine.close()
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
-  db.exec('DROP TABLE markups; PRAGMA user_version = 12')
+  db.exec(`${withoutHiding} DROP TABLE markups; PRAGMA user_version = 12`)
   db.close()
   engine = await space.open()
   expect(await engine.markup(id, 0)).toEqual({ problem: '', revision: 0, marks: [] })

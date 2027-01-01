@@ -10,6 +10,7 @@ export interface Note {
 }
 
 export interface PageSave {
+  first: Promise<Item>
   saving: Promise<Item>
   thumbs: string[]
 }

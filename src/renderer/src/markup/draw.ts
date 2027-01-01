@@ -1,5 +1,5 @@
 import type { ItemComment, Mark } from '@shared/marks'
-import { LINE_HEIGHT, numbersOf, shapesOf, styleFor, type Shape } from './shapes'
+import { inPaintOrder, LINE_HEIGHT, numbersOf, shapesOf, styleFor, type Shape } from './shapes'
 import { breakLines, measureAt, useMarkFont } from './words'
 
 const PROFILE_WITHIN_BYTES = 256 * 1024
@@ -66,7 +66,7 @@ export async function drawFinished(image: HTMLImageElement, { bytes, mime }: Ori
   const { canvas, pen } = paper(image.naturalWidth, image.naturalHeight, spaceOf(bytes))
   pen.drawImage(image, 0, 0)
   const numbers = numbersOf(marks)
-  for (const mark of marks) for (const shape of shapesOf(mark, numbers.get(mark.id))) draw(pen, shape)
+  for (const mark of inPaintOrder(marks)) for (const shape of shapesOf(mark, numbers.get(mark.id))) draw(pen, shape)
   const picture = await encoded(canvas, mime === 'image/jpeg' ? mime : 'image/png')
   return new Uint8Array(await picture.arrayBuffer())
 }

@@ -7,7 +7,7 @@ export const dataMethods = [
   'signInToAi', 'cancelAiSignIn', 'signOutOfAi', 'localSearchStatus', 'turnOnLocalSearch', 'turnOffLocalSearch'
 ] as const
 
-export const markupMethods = ['markup', 'originalPicture', 'saveMarkup', 'replaceCopied'] as const
+export const markupMethods = ['markup', 'originalPicture', 'saveMarkup', 'replaceCopied', 'startMarking', 'finishMarking'] as const
 
 export const connectMethods = [
   'extensionStatus', 'setExtensionOn', 'showExtensionFolder', 'agentConnection', 'setAgentHttpOn', 'makeAgentToken', 'revokeAgentToken'

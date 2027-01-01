@@ -40,3 +40,21 @@ test('the pencil shows only for one save that can be marked up', async () => {
     await notes.commit()
   }
 })
+
+test('a note lets AI read the save only after marking up has begun', async () => {
+  const order: string[] = []
+  const engine = { markup: async () => null, releaseAi: () => order.push('released') } as unknown as CaptureOptions['engine']
+  const notes = new Notes({
+    options: { engine, memory: { current: { extensionOffers: 3 } } as CaptureMemory, lacksExtension: () => false, untilDone: (work) => work },
+    saves: new RecentSaves(), frontPage: async () => ({ pageUrl: '', pageTitle: '', source: '' }),
+    tell: () => {}, opened: () => {}, ended: () => {}, failed: () => {}
+  })
+  const begun = Promise.withResolvers<void>()
+  notes.open([Promise.resolve({ id: 'shot', note: '' } as Item)], { look: 'video' })
+  const kept = notes.commit(begun.promise.then(() => order.push('begun')))
+  await new Promise((resolve) => setImmediate(resolve))
+  expect(order).toEqual([])
+  begun.resolve()
+  await kept
+  expect(order).toEqual(['begun', 'released'])
+})

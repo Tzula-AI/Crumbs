@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Mark, Markup } from '@shared/marks'
+import { hiddenAreas, type Mark, type Markup } from '@shared/marks'
 import { problemText } from '@/app/actions'
 import { holdUnsaved } from '@/app/unsaved'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
@@ -10,14 +10,15 @@ interface MarksOptions {
   page: number
   opened: Markup
   draw(marks: readonly Mark[]): Promise<Uint8Array>
+  onHidden(): void
 }
 
-export function useMarks({ id, page, opened, draw }: MarksOptions) {
+export function useMarks({ id, page, opened, draw, onHidden }: MarksOptions) {
   const { toast } = useToastStack()
   const [history, setHistory] = useState(() => startHistory(opened.marks))
   const [saved, setSaved] = useState({ marks: opened.marks, revision: opened.revision })
   const [isSaving, setSaving] = useState(false)
-  const latest = useRef({ history, saved })
+  const latest = useRef({ history, saved, wasDeleted: false })
   const saving = useRef<Promise<void> | null>(null)
 
   const apply = useCallback((step: (history: History) => History) => {
@@ -29,10 +30,15 @@ export function useMarks({ id, page, opened, draw }: MarksOptions) {
   const write = useCallback(async () => {
     const marks = worthKeeping(latest.current.history.marks)
     const picture = marks.length ? await draw(marks) : null
-    const revision = await window.crumbs.saveMarkup(id, page, { revision: latest.current.saved.revision, marks, picture })
-    latest.current.saved = { marks, revision }
+    const { revision } = latest.current.saved
+    const result = await window.crumbs.saveMarkup(id, page, { revision, marks, picture })
+    latest.current.saved = { marks, revision: result?.revision ?? revision }
+    latest.current.wasDeleted = !result
     setSaved(latest.current.saved)
-  }, [draw, id, page])
+    if (!result?.hasChangedHidden || !hiddenAreas(marks).length) return
+    onHidden()
+    await window.crumbs.replaceCopied(id, page).catch(error => toast({ type: 'error', title: 'Your last copy still shows the hidden part', description: problemText(error) }))
+  }, [draw, id, onHidden, page, toast])
 
   const save = useCallback((): Promise<void> => {
     if (saving.current) return saving.current
@@ -71,6 +77,7 @@ export function useMarks({ id, page, opened, draw }: MarksOptions) {
     change: useCallback((step: (marks: Mark[]) => Mark[], joins?: string) => apply(before => change(before, step(before.marks), joins)), [apply]),
     undo: useCallback(() => apply(undo), [apply]),
     redo: useCallback(() => apply(redo), [apply]),
+    wasDeleted: useCallback(() => latest.current.wasDeleted, []),
     hasSaved: saved.revision > opened.revision,
     isUnsavedNow, isSaving, save
   }

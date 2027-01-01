@@ -7,6 +7,7 @@ import { allowsTool, base64Of, denied, failed, isReading, validate, type ToolCon
 import { changeItems, named, word } from './agent-changes'
 import { sharedColors } from '../engine/colors'
 import type { Engine } from '../engine/contract'
+import { fromOneRevision } from '../originals'
 import { SharedLibrary } from './shared-library'
 
 export interface SmallPicture {
@@ -15,7 +16,7 @@ export interface SmallPicture {
 }
 
 export interface DeskOptions {
-  engine: Pick<Engine, 'findShared' | 'getShared' | 'boards' | 'stylesForAgents' | 'settings' | 'changeForAgent' | 'undoForAgent' | 'saveForAgent'>
+  engine: Pick<Engine, 'findShared' | 'getShared' | 'boards' | 'stylesForAgents' | 'settings' | 'changeForAgent' | 'undoForAgent' | 'saveForAgent' | 'timesMarked'>
   desktop?: {
     version: string
     screenPermission(): PermissionState
@@ -78,7 +79,8 @@ export class LibraryDesk implements AgentDesk {
       return failed(error instanceof Error ? error.message : denied(tool))
     }
     if (transport === 'http' && args.original) return failed('Original files are only available through the local stdio connection, not over HTTP.')
-    const content = await this.run(tool, args, agent)
+    const run = () => this.run(tool, args, agent)
+    const content = await (isReading(tool) ? fromOneRevision(this.options.engine.timesMarked, run) : run())
     if (isReading(tool)) await this.check(tool)
     return { content }
   }

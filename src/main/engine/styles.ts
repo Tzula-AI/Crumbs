@@ -212,6 +212,31 @@ export class Styles {
     this.close(suggestionId, 'open')
   }
 
+  forget(id: string): void {
+    const { db } = this.parts
+    const seq = this.parts.library.keptRow(id).seq
+    const named = db.prepare('SELECT * FROM styles WHERE EXISTS (SELECT 1 FROM json_each(named_from) WHERE value = ?)').all(id) as unknown as StyleRow[]
+    for (const row of named) {
+      const style = this.style(row.id)!
+      const members = db.prepare('SELECT item_seq FROM style_items WHERE style_id = ?').all(row.id) as { item_seq: number }[]
+      const shared = this.sharedRows(members.map(({ item_seq }) => item_seq))
+      const told = nameFromLook(lookOfRows(shared))
+      db.prepare('UPDATE styles SET name = ?, description = ?, suggested_name = ?, suggested_description = ?, named_from = ? WHERE id = ?').run(
+        style.name === row.suggested_name ? told.name : style.name,
+        style.description === row.suggested_description ? told.description : style.description,
+        told.name, told.description, JSON.stringify(shared.map((member) => member.id)), row.id
+      )
+    }
+    const offered = db
+      .prepare(
+        `UPDATE style_suggestions SET name = '', description = '', state = CASE state WHEN 'open' THEN 'withdrawn' ELSE state END,
+           look = json_remove(json_set(look, '$.tags', json('[]')), '$.namedFrom')
+         WHERE EXISTS (SELECT 1 FROM json_each(item_seqs) WHERE value = ?) OR EXISTS (SELECT 1 FROM json_each(look, '$.namedFrom') WHERE value = ?) RETURNING id`
+      )
+      .all(seq, id) as { id: string }[]
+    for (const suggestion of offered) this.declinedNow.delete(suggestion.id)
+  }
+
   check(): Promise<void> {
     this.checking ??= this.lookForGroups().finally(() => {
       this.checking = null
@@ -243,7 +268,9 @@ export class Styles {
       if (!isSpread || !wasSeenBefore || this.isKnown(group, look, now)) continue
 
       const shared = this.sharedRows(group)
+      const hiddenBefore = library.timesHidden
       const { name, description } = (await this.nameWithAi(shared)) ?? nameFromLook(lookOfRows(shared))
+      if (library.timesHidden !== hiddenBefore) return
       look.namedFrom = shared.map(({ id }) => id)
       db.prepare(
         `INSERT INTO style_suggestions (id, name, description, item_seqs, look, state, offered_at) VALUES (?, ?, ?, ?, ?, 'open', ?)`

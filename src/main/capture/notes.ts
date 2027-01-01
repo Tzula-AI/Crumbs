@@ -79,13 +79,13 @@ export class Notes {
     void untilDone(note.markingPrivate)
   }
 
-  async commit(): Promise<void> {
+  async commit(first: Promise<unknown> = Promise.resolve()): Promise<void> {
     const { current: note } = this
     if (!note) return
     this.end()
     clearInterval(note.holding)
     const { options: { engine, untilDone }, failed } = this.parts
-    await untilDone(keepDraft(engine, note)).catch(failed)
+    await untilDone(first.then(() => keepDraft(engine, note))).catch(failed)
   }
 
   undo(): boolean {

@@ -23,6 +23,8 @@ import { useMarks } from './useMarks'
 import styles from './MarkupView.module.css'
 
 const COPIED_SHOWN_MS = 1600
+const NOTICE_MS = 12_000
+const HIDE_NOTICE = 'hide-notice'
 const STEP_PX = 1
 const BIG_STEP_PX = 10
 
@@ -66,7 +68,10 @@ function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, orig
   const size = useMemo<Size>(() => ({ width: image.naturalWidth, height: image.naturalHeight }), [image])
   const style = useMemo(() => styleFor(size), [size])
   const draw = useCallback((marks: readonly Mark[]) => drawFinished(image, original, marks), [image, original])
-  const { marks, change, undo, redo, canUndo, canRedo, isSaving, hasSaved, isUnsavedNow, save } = useMarks({ id, page, opened: markup, draw })
+  const onHidden = useCallback(() => {
+    if (!isNew) toast({ id: 'hidden', title: 'Hidden from now on', description: 'Earlier copies may still show it.' })
+  }, [isNew, toast])
+  const { marks, change, undo, redo, canUndo, canRedo, isSaving, hasSaved, wasDeleted, isUnsavedNow, save } = useMarks({ id, page, opened: markup, draw, onHidden })
   const root = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const stopGesture = useRef(() => false)
@@ -118,6 +123,12 @@ function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, orig
     change(before => [...before, mark], mark.kind === 'text' ? `text:${mark.id}` : '')
     setSelectedId(mark.id)
     edit(mark)
+    if (mark.kind === 'hide') tellOnce()
+  }
+  const tellOnce = () => {
+    if (localStorage.getItem(HIDE_NOTICE)) return
+    localStorage.setItem(HIDE_NOTICE, 'shown')
+    toast({ id: HIDE_NOTICE, title: 'Crumbs keeps the original on this computer', description: 'Everything you share or copy from now on shows the black block.', duration: NOTICE_MS })
   }
   const replace = (mark: Mark, joins = '') => change(before => before.map(other => other.id === mark.id ? mark : other), joins)
   const remove = (gone: string) => {
@@ -134,9 +145,10 @@ function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, orig
     navigate({ markup: '' }, 'replace')
   }, [])
   const leaveSaved = useCallback((hasMarks: boolean) => {
-    if (isGone) toast({ title: hasMarks ? 'Moved to the bin with your marks' : 'This item was moved to the bin', duration: Infinity })
+    if (wasDeleted()) toast({ title: 'This item was deleted for good' })
+    else if (isGone) toast({ title: hasMarks ? 'Moved to the bin with your marks' : 'This item was moved to the bin' })
     leave()
-  }, [isGone, leave, toast])
+  }, [isGone, leave, toast, wasDeleted])
   useEffect(() => {
     if (!isGone) return
     const hasMarks = isUnsavedNow()

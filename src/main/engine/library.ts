@@ -49,6 +49,8 @@ export interface ItemRow {
   local_space: string
   sound_words: string
   spoken_text: string
+  hides_part: 0 | 1
+  is_being_marked: 0 | 1
 }
 
 type GivenField =
@@ -74,10 +76,13 @@ type ItemChanges = Partial<Omit<ItemRow, 'seq' | 'id' | 'created_at'>>
 
 const maxShownFileText = 20_000
 const binLifetimeMs = 30 * 24 * 60 * 60 * 1000
-export const mayLeave = 'binned_at IS NULL AND is_private = 0 AND items.id NOT IN (SELECT held_items.id FROM held_items)'
+export const mayLeave = 'binned_at IS NULL AND is_private = 0 AND is_being_marked = 0 AND items.id NOT IN (SELECT held_items.id FROM held_items)'
 
 export class Library {
   readonly markups: Markups
+  timesMarked = 0
+  timesHidden = 0
+  private readonly hidden = new Map<string, number>()
 
   constructor(
     private readonly db: DatabaseSync,
@@ -86,7 +91,8 @@ export class Library {
     this.markups = new Markups(db)
     db.exec('CREATE TEMP TABLE held_items (id TEXT PRIMARY KEY)')
     transaction(db, () => {
-      const missing = db.prepare('SELECT * FROM items WHERE is_private = 0 AND seq NOT IN (SELECT rowid FROM shared_words)').all()
+      db.exec(`UPDATE items SET is_being_marked = 0 WHERE is_being_marked = 1 AND ai = 'ready'`)
+      const missing = db.prepare('SELECT * FROM items WHERE is_private = 0 AND is_being_marked = 0 AND seq NOT IN (SELECT rowid FROM shared_words)').all()
       for (const row of missing as unknown as ItemRow[]) this.indexWords(row)
     })
   }
@@ -100,6 +106,17 @@ export class Library {
     this.db.prepare('DELETE FROM held_items WHERE id = ?').run(id)
     const row = this.row(id)
     if (row) this.indexWords(row)
+  }
+
+  setBeingMarked(id: string, isBeingMarked: boolean): boolean {
+    const row = this.row(id)
+    if (!row || Boolean(row.is_being_marked) === isBeingMarked) return false
+    this.change(row.seq, { is_being_marked: isBeingMarked ? 1 : 0 })
+    return true
+  }
+
+  timesHiddenIn(id: string): number {
+    return this.hidden.get(id) ?? 0
   }
 
   insert({ picture, original, ...given }: NewItem): ItemRow {
@@ -295,13 +312,19 @@ export class Library {
     return addressOf('thumb', id, 0, this.markups.get(this.row(id)!.seq, ''))
   }
 
-  setMarkup(id: string, markup: Omit<MarkupRow, 'item_seq'>): MarkupRow | null {
+  setMarkup(id: string, markup: Omit<MarkupRow, 'item_seq'>, forget?: (row: ItemRow) => void): MarkupRow | null {
     return transaction(this.db, () => {
       const row = this.keptRow(id)
       const before = this.markups.get(row.seq, markup.picture)
       if (markup.revision !== (before?.revision ?? 0) + 1) throw new Error('These marks changed somewhere else. Open the picture again.')
       this.markups.put({ item_seq: row.seq, ...markup })
-      this.indexWords(row)
+      this.timesMarked++
+      if (!forget) this.indexWords(row)
+      else {
+        this.timesHidden++
+        this.hidden.set(id, this.timesHidden)
+        forget(row)
+      }
       return before
     })
   }
@@ -360,6 +383,16 @@ export class Library {
       )
       .get() as Pick<ItemRow, 'seq' | 'id' | 'file_ext'> | undefined
     return next ?? null
+  }
+
+  pictureWords(seq: number): string {
+    const texts = this.db
+      .prepare(
+        `SELECT text FROM picture_texts LEFT JOIN pages ON pages.item_seq = picture_texts.item_seq AND key = picture
+         WHERE picture_texts.item_seq = ? AND text <> '' ORDER BY coalesce(page, 0)`
+      )
+      .all(seq) as { text: string }[]
+    return [...new Set(texts.map(({ text }) => text))].join('\n\n')
   }
 
   fileText(seq: number): string {
@@ -479,7 +512,7 @@ export class Library {
       [row.readable_text, row.local_text, row.spoken_text, fileText].filter(Boolean).join('\n'), detailWords(row)
     ]
     this.db.prepare(`UPDATE index_work SET version = '' WHERE item_seq = ? AND stage = 'text'`).run(row.seq)
-    const isShared = !row.is_private && !this.db.prepare('SELECT 1 FROM held_items WHERE id = ?').get(row.id)
+    const isShared = !row.is_private && !row.is_being_marked && !this.db.prepare('SELECT 1 FROM held_items WHERE id = ?').get(row.id)
     for (const index of isShared ? ['item_words', 'shared_words'] : ['item_words']) {
       this.db
         .prepare(
@@ -537,6 +570,8 @@ function toItem(row: ItemRow, boardIds: string[], styleIds: string[], pages: Pag
     comments: pictures.flatMap(({ page, key, ...size }) => commentsIn(JSON.parse(markupOf(key)?.marks ?? '[]') as Mark[], page, size)),
     component: componentOf(row),
     isPrivate: row.is_private === 1,
+    hidesPart: row.hides_part === 1,
+    isBeingMarked: row.is_being_marked === 1,
     binnedAt: row.binned_at
   }
 }

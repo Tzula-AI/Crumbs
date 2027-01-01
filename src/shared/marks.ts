@@ -9,6 +9,7 @@ export type Mark = { id: string; color: MarkColor } & (
   | { kind: 'box'; area: Area; line: number }
   | { kind: 'pen'; points: Point[]; line: number }
   | { kind: 'highlight'; area: Area }
+  | { kind: 'hide'; area: Area }
   | { kind: 'text'; at: Point; text: string; size: number; lines: string[]; width: number }
   | { kind: 'comment'; at: Point; text: string; size: number }
 )
@@ -24,6 +25,11 @@ export interface MarkupSave {
   revision: number
   marks: Mark[]
   picture: Uint8Array | null
+}
+
+export interface MarkupSaved {
+  revision: number
+  hasChangedHidden: boolean
 }
 
 export interface ItemComment {
@@ -43,7 +49,17 @@ const mostSide = 32_767
 const mostPixels = 100_000_000
 const notSaved = 'These marks could not be saved.'
 
-export const colorsFor = (kind: string): readonly MarkColor[] => (kind === 'highlight' ? markColors.filter((color) => color !== 'black') : markColors)
+export function colorsFor(kind: string): readonly MarkColor[] {
+  if (kind === 'hide') return ['black']
+  return kind === 'highlight' ? markColors.filter((color) => color !== 'black') : markColors
+}
+
+export const hiddenAreas = (marks: readonly Mark[]): Area[] => marks.flatMap((mark) => (mark.kind === 'hide' ? [mark.area] : []))
+
+export function hidesTheSame(one: readonly Mark[], other: readonly Mark[]): boolean {
+  const places = (marks: readonly Mark[]) => hiddenAreas(marks).map(({ x, y, width, height }) => [x, y, width, height].join()).sort().join(' ')
+  return places(one) === places(other)
+}
 
 export function markupProblem({ type, isMoving, width, height }: Size & { type: ItemType; isMoving: boolean }): string {
   if (type !== 'image' && type !== 'component') return 'Only pictures can be marked up.'
@@ -83,6 +99,13 @@ function readMark(mark: Record<string, unknown>, size: Size): Mark {
     const { width, height } = fieldsOf(value)
     return { ...point(value), width: numberIn(width, 0, size.width), height: numberIn(height, 0, size.height) }
   }
+  const wholeArea = (value: unknown): Area => {
+    const given = area(value)
+    const { x, y, width, height } = given
+    const isInside = width >= 1 && height >= 1 && x + width <= size.width && y + height <= size.height
+    if (!isInside || ![x, y, width, height].every(Number.isInteger)) throw new Error(notSaved)
+    return given
+  }
   const length = (value: unknown) => numberIn(value, 0.5, longest * 2)
   const id = wordsIn(mark.id, 100)
   const color = colorsFor(String(kind)).find((known) => known === mark.color)
@@ -93,6 +116,7 @@ function readMark(mark: Record<string, unknown>, size: Size): Mark {
     case 'box': return { ...common, kind, area: area(mark.area), line: length(mark.line) }
     case 'pen': return { ...common, kind, points: listOf(mark.points, mostPoints, 1).map(point), line: length(mark.line) }
     case 'highlight': return { ...common, kind, area: area(mark.area) }
+    case 'hide': return { ...common, kind, area: wholeArea(mark.area) }
     case 'text': {
       const text = wordsIn(mark.text, mostWritten)
       const lines = listOf(mark.lines, mostWritten).map((line) => wordsIn(line, mostWritten))

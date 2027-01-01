@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
-import { commentLine, commentsIn, type Mark } from '@shared/marks'
+import { commentLine, commentsIn, hidesTheSame, readMarks, type Mark } from '@shared/marks'
 import { change, redo, startHistory, undo, worthKeeping } from '@/markup/history'
-import { boundsOf, drawnMark, fitPicture, handlesOf, isTooSmall, moved, numbersOf, recolored, resized, shapesOf, styleFor } from '@/markup/shapes'
+import { boundsOf, drawnMark, fitPicture, handlesOf, inPaintOrder, isTooSmall, moved, numbersOf, recolored, resized, shapesOf, styleFor } from '@/markup/shapes'
 import { breakLines } from '@/markup/words'
 
 const picture = { width: 1000, height: 600 }
 const style = styleFor(picture)
-const draw = (kind: 'arrow' | 'box' | 'pen' | 'highlight', trail: [number, number][], isEven = false) =>
+const draw = (kind: 'arrow' | 'box' | 'pen' | 'highlight' | 'hide', trail: [number, number][], isEven = false) =>
   drawnMark(kind, 'm', 'red', trail.map(([x, y]) => ({ x, y })), isEven, style, picture)
 const pin = (id: string, text = '', x = 100): Mark => ({ id, color: 'red', kind: 'comment', at: { x, y: 60 }, text, size: 14 })
 const label: Extract<Mark, { kind: 'text' }> = { id: 't', color: 'red', kind: 'text', at: { x: 100, y: 100 }, text: 'Move\nup', size: 20, lines: ['Move', 'up'], width: 50 }
@@ -28,6 +28,26 @@ test('a highlight is see-through and can not be black, so nothing under it is co
   expect(recolored(mark, 'black')).toBe(mark)
   expect(recolored(mark, 'blue').color).toBe('blue')
   expect(shapesOf(draw('box', [[10, 10], [50, 30]]))[0]).not.toHaveProperty('fill')
+})
+
+test('a hidden part is solid black, on whole pixels, and lies under every other mark', () => {
+  const mark = draw('hide', [[10.4, 10.6], [50.1, 30.2]])
+  expect(boundsOf(mark)).toEqual({ x: 10, y: 10, width: 41, height: 21 })
+  expect(shapesOf(mark)).toEqual([{ path: 'M10 10L51 10L51 31L10 31Z', fill: '#000000' }])
+  expect(recolored(mark, 'red')).toBe(mark)
+  expect(draw('hide', [[10, 10], [60, 40]])).toMatchObject({ color: 'black' })
+  expect(boundsOf(moved(mark, 3.4, -99, picture))).toEqual({ x: 13, y: 0, width: 41, height: 21 })
+  expect(boundsOf(resized(mark, 'se', { x: 80.2, y: 70.7 }, false, picture))).toEqual({ x: 10, y: 10, width: 71, height: 61 })
+  expect(boundsOf(draw('hide', [[990.5, 590.5], [4000, 4000]]))).toEqual({ x: 990, y: 590, width: 10, height: 10 })
+  for (const at of [[10, 10], [1000, 600], [0, 0], [999.9, 0.1]] as [number, number][]) expect(readMarks([draw('hide', [at, at])], picture)).toHaveLength(1)
+  expect(inPaintOrder([pin('c'), mark, draw('pen', [[1, 1]])]).map(({ kind }) => kind)).toEqual(['hide', 'comment', 'pen'])
+})
+
+test('hidden parts are the same whatever their order and the marks around them', () => {
+  const [one, other] = [draw('hide', [[10, 10], [60, 40]]), { ...draw('hide', [[100, 10], [160, 40]]), id: 'other' }]
+  expect(hidesTheSame([one, pin('c'), other], [other, one])).toBe(true)
+  expect(hidesTheSame([one], [moved(one, 1, 0, picture)])).toBe(false)
+  expect(hidesTheSame([one], [])).toBe(false)
 })
 
 test('Shift draws square boxes and straight arrows that stay on the picture', () => {

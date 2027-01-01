@@ -1,0 +1,400 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { Mark } from '@shared/marks'
+import type { ComponentDetails } from '@shared/types'
+import { LibraryDesk } from '../../src/main/connect/agent-desk'
+import type { Engine, EngineOptions } from '../../src/main/engine/contract'
+import { AgentPost } from '../../src/main/send-to-agent'
+import { FakeReader } from './fake-reader'
+import { eventually, exampleAi, fakeAi, fakePng, settled, testSpace, titles, withoutHiding, type FakeAi, type TestSpace } from './helpers'
+
+const secretWord = /zebrafish/i
+const secretColor = /#ff0000|\bred\b/i
+const open = fakePng(40, 30, [[255, 0, 0], [255, 0, 0], [20, 60, 220]])
+const covered = fakePng(40, 30, [[0, 0, 0], [0, 0, 0], [20, 60, 220]])
+const coveredMore = fakePng(40, 30, [[0, 0, 0], [0, 0, 0], [0, 0, 0]])
+const clean = fakePng(40, 30, [[90, 200, 90]])
+const block = (x = 4, id = 'h'): Mark => ({ id, color: 'black', kind: 'hide', area: { x, y: 5, width: 12, height: 9 } })
+const arrow: Mark = { id: 'a', color: 'blue', kind: 'arrow', from: { x: 1, y: 2 }, to: { x: 30, y: 20 }, line: 2, head: 12 }
+const card: ComponentDetails = { name: 'Zebrafish card', html: '<b>zebrafish</b>', css: '.zebrafish{}', svg: '', fonts: [{ family: 'Zebrafish Sans', weight: '400', sizePx: 12 }], spacing: [] } as unknown as ComponentDetails
+
+const told = (content: unknown) => (JSON.stringify(content).includes(Buffer.from(open).toString('base64'))
+  ? { title: 'Zebrafish invoice', summary: 'A zebrafish on a red page.', tags: ['zebrafish', 'red'], readable_text: 'ZEBRAFISH 42' }
+  : { title: 'Plain page', summary: 'A page with a covered part.', tags: ['page'], readable_text: 'Total' })
+
+let space: TestSpace
+let engine: Engine
+let ai: FakeAi
+let reader: FakeReader
+beforeEach(async () => {
+  vi.stubEnv('CRUMBS_AI_KEY', '')
+  ai = fakeAi(told)
+  reader = new FakeReader()
+  reader.words = (bytes) => (Buffer.from(bytes).equals(open) ? 'zebrafish money' : 'total')
+  space = testSpace({ localReader: reader })
+})
+afterEach(async () => {
+  await space.cleanUp()
+  vi.unstubAllEnvs()
+})
+
+const start = async (overrides: Partial<EngineOptions> = {}) => (engine = await space.open({ privateAi: exampleAi, fetch: ai.fetch, ...overrides }))
+const hide = (id: string, marks: Mark[] = [block()], revision = 0, picture: Uint8Array | null = marks.length ? covered : null, page = 0) =>
+  engine.saveMarkup(id, page, { revision, marks, picture })
+const savePicture = async (title?: string) => {
+  const { id } = await engine.save({ kind: 'image', bytes: open, title })
+  await settled(engine, id)
+  return id
+}
+const allRead = () => eventually(async () => !(await engine.localSearchStatus()).itemsLeft)
+const restart = async () => {
+  await engine.close()
+  return start()
+}
+
+function everythingStored(): string {
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'), { readOnly: true })
+  const tables = ['items', 'picture_texts', 'views', 'index_work', 'agent_changes', 'styles', 'style_suggestions', 'chat_messages']
+  const rows = tables.map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all().map((row) => ({ ...row, component: '', text: table === 'chat_messages' ? '' : row.text }))])
+  db.close()
+  return JSON.stringify(rows)
+}
+
+async function everyWayOut(id: string): Promise<{ words: string; files: Buffer[] }> {
+  const copied: string[] = []
+  const folder = join(space.dir, 'sent')
+  const post = new AgentPost({ engine, folder, isInstalled: () => false, open: async () => undefined, copy: (text) => copied.push(text) })
+  await post.send('copy', [id])
+  const [pack] = readdirSync(folder).sort((one, other) => Number(copied.at(-1)!.includes(other)) - Number(copied.at(-1)!.includes(one)))
+  const sent = readdirSync(join(folder, pack))
+  const desk = new LibraryDesk({ engine, smallPicture: async () => ({ bytes: readFileSync(engine.mediaFile('item', id)!.path), mime: 'image/png' }) })
+  await engine.updateSettings({ agentAccess: 'read' })
+  const answers = await Promise.all([desk.call('get', { id }, 'Codex'), desk.call('find', { query: 'zebrafish' }, 'Codex'), desk.call('find', {}, 'Codex'), desk.call('describe_style', { query: 'page' }, 'Codex')])
+  const files = sent.filter((name) => name.endsWith('.png')).map((name) => readFileSync(join(folder, pack, name)))
+  const words = JSON.stringify([
+    sent, readFileSync(join(folder, pack, 'crumbs.md'), 'utf8'), answers.map(({ content }) => content.filter(({ type }) => type === 'text')),
+    await engine.getShared(id), await engine.findShared({}), await engine.stylesForAgents()
+  ])
+  return { words, files: [...files, readFileSync(engine.mediaFile('item', id)!.path)] }
+}
+
+test('hiding a part takes its word, colour and picture out of every way out', async () => {
+  await start()
+  await engine.turnOnLocalSearch()
+  const { id } = await engine.save({ kind: 'component', bytes: open, component: card })
+  await settled(engine, id)
+  await allRead()
+  const before = await everyWayOut(id)
+  expect(before.words).toMatch(secretWord)
+  expect(before.words).toMatch(secretColor)
+  expect(before.words).toContain('<b>zebrafish</b>')
+  expect(before.files.every((file) => file.equals(open))).toBe(true)
+  expect(everythingStored()).toMatch(secretWord)
+
+  ai.requests.length = 0
+  reader.passages.length = 0
+  await hide(id)
+  expect(everythingStored()).not.toMatch(secretWord)
+  await settled(engine, id)
+  await allRead()
+  const after = await everyWayOut(id)
+  expect(after.words).not.toMatch(secretWord)
+  expect(after.words).not.toMatch(secretColor)
+  expect(after.files.every((file) => file.equals(covered))).toBe(true)
+  expect(JSON.stringify(ai.requests)).not.toMatch(secretWord)
+  expect(JSON.stringify([ai.requests, [...reader.passages]])).not.toContain(Buffer.from(open).toString('base64'))
+  expect(reader.passages.join()).not.toMatch(secretWord)
+  expect(await titles(engine.query({ text: 'zebrafish' }))).toEqual([])
+  expect(await engine.get(id)).toMatchObject({ title: 'Plain page', aiSummary: 'A page with a covered part.', tags: ['page'], component: null, hidesPart: true, readableText: 'Total' })
+
+  await restart()
+  expect((await everyWayOut(id)).words).not.toMatch(secretWord)
+  expect(readFileSync(engine.originalPicture(id, 0)!.path)).toEqual(Buffer.from(open))
+  expect(await engine.findSame(open)).toEqual({ id, isBinned: false })
+})
+
+test('taking the block away brings the picture and the code back', async () => {
+  await start()
+  const { id } = await engine.save({ kind: 'component', bytes: open, component: card })
+  await hide(id)
+  expect((await settled(engine, id)).component).toBeNull()
+  expect(await hide(id, [], 1)).toEqual({ revision: 2, hasChangedHidden: true })
+  const item = await settled(engine, id)
+  expect(item).toMatchObject({ hidesPart: false, title: 'Zebrafish invoice', component: { name: 'Zebrafish card' } })
+  expect(item.colorsByDominance.join()).toMatch(secretColor)
+})
+
+test('only a change of the hidden areas makes Crumbs read a picture again', async () => {
+  await start()
+  const id = await savePicture()
+  await hide(id)
+  await settled(engine, id)
+  const asked = ai.chats.length
+  expect(await hide(id, [block(), arrow], 1)).toMatchObject({ hasChangedHidden: false })
+  expect((await engine.get(id))!.ai).toBe('ready')
+  expect(await hide(id, [arrow, block(5)], 2)).toMatchObject({ hasChangedHidden: true })
+  await settled(engine, id)
+  expect(ai.chats).toHaveLength(asked + 1)
+})
+
+test.each(['describes', 'embeds'])('an answer that comes late, when AI %s the old picture, is thrown away', async (what) => {
+  const late = Promise.withResolvers<void>()
+  const asked = Promise.withResolvers<void>()
+  let isFirst = true
+  const wait = async () => {
+    if (!isFirst) return
+    isFirst = false
+    asked.resolve()
+    await late.promise
+  }
+  ai = fakeAi(async (content) => {
+    const answer = told(content)
+    if (what === 'describes') await wait()
+    return answer
+  }, async () => {
+    if (what === 'embeds') await wait()
+    return [1, 0]
+  })
+  await start()
+  const { id } = await engine.save({ kind: 'image', bytes: open })
+  await asked.promise
+  await hide(id)
+  late.resolve()
+  const item = await settled(engine, id)
+  await eventually(() => ai.embedded.some((words) => words.startsWith('Plain page')))
+  expect(item).toMatchObject({ title: 'Plain page', tags: ['page'] })
+  expect(everythingStored()).not.toMatch(secretWord)
+  expect(ai.embedded.filter((words) => words.match(secretWord))).toHaveLength(what === 'embeds' ? 1 : 0)
+})
+
+test('hiding stops what AI is doing with the picture', async () => {
+  const signals: AbortSignal[] = []
+  await start({
+    fetch: (url, init) => {
+      signals.push(init!.signal!)
+      if (signals.length > 1) return ai.fetch(url, init)
+      const { promise, reject } = Promise.withResolvers<Response>()
+      init!.signal!.addEventListener('abort', () => reject(new Error('stopped')))
+      return promise
+    }
+  })
+  const { id } = await engine.save({ kind: 'image', bytes: open })
+  await eventually(() => signals.length === 1)
+  await hide(id)
+  expect(signals[0].aborted).toBe(true)
+  expect(await settled(engine, id)).toMatchObject({ title: 'Plain page' })
+  expect(JSON.stringify(ai.requests)).not.toContain(Buffer.from(open).toString('base64'))
+})
+
+const counted = (sql: string) => {
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'), { readOnly: true })
+  const { count } = db.prepare(`SELECT count(*) AS count FROM ${sql}`).get() as { count: number }
+  db.close()
+  return count
+}
+
+test('what was learned from the picture is forgotten at once, before it is read again', async () => {
+  await start()
+  await engine.turnOnLocalSearch()
+  const id = await savePicture()
+  await allRead()
+  await eventually(() => counted('embeddings') === 1)
+  expect([counted('views'), counted('picture_texts')]).toEqual([2, 1])
+  const again = Promise.withResolvers<void>()
+  reader.beforeReading = () => again.promise
+  reader.embedPassages = async () => {
+    await again.promise
+    return []
+  }
+  engine.startMarking(id)
+  await hide(id)
+  expect([counted('views'), counted('picture_texts'), counted('embeddings')]).toEqual([0, 0, 0])
+  expect(await engine.get(id)).toMatchObject({ title: 'Picture', aiSummary: '', readableText: '', tags: [] })
+  again.resolve()
+})
+
+test.each([
+  ['readWords', 'picture_texts'], ['lookAt', "views WHERE space = 'fake/1' AND part = 0"], ['lookAtParts', "views WHERE space = 'fake/1' AND part > 0"], ['embedPassages', "views WHERE space = 'fake-text/1'"]
+] as const)('what %s found in the old picture is thrown away when it comes late', async (method, kept) => {
+  const [late, asked, again, askedAgain] = Array.from({ length: 4 }, () => Promise.withResolvers<void>())
+  const real = reader[method].bind(reader) as (given: unknown) => Promise<unknown>
+  const given: unknown[] = []
+  reader[method] = (async (value: unknown) => {
+    given.push(value)
+    const found = await real(value)
+    const [reached, mayGoOn] = given.length === 1 ? [asked, late] : [askedAgain, again]
+    reached.resolve()
+    await mayGoOn.promise
+    return found
+  }) as never
+  reader.partsOf = () => [{ area: { x: 0, y: 0, width: 9, height: 9 }, vector: Float32Array.of(1, 0, 0) }]
+  engine = await space.open()
+  await engine.turnOnLocalSearch()
+  const { id } = await engine.save({ kind: 'image', bytes: open, note: 'Keep' })
+  await asked.promise
+  await hide(id)
+  late.resolve()
+  await askedAgain.promise
+  expect(counted(kept)).toBe(0)
+  expect((await engine.get(id))!.readableText).not.toMatch(secretWord)
+  again.resolve()
+  await allRead()
+  expect(counted(kept)).toBe(1)
+  if (method !== 'embedPassages') expect(Buffer.from(given[1] as Uint8Array)).toEqual(Buffer.from(covered))
+  expect(everythingStored()).not.toMatch(secretWord)
+})
+
+test('hiding on one picture forgets its words and keeps those of the others', async () => {
+  engine = await space.open()
+  await engine.turnOnLocalSearch()
+  reader.words = (bytes) => ({ [Buffer.from(open).toString()]: 'zebrafish', [Buffer.from(clean).toString()]: 'garden' })[Buffer.from(bytes).toString()] ?? 'total'
+  const { id } = await engine.save({ kind: 'image', bytes: clean })
+  await engine.addPages(id, [open])
+  await allRead()
+  expect((await engine.get(id))!.readableText).toBe('garden\n\nzebrafish')
+  const colors = (await engine.get(id))!.colorsByDominance
+  reader.passages.length = 0
+  await hide(id, [block()], 0, covered, 1)
+  expect(await engine.get(id)).toMatchObject({ readableText: 'garden', hidesPart: true, colorsByDominance: colors })
+  expect(await titles(engine.query({ text: 'zebrafish' }))).toEqual([])
+  await allRead()
+  expect((await engine.get(id))!.readableText).toBe('garden\n\ntotal')
+  expect(reader.passages.join()).not.toMatch(secretWord)
+  expect(everythingStored()).not.toMatch(secretWord)
+})
+
+test('a private item stays away from AI', async () => {
+  await start()
+  const { id } = await engine.save({ kind: 'image', bytes: open, isPrivate: true })
+  await hide(id)
+  expect(await engine.get(id)).toMatchObject({ ai: 'off', isPrivate: true })
+  await savePicture('Other')
+  expect(JSON.stringify(ai.chats)).not.toContain(Buffer.from(covered).toString('base64'))
+})
+
+test('words the person wrote stay, words an agent wrote go and can not be undone back', async () => {
+  await start()
+  const [own, agents] = [await savePicture(), await savePicture()]
+  await engine.update(own, { title: 'My own title', tags: ['mine'], note: 'My note' })
+  const change = await engine.changeForAgent('Codex', { do: 'edit', ids: [agents], title: 'The zebrafish page', note: 'For later', addTags: ['zebra'], removeTags: [] })
+  expect(everythingStored()).toMatch(secretWord)
+  await hide(own)
+  await hide(agents)
+  expect(await engine.get(own)).toMatchObject({ title: 'My own title', tags: ['mine'], note: 'My note' })
+  expect(await engine.get(agents)).toMatchObject({ title: 'Picture', tags: [], note: 'For later' })
+  expect(everythingStored()).not.toMatch(secretWord)
+  await expect(engine.undoForAgent(change!.changeId)).rejects.toThrow('no longer be undone')
+  await settled(engine, own)
+  expect(await settled(engine, agents)).toMatchObject({ title: 'Plain page', tags: ['page'] })
+})
+
+test('a name made up from the picture goes, a name the person chose stays', async () => {
+  await start()
+  const id = await savePicture()
+  const [made, chosen] = [await engine.createStyle('Zebrafish red', [id]), await engine.createStyle('My look', [id])]
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  db.prepare(`UPDATE styles SET description = 'Red zebrafish', suggested_name = 'Zebrafish red', suggested_description = 'Red zebrafish', named_from = ?`).run(JSON.stringify([id]))
+  db.prepare(`INSERT INTO style_suggestions (id, name, description, item_seqs, look, state, offered_at) SELECT 'offer', 'Zebrafish red', 'Red', json_array(seq), ?, 'open', 1 FROM items`)
+    .run(JSON.stringify({ tags: [['zebrafish', 1]], colors: ['#ff0000'], namedFrom: [id] }))
+  db.close()
+  expect(JSON.stringify(await engine.stylesForAgents())).toMatch(secretWord)
+  await hide(id)
+  expect((await engine.style(made.id))!.name).not.toMatch(secretWord)
+  expect((await engine.style(chosen.id))!).toMatchObject({ name: 'My look', description: '' })
+  expect(everythingStored()).not.toMatch(secretWord)
+  expect(await engine.styleSuggestion()).toBeNull()
+})
+
+test('a picture being marked up is kept from AI until that ends, even after a crash', async () => {
+  await start()
+  const { id } = await engine.saveHeld({ kind: 'image', bytes: open })
+  engine.startMarking(id)
+  engine.releaseAi(id)
+  await savePicture('Other')
+  await restart()
+  await engine.retryAi((await engine.query({ text: 'other' })).items[0].id)
+  await savePicture('Third')
+  expect(await engine.get(id)).toMatchObject({ isBeingMarked: true, ai: 'pending' })
+  expect(await engine.getShared(id)).toBeNull()
+  const asked = ai.chats.length
+  await hide(id)
+  expect(await engine.get(id)).toMatchObject({ isBeingMarked: true, ai: 'pending' })
+  expect(ai.chats).toHaveLength(asked)
+  engine.finishMarking(id)
+  expect(await settled(engine, id)).toMatchObject({ isBeingMarked: false, title: 'Plain page' })
+  expect(JSON.stringify(ai.chats.at(-1))).toContain(Buffer.from(covered).toString('base64'))
+  expect(await engine.getShared(id)).toMatchObject({ id })
+})
+
+test('dropping the marks lets AI read the picture, and one it had read already is shared again after a crash', async () => {
+  await start()
+  const { id } = await engine.saveHeld({ kind: 'image', bytes: open })
+  engine.startMarking(id)
+  engine.releaseAi(id)
+  engine.finishMarking(id)
+  expect(await settled(engine, id)).toMatchObject({ title: 'Zebrafish invoice' })
+  engine.startMarking(id)
+  expect(await engine.getShared(id)).toBeNull()
+  await restart()
+  expect(await engine.getShared(id)).toMatchObject({ isBeingMarked: false })
+  expect((await engine.findShared({ text: 'zebrafish' })).items).toHaveLength(1)
+})
+
+test('blocks that cover nothing, reach outside or are not painted black are refused', async () => {
+  const asked: unknown[][] = []
+  let isBlack = true
+  engine = await space.open({ isBlackIn: async (...given) => { asked.push(given); return isBlack } })
+  const { id } = await engine.save({ kind: 'image', bytes: open })
+  const wrong = [{ width: 0 }, { height: 0 }, { x: 1.5 }, { width: 2.5 }, { x: 35 }, { y: 28 }, { x: -1 }, { width: NaN }]
+  for (const part of wrong) await expect(hide(id, [{ ...block(), area: { x: 4, y: 5, width: 12, height: 9, ...part } } as Mark]), JSON.stringify(part)).rejects.toThrow('could not be saved')
+  await expect(hide(id, [{ ...block(), color: 'red' } as Mark])).rejects.toThrow('could not be saved')
+  isBlack = false
+  await expect(hide(id)).rejects.toThrow('could not be covered')
+  expect(readdirSync(join(space.dir, 'media'))).toEqual([`${id}.png`])
+  expect(await engine.get(id)).toMatchObject({ hidesPart: false })
+  isBlack = true
+  await hide(id, [block(), arrow])
+  expect(asked.at(-1)!.slice(0, 2)).toEqual([covered, [{ x: 4, y: 5, width: 12, height: 9 }]])
+  expect(asked.at(-1)![2]).not.toEqual([])
+})
+
+test('a picture that is covered more while it is handed over goes out only as it is at the end', async () => {
+  engine = await space.open()
+  await engine.updateSettings({ agentAccess: 'read' })
+  const { id } = await engine.save({ kind: 'image', bytes: open, title: 'Page' })
+  await hide(id)
+  let hasChanged = false
+  const desk = new LibraryDesk({
+    engine,
+    async smallPicture() {
+      const bytes = readFileSync(engine.mediaFile('item', id)!.path)
+      if (!hasChanged) {
+        hasChanged = true
+        await hide(id, [block(), block(20, 'more')], 1, coveredMore)
+      }
+      return { bytes, mime: 'image/png' }
+    }
+  })
+  const { content } = await desk.call('get', { id }, 'Codex')
+  const picture = content.find((part) => part.type === 'image') as { data: string }
+  expect(Buffer.from(picture.data, 'base64')).toEqual(Buffer.from(coveredMore))
+})
+
+test.each([12, 13])('a library from version %i keeps its pictures, marks and words, and can hide a part', async (version) => {
+  await start()
+  const id = await savePicture()
+  await engine.update(id, { note: 'My note' })
+  if (version === 13) await engine.saveMarkup(id, 0, { revision: 0, marks: [arrow], picture: clean })
+  const before = await engine.get(id)
+  await engine.close()
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  db.exec(`${withoutHiding} ${version === 12 ? 'DROP TABLE markups;' : ''} PRAGMA user_version = ${version}`)
+  db.close()
+  await start()
+  expect(await engine.get(id)).toEqual(before)
+  expect((await engine.markup(id, 0)).marks).toEqual(version === 13 ? [arrow] : [])
+  await hide(id, [block(), arrow], version === 13 ? 1 : 0)
+  expect(await settled(engine, id)).toMatchObject({ title: 'Plain page', note: 'My note', hidesPart: true })
+})

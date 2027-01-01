@@ -24,6 +24,7 @@ export interface ConversationParts {
   changes: LibraryChanges
   doneBefore: readonly ChangeRecord[]
   remember(change: ChangeRecord): void
+  checkIsCurrent(): void
 }
 
 const maxEarlierMessages = 16
@@ -75,6 +76,7 @@ export class LibraryConversation {
     this.exchanges.push({ from: 'model', text, calls: [...calls] })
     const pictures: ChatPart[] = []
     for (const call of calls) {
+      this.parts.checkIsCurrent()
       const { facts, items } = await this.run(call)
       const shown = items.map((item) => (this.described.has(item.id) ? { id: this.nameOf(item), title: item.title } : this.factsAbout(item)))
       this.exchanges.push({ from: 'tool', callId: call.id, text: JSON.stringify({ ...facts, items: shown }) })
@@ -139,7 +141,7 @@ export class LibraryConversation {
       let text = message.text.slice(0, maxMessageLength)
       const done: Exchange[] = []
       if (message.sender === 'crumbs') {
-        if (!library.mayAllLeave(message.given_ids)) text = leftOut
+        if (message.is_outdated || !library.mayAllLeave(message.given_ids)) text = leftOut
         else {
           for (const id of message.given_ids) this.given.add(id)
           for (const call of changes.pastCalls(message.changes, (id) => `item-${store.numberFor(this.chatId, id)}`)) {

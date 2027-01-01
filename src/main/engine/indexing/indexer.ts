@@ -174,17 +174,20 @@ export class Indexer {
 
   private async attempt(job: Job): Promise<void> {
     if (!this.isStillThere(job)) return
+    const { library } = this.parts
+    const before = library.timesHiddenIn(job.id)
     this.ledger.begin(job)
     try {
       const save = await this.read(job)
       if (!this.isOn) return this.ledger.giveBack(job)
-      if (!this.isStillThere(job)) return
+      if (!this.isStillThere(job) || library.timesHiddenIn(job.id) !== before) return
       transaction(this.parts.db, () => {
         save()
         this.ledger.finish(job)
       })
       if (job.stage !== this.words) this.parts.scanner.changed(job.seq)
     } catch (error) {
+      if (library.timesHiddenIn(job.id) !== before) return
       if (this.isOn) this.ledger.fail(job, error instanceof Error ? error.message : unreadable)
       else this.ledger.giveBack(job)
     }
@@ -280,13 +283,7 @@ export class Indexer {
     const { db, library } = this.parts
     return () => {
       db.prepare('INSERT OR REPLACE INTO picture_texts (item_seq, picture, text) VALUES (?, ?, ?)').run(seq, picture, text)
-      const texts = db
-        .prepare(
-          `SELECT text FROM picture_texts LEFT JOIN pages ON pages.item_seq = picture_texts.item_seq AND key = picture
-           WHERE picture_texts.item_seq = ? AND text <> '' ORDER BY coalesce(page, 0)`
-        )
-        .all(seq) as { text: string }[]
-      const local_text = [...new Set(texts.map((row) => row.text))].join('\n\n')
+      const local_text = library.pictureWords(seq)
       const row = library.rowBySeq(seq)
       if (row) library.applyChanges(seq, { local_text, title: titleFromWords(row, local_text) })
     }

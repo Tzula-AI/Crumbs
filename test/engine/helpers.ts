@@ -56,6 +56,7 @@ export function testSpace(defaults: Partial<EngineOptions> = {}): TestSpace {
         {
           dir,
           decodeImage: decodeFakePng,
+          isBlackIn: async () => true,
           secrets: {
             encrypt: (plain) => new TextEncoder().encode([...plain].reverse().join('')),
             decrypt: (sealed) => [...new TextDecoder().decode(sealed)].reverse().join('')
@@ -79,7 +80,8 @@ export function testSpace(defaults: Partial<EngineOptions> = {}): TestSpace {
   }
 }
 
-export const withoutSounds = 'DROP TABLE markups; DROP TABLE sound_parts; ALTER TABLE items DROP COLUMN sound_words; ALTER TABLE items DROP COLUMN spoken_text;'
+export const withoutHiding = 'ALTER TABLE items DROP COLUMN hides_part; ALTER TABLE items DROP COLUMN is_being_marked; ALTER TABLE chat_messages DROP COLUMN is_outdated;'
+export const withoutSounds = `${withoutHiding} DROP TABLE markups; DROP TABLE sound_parts; ALTER TABLE items DROP COLUMN sound_words; ALTER TABLE items DROP COLUMN spoken_text;`
 
 export const v3SavedAt = 1798420156154
 

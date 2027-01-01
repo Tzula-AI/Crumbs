@@ -7,7 +7,7 @@ import { createReadStream, readFileSync } from 'node:fs'
 import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
 import { AGENT_BACKGROUND } from '@shared/bridge'
 import { connectMethods, dataMethods, markupMethods, type Reply } from '@shared/ipc'
-import type { MarkupSave } from '@shared/marks'
+import type { MarkupSave, MarkupSaved } from '@shared/marks'
 import type { SignInProvider } from '@shared/providers'
 import { updateMethods } from '@shared/updates'
 import type { GlassArea, NoteDraft, OverlayChoice, PickMode, Point, Recorded, Rect } from '@shared/capture'
@@ -21,11 +21,11 @@ import { CaptureMemory } from './capture/memory'
 import { createEngine } from './engine'
 import type { Engine } from './engine/contract'
 import { OnDeviceReader, readerScheme } from './local'
-import { closeDecoder, decodeImage, smallJpeg, toPng } from './images'
+import { closeDecoder, decodeImage, isBlackIn, smallJpeg, toPng } from './images'
 import { readPrivateAi } from './private-ai'
 import { filesInFolder, readFromFolder } from './folders'
 import { byteRange } from './media-range'
-import { copyWithOriginalName, opensSafely, removeOldCopies } from './originals'
+import { copyWithOriginalName, fromOneRevision, opensSafely, removeCopiesOf, removeCopiesWithHidden, removeOldCopies } from './originals'
 import { shortcutNames, Shortcuts } from './shortcuts'
 import { screenPermission } from './screenshot'
 import { createPickup } from './screenshots'
@@ -68,6 +68,7 @@ let quitting = false
 let isSettled = false
 let opensAgain = false
 let hasUnsavedMarks = false
+let markingId = ''
 let libraryAskedForAt = -Infinity
 const ownCopy = new OwnCopy(pictureOnClipboard)
 const filesToRead = new Set<string>()
@@ -124,7 +125,13 @@ async function finishEdits(window: BrowserWindow | null): Promise<boolean> {
   const mayLeave = await promise
   clearTimeout(limit)
   ipcMain.off('library:left', answered)
+  if (mayLeave && !(window.isDestroyed() || window.webContents.isCrashed())) finishMarking(markingId)
   return mayLeave
+}
+
+function finishMarking(id: string): void {
+  if (id === markingId) markingId = ''
+  if (id) engine.finishMarking(id)
 }
 
 function hideLibrary(): void {
@@ -261,11 +268,19 @@ const copiesFolder = () => join(app.getPath('userData'), 'opened')
 const originalsFolder = () => join(app.getPath('userData'), 'agent-originals')
 const sentFolder = () => join(app.getPath('userData'), 'sent-to-agents')
 
-async function originalOf(id: string, page = 0, folder = copiesFolder()): Promise<string> {
-  const item = await engine.get(id)
-  const file = (page ? null : engine.mediaFile('media', id)) ?? engine.mediaFile('item', id, page)
-  if (!item || !file) throw new Error('This has no file.')
-  return copyWithOriginalName(folder, item, file.path)
+function originalOf(id: string, page = 0, folder = copiesFolder()): Promise<string> {
+  return fromOneRevision(engine.timesMarked, async () => {
+    const item = await engine.get(id)
+    const file = (page ? null : engine.mediaFile('media', id)) ?? engine.mediaFile('item', id, page)
+    if (!item || !file) throw new Error('This has no file.')
+    return copyWithOriginalName(folder, item, file.path)
+  }, () => removeCopiesOf(folder, id))
+}
+
+async function saveMarkup(id: string, page: number, save: MarkupSave): Promise<MarkupSaved | null> {
+  const saved = await engine.saveMarkup(id, page, save)
+  if (saved?.hasChangedHidden) await Promise.allSettled([copiesFolder(), originalsFolder()].map((folder) => removeCopiesOf(folder, id)))
+  return saved
 }
 
 function serveMedia(): void {
@@ -373,7 +388,7 @@ function connectPages(): void {
   handle('stopBringingInScreenshots', () => pickup?.stopBringingIn())
   handle('openFolderPermissionSettings', () => shell.openExternal(FOLDERS_PANE))
   handle('openUrl', openInBrowser)
-  handle('copyItem', (id: string, page?: number) => ownCopy.put(Promise.resolve({ id }), () => copyItem(id, page)))
+  handle('copyItem', (id: string, page?: number) => ownCopy.put(Promise.resolve({ id }), () => copyItem(id, page), page))
   connectMarkup()
   ipcMain.on('drag', (event, id: string, page?: number) => {
     const file = engine.mediaFile('item', id, page)
@@ -427,8 +442,13 @@ function connectMarkup(): void {
       if (!file) throw new Error('This has no picture.')
       return { bytes: await readFile(file.path), mime: file.mime }
     },
-    saveMarkup: (id: string, page: number, save: MarkupSave) => untilDone(engine.saveMarkup(id, page, save)),
-    replaceCopied: (id: string, page: number) => ownCopy.replace(id, () => copyItem(id, page))
+    saveMarkup: (id: string, page: number, save: MarkupSave) => untilDone(saveMarkup(id, page, save)),
+    replaceCopied: (id: string, page: number) => ownCopy.replace(id, page, () => copyItem(id, page)),
+    startMarking: (id: string) => {
+      markingId = id
+      engine.startMarking(id)
+    },
+    finishMarking
   }
   for (const name of markupMethods) handle(name, answers[name], isLibrary)
   ipcMain.on('library:marks-unsaved', (event, isUnsaved: boolean) => {
@@ -456,6 +476,7 @@ async function start(): Promise<void> {
     dir: join(app.getPath('userData'), 'library'),
     privateAi: readPrivateAi(app.getPath('userData')),
     decodeImage,
+    isBlackIn,
     localReader: new OnDeviceReader(
       {
         models: join(app.getPath('userData'), 'models'),
@@ -501,7 +522,7 @@ async function start(): Promise<void> {
     untilDone,
     readCopied: () => readCopied(readMedia),
     copyPicture,
-    copyOwn: (saving, write) => ownCopy.put(saving, write),
+    copyOwn: (saving, write, page) => ownCopy.put(saving, write, page),
     copyItem,
     openItem: (id, marksUp) => navigate({ view: 'item', id, marksUp }),
     openSettings: () => navigate({ view: 'settings' })
@@ -525,8 +546,10 @@ async function start(): Promise<void> {
     shortcuts.retryMissing()
     pickup?.look()
   })
-  void removeOldCopies(copiesFolder())
-  void removeOldCopies(originalsFolder())
+  for (const folder of [copiesFolder(), originalsFolder()]) {
+    void removeOldCopies(folder)
+    void removeCopiesWithHidden(folder, async (id) => (await engine.get(id))?.hidesPart === true).catch(() => undefined)
+  }
   void removeOldCopies(sentFolder(), SENT_KEPT_FOR_DAYS)
   await connect.start().catch((error) => console.error('Browsers and agents can not connect:', plainMessage(error)))
   if (!agentBackground && (!startsAtLogin || !settings.hasFinishedSetup)) showLibrary()

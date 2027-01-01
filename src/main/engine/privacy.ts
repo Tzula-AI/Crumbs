@@ -2,12 +2,17 @@ import type { Library } from './library'
 
 export class NotShared extends Error {
   constructor() {
-    super('This item is private or still being saved, so nothing was sent.')
+    super('This item is private, still being saved or just changed, so nothing was sent.')
   }
 }
 
+interface Use {
+  ids: readonly string[]
+  stopped: AbortController
+}
+
 export class Privacy {
-  private readonly uses = new Set<{ ids: readonly string[]; stopped: AbortController }>()
+  private readonly uses = new Set<Use>()
 
   private readonly holds = new Map<string, NodeJS.Timeout>()
 
@@ -34,13 +39,26 @@ export class Privacy {
     this.released()
   }
 
+  startMarking(id: string): void {
+    this.library.setBeingMarked(id, true)
+    this.stopWhatIsNoLongerShared()
+  }
+
+  finishMarking(id: string): void {
+    if (this.library.setBeingMarked(id, false)) this.released()
+  }
+
   close(): void {
     for (const limit of this.holds.values()) clearTimeout(limit)
     this.holds.clear()
   }
 
-  async whileShared<T>(ids: readonly string[], send: (stopped: AbortSignal) => Promise<T>): Promise<T> {
-    if (!this.library.mayAllLeave(ids)) throw new NotShared()
+  now(): number {
+    return this.library.timesHidden
+  }
+
+  async whileShared<T>(ids: readonly string[], send: (stopped: AbortSignal) => Promise<T>, gatheredAt = this.now()): Promise<T> {
+    if (gatheredAt !== this.now() || !this.library.mayAllLeave(ids)) throw new NotShared()
     const use = { ids, stopped: new AbortController() }
     this.uses.add(use)
     try {
@@ -54,5 +72,9 @@ export class Privacy {
 
   stopWhatIsNoLongerShared(): void {
     for (const { ids, stopped } of this.uses) if (!this.library.mayAllLeave(ids)) stopped.abort()
+  }
+
+  stopUsesOf(id: string): void {
+    for (const { ids, stopped } of this.uses) if (ids.includes(id)) stopped.abort()
   }
 }

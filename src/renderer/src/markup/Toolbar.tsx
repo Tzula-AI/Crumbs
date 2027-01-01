@@ -48,7 +48,7 @@ export function Toolbar({ tool, color, colorOf, canUndo, canRedo, isSaving, isCo
       </Hint>)}
       <i className={styles.divider} aria-hidden="true" />
       {markColors.map((entry, index) => <Hint key={entry} label={colorNames[entry]} keys={String(index + 1)}>
-        <button type="button" className={styles.color} aria-label={colorNames[entry]} aria-pressed={color === entry} disabled={!offered.includes(entry)} onClick={() => onColor(entry)}>
+        <button type="button" className={styles.color} aria-label={colorNames[entry]} aria-pressed={color === entry} disabled={colorOf === 'hide' || !offered.includes(entry)} onClick={() => onColor(entry)}>
           <i style={{ background: inkOf[entry] }} />
         </button>
       </Hint>)}

@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { filesInFolder, readFromFolder } from '../../src/main/folders'
-import { copyWithOriginalName, opensSafely, originalName, removeOldCopies } from '../../src/main/originals'
+import { copyWithOriginalName, fromOneRevision, opensSafely, originalName, removeCopiesWithHidden, removeOldCopies } from '../../src/main/originals'
 import type { Item } from '../../src/shared/types'
 
 let folder = ''
@@ -72,4 +72,37 @@ test('an empty or very full folder says so', async () => {
   expect(await filesInFolder(folder)).toHaveLength(50)
   await writeFile(join(folder, 'one more.txt'), '')
   await expect(filesInFolder(folder)).rejects.toThrow('more than 50 files')
+})
+
+test('what was gathered while a picture changed is dropped and gathered again', async () => {
+  const dropped: number[] = []
+  let [times, count] = [0, 0]
+  const gather = (changes: number) => fromOneRevision(() => times, async () => {
+    if (count < changes) times++
+    return ++count
+  }, async (result) => dropped.push(result))
+  expect(await gather(2)).toBe(3)
+  expect(dropped).toEqual([1, 2])
+  count = 0
+  await expect(gather(99)).rejects.toThrow('being changed right now')
+  count = 0
+  await expect(fromOneRevision(() => times, async () => { throw new Error('No room') })).rejects.toThrow('No room')
+  expect(await fromOneRevision(() => times, async () => {
+    if (!count++) {
+      times++
+      throw new Error('The old file is gone')
+    }
+    return 'new'
+  })).toBe('new')
+})
+
+test('copies of a picture with a hidden part go, read-only ones too, and the others stay', async () => {
+  for (const id of ['hidden', 'plain']) {
+    await mkdir(join(folder, id, 'old'), { recursive: true })
+    await writeFile(join(folder, id, 'old', 'page.png'), id)
+    await chmod(join(folder, id, 'old', 'page.png'), 0o400)
+  }
+  await removeCopiesWithHidden(folder, async (id) => id === 'hidden')
+  expect(await readdir(folder)).toEqual(['plain'])
+  await removeCopiesWithHidden(join(folder, 'missing'), async () => true)
 })

@@ -1,5 +1,5 @@
 import type { AgentApp, AgentTarget, SentToAgent } from './agents'
-import type { ItemComment, Markup, MarkupSave } from './marks'
+import type { ItemComment, Markup, MarkupSave, MarkupSaved } from './marks'
 import type { UpdatesApi } from './updates'
 import type { CaptureApi } from './capture'
 import type { AiProvider, SignInProvider } from './providers'
@@ -58,6 +58,8 @@ export interface Item {
   comments: ItemComment[]
   component: ComponentDetails | null
   isPrivate: boolean
+  hidesPart: boolean
+  isBeingMarked: boolean
   binnedAt: number | null
 }
 
@@ -326,8 +328,10 @@ export interface CrumbsApi extends UpdatesApi {
   retryAi(id: string): Promise<void>
   markup(id: string, page: number): Promise<Markup>
   originalPicture(id: string, page: number): Promise<{ bytes: Uint8Array; mime: string }>
-  saveMarkup(id: string, page: number, save: MarkupSave): Promise<number>
+  saveMarkup(id: string, page: number, save: MarkupSave): Promise<MarkupSaved | null>
   replaceCopied(id: string, page: number): Promise<boolean>
+  startMarking(id: string): Promise<void>
+  finishMarking(id: string): Promise<void>
   setMarksUnsaved(isUnsaved: boolean): void
 
   styles(): Promise<Style[]>

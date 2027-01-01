@@ -4,7 +4,7 @@ import type { Chat, ChatMessage, ChatSubject } from '@shared/types'
 import { transaction } from '../database'
 import type { Library } from '../library'
 import { shorten } from '../text'
-import type { ChangeRecord, LibraryChanges } from './changes'
+import { withoutOldWords, type ChangeRecord, type LibraryChanges } from './changes'
 import { readableText } from './text'
 
 export interface MessageRow {
@@ -18,10 +18,11 @@ export interface MessageRow {
   item_ids: string[]
   given_ids: string[]
   changes: ChangeRecord[]
+  is_outdated: 0 | 1
   created_at: number
 }
 
-type ReplyChanges = Partial<Pick<MessageRow, 'text' | 'state' | 'error' | 'item_ids' | 'given_ids' | 'changes'>>
+type ReplyChanges = Partial<Pick<MessageRow, 'text' | 'state' | 'error' | 'item_ids' | 'given_ids' | 'changes' | 'is_outdated'>>
 
 const maxTitle = 48
 const maxChosenTitle = 100
@@ -78,6 +79,15 @@ export class ChatStore {
       .prepare(`UPDATE chat_messages SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE id = ? RETURNING *`)
       .get(...values, id)
     return row ? toRow(row) : null
+  }
+
+  forget(itemId: string): void {
+    const about = this.db
+      .prepare(`SELECT id, changes FROM chat_messages WHERE sender = 'crumbs' AND EXISTS (SELECT 1 FROM json_each(given_ids) WHERE value = ?)`)
+      .all(itemId) as { id: string; changes: string }[]
+    for (const { id, changes } of about) {
+      this.changeReply(id, { is_outdated: 1, changes: (JSON.parse(changes) as ChangeRecord[]).map((change) => withoutOldWords(change, itemId)) })
+    }
   }
 
   touch(chatId: string): void {

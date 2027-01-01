@@ -264,6 +264,11 @@ export const migrations = [
     shown_thumb_ext TEXT NOT NULL,
     PRIMARY KEY (item_seq, picture)
   );
+  `,
+  `
+  ALTER TABLE items ADD COLUMN hides_part INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE items ADD COLUMN is_being_marked INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE chat_messages ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0;
   `
 ]
 

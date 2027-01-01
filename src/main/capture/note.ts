@@ -2,7 +2,7 @@ import type { Item } from '@shared/types'
 import type { Engine } from '../engine/contract'
 import type { Note } from './in-progress'
 
-const HOLD_AGAIN_MS = 60_000
+export const HOLD_AGAIN_MS = 60_000
 
 export async function savedItems(saves: readonly Promise<Item>[]): Promise<Item[]> {
   return (await Promise.allSettled(saves)).flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))

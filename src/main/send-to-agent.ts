@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { agentNames, type AgentApp, type AgentTarget, type SentToAgent } from '@shared/agents'
 import { commentLine } from '@shared/marks'
 import type { Item } from '@shared/types'
 import type { Engine } from './engine/contract'
-import { originalName } from './originals'
+import { fromOneRevision, originalName } from './originals'
 
 const MOST_SENT = 100
 const DETAILS = 'crumbs.md'
@@ -16,7 +16,7 @@ type FileOf = Engine['mediaFile']
 const schemes: Record<AgentApp, string> = { claude: 'claude://', 'claude-code': 'claude-cli://', codex: 'codex://', antigravity: 'antigravity://' }
 
 export interface SendOptions {
-  engine: Pick<Engine, 'get' | 'mediaFile' | 'settings'>
+  engine: Pick<Engine, 'get' | 'mediaFile' | 'settings' | 'timesMarked'>
   folder: string
   isInstalled(scheme: string): boolean
   open(link: string): Promise<void>
@@ -40,16 +40,29 @@ export class AgentPost {
     if (target !== 'copy' && !this.isInstalled(target)) throw new Error(`${agentNames[target]} is not installed.`)
     if (target !== 'copy' && !(await this.apps()).includes(target)) throw new Error(`Turn on "Send to ${agentNames[target]}" in Settings first.`)
     if (ids.length > MOST_SENT) throw new Error(`Send at most ${MOST_SENT} at a time.`)
+    const { folder, sent, keptPrivate } = await fromOneRevision(engine.timesMarked, () => this.pack(ids), (pack) => rm(pack.folder, { recursive: true, force: true }))
+    const prompt = promptFor(sent, folder)
+    if (target === 'copy') copy(prompt)
+    else await open(linkFor(target, prompt, folder))
+    return { sent, keptPrivate }
+  }
+
+  private async pack(ids: readonly string[]): Promise<SentToAgent & { folder: string }> {
+    const { engine } = this.options
     const found = (await Promise.all(ids.map((id) => engine.get(id)))).filter((item) => item !== null && item.binnedAt === null) as Item[]
     const items = found.filter(({ isPrivate }) => !isPrivate)
     const keptPrivate = found.length - items.length
     if (!items.length) throw new Error(keptPrivate ? 'Private saves are never sent to AI.' : 'There is nothing to send.')
     const folder = join(this.options.folder, `${new Date().toISOString().slice(0, 10)}-${randomUUID().slice(0, 8)}`)
-    await packForAgent(folder, items, engine.mediaFile)
-    const prompt = promptFor(items.length, folder)
-    if (target === 'copy') copy(prompt)
-    else await open(linkFor(target, prompt, folder))
-    return { sent: items.length, keptPrivate }
+    try {
+      await packForAgent(folder, items, engine.mediaFile)
+      const now = await Promise.all(items.map(({ id }) => engine.get(id)))
+      if (now.some((item) => !item || item.isPrivate)) throw new Error('Something here became private or was moved to the bin, so nothing was sent.')
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true })
+      throw error
+    }
+    return { folder, sent: items.length, keptPrivate }
   }
 }
 

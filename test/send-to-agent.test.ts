@@ -105,3 +105,46 @@ test('a component arrives with its code, and any agent can take the prompt', asy
   expect(readdirSync(folder).sort()).toEqual(['1 Card.css', '1 Card.html', '1 Card.png', 'crumbs.md'])
   expect(opened).toEqual([])
 })
+
+test('a picture that is covered while it is packed is sent only as it is at the end, and nothing else stays behind', async () => {
+  const covered = fakePng(40, 30, [[0, 0, 0]])
+  let isFirst = true
+  const slow = new AgentPost({
+    engine: {
+      ...engine,
+      mediaFile: (kind, id, page) => {
+        const file = engine.mediaFile(kind, id, page)
+        if (isFirst) {
+          isFirst = false
+          void hiding.resolve(engine.saveMarkup(id, 0, { revision: 0, picture: covered, marks: [{ id: 'h', color: 'black', kind: 'hide', area: { x: 1, y: 1, width: 9, height: 9 } }] }))
+        }
+        return file
+      },
+      async get(id) {
+        if (!isFirst) await hiding.promise
+        return engine.get(id)
+      }
+    },
+    folder: join(space.dir, 'sent'), isInstalled: () => true, open: async () => undefined, copy: (text) => { copied.push(text) }
+  })
+  const hiding = Promise.withResolvers<unknown>()
+  await slow.send('copy', [chair.id])
+  const [folder, ...others] = readdirSync(join(space.dir, 'sent'))
+  expect(others).toEqual([])
+  expect(copied[0]).toContain(folder)
+  const [picture] = readdirSync(join(space.dir, 'sent', folder)).filter((name) => name.endsWith('.png'))
+  expect(new Uint8Array(readFileSync(join(space.dir, 'sent', folder, picture)))).toEqual(covered)
+})
+
+test('something that becomes private while it is packed is not sent', async () => {
+  const slow = new AgentPost({
+    engine: { ...engine, mediaFile: (kind, id, page) => {
+      void engine.update(id, { isPrivate: true })
+      return engine.mediaFile(kind, id, page)
+    } },
+    folder: join(space.dir, 'sent'), isInstalled: () => true, open: async () => undefined, copy: (text) => { copied.push(text) }
+  })
+  await expect(slow.send('copy', [chair.id])).rejects.toThrow('became private')
+  expect(copied).toEqual([])
+  expect(readdirSync(join(space.dir, 'sent'))).toEqual([])
+})

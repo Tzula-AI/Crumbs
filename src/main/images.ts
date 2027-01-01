@@ -1,6 +1,8 @@
 import { BrowserWindow, nativeImage } from 'electron'
+import type { Area } from '@shared/types'
 import type { DecodedImage } from './engine/contract'
 import { isSvg } from './engine/filetypes'
+import { sniffPicture } from './engine/media'
 import { declaredSize } from './image-header'
 
 const THUMB_WIDTH = 640
@@ -13,6 +15,10 @@ const MAX_SVG_HEIGHT = 2000
 const DECODE_LIMIT_MS = 20_000
 const DECODER_REST_MS = 20_000
 const SVG_LIMIT_MS = 5_000
+const TILE = 2048
+const JPEG_EDGE = 4
+const JPEG_BLACK = 48
+const PNG_BLACK = 2
 
 interface ChromiumDecode {
   width: number
@@ -130,6 +136,27 @@ export async function decodeImage(bytes: Uint8Array): Promise<DecodedImage> {
     thumb: new Uint8Array(Buffer.from(decoded.thumb, 'base64')),
     sampleRgba: new Uint8Array(Buffer.from(decoded.sample, 'base64'))
   }
+}
+
+export function isBlackIn(bytes: Uint8Array, areas: readonly Area[], except: readonly Area[]): Promise<boolean> {
+  const isJpeg = sniffPicture(bytes) === 'jpg'
+  return runInDecoder<boolean>(bytes, `
+    const inset = (side) => ${isJpeg} ? Math.min(${JPEG_EDGE}, Math.floor((side - 1) / 2)) : 0
+    for (const area of ${JSON.stringify(areas)}) {
+      const [across, down] = [inset(area.width), inset(area.height)]
+      const [right, bottom] = [area.x + area.width - across, area.y + area.height - down]
+      for (let y = area.y + down; y < bottom; y += ${TILE}) for (let x = area.x + across; x < right; x += ${TILE}) {
+        const [width, height] = [Math.min(${TILE}, right - x), Math.min(${TILE}, bottom - y)]
+        const pen = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })
+        pen.drawImage(picture, x, y, width, height, 0, 0, width, height)
+        for (const other of ${JSON.stringify(except)}) pen.fillRect(other.x - x, other.y - y, other.width, other.height)
+        const pixels = pen.getImageData(0, 0, width, height).data
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) > ${isJpeg ? JPEG_BLACK : PNG_BLACK} || pixels[i + 3] < 255) return false
+        }
+      }
+    }
+    return true`)
 }
 
 export function smallJpeg(bytes: Buffer): Uint8Array | null {

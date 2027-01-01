@@ -17,6 +17,7 @@ import { MacGlass } from './mac-glass'
 import { lookTwice } from './look-again'
 import { lookOf } from './looks'
 import type { CaptureMemory } from './memory'
+import { HOLD_AGAIN_MS } from './note'
 import { Notes } from './notes'
 import { Parts } from './parts'
 import { findVanished } from './vanished'
@@ -44,7 +45,7 @@ type Problem = Extract<DockView, { view: 'problem' }>
 type Stage = 'resting' | 'opening' | 'choosing' | 'taking' | 'noting' | 'recording'
 
 export interface CaptureOptions {
-  engine: Pick<Engine, 'save' | 'saveHeld' | 'holdAi' | 'releaseAi' | 'addPages' | 'update' | 'addToBoard' | 'moveToBin' | 'settings' | 'wordsIn' | 'markup'>
+  engine: Pick<Engine, 'save' | 'saveHeld' | 'holdAi' | 'releaseAi' | 'addPages' | 'update' | 'addToBoard' | 'moveToBin' | 'settings' | 'wordsIn' | 'markup' | 'startMarking'>
   memory: CaptureMemory
   surfacePages: Session
   dockPages: Session
@@ -53,7 +54,7 @@ export interface CaptureOptions {
   untilDone<T>(work: Promise<T>): Promise<T>
   readCopied(): Promise<Copied>
   copyPicture(png: Uint8Array): Promise<void>
-  copyOwn(saving: Promise<Item>, write: () => Promise<void>): Promise<void>
+  copyOwn(saving: Promise<Item>, write: () => Promise<void>, page?: number): Promise<void>
   copyItem(id: string): Promise<void>
   openItem(id: string, marksUp: boolean): void
   openSettings(): void
@@ -407,10 +408,10 @@ export class Capture {
       this.playTaken()
       const copyWhatWasTaken = () => encoded.then(() => this.options.copyPicture(picture.toPNG()))
       if (addsPage) {
-        this.addPage(thumb, encoded, () => this.savePicture('save', encoded, area, part, mode))
-        return void copyWhatWasTaken().catch(() => {})
+        const { saving, page } = this.addPage(thumb, encoded, () => this.savePicture(encoded, area, part, mode))
+        return void this.options.copyOwn(saving, copyWhatWasTaken, page).catch(() => {})
       }
-      const saving = this.remember(this.savePicture('saveHeld', encoded, area, part, mode))
+      const saving = this.remember(this.savePicture(encoded, area, part, mode))
       const note = this.notes.open([saving], { look: 'picture', thumb }, '', true)
       if (mode === 'text') return void this.notes.readWords(note)
       const copying = this.options.copyOwn(saving, mode === 'scrolling' ? () => saving.then(({ id }) => this.options.copyItem(id)) : copyWhatWasTaken)
@@ -442,20 +443,22 @@ export class Capture {
     }, FLIGHT_MS)
   }
 
-  private async savePicture(how: 'save' | 'saveHeld', encoded: Promise<Uint8Array>, area: Rect, part?: Part, mode?: PickMode): Promise<Item> {
+  private async savePicture(encoded: Promise<Uint8Array>, area: Rect, part?: Part, mode?: PickMode): Promise<Item> {
     const page = this.pageAround(area)
     const bytes = await encoded
     const found = part ? await this.parts.saveInputFor(part, bytes, mode) : null
-    return this.options.engine[how]({ kind: 'image', bytes, ...(await page), ...found } as SaveInput)
+    return this.options.engine.saveHeld({ kind: 'image', bytes, ...(await page), ...found } as SaveInput)
   }
 
-  private addPage(thumb: string, encoded: Promise<Uint8Array>, saveFirst: () => Promise<Item>): void {
+  private addPage(thumb: string, encoded: Promise<Uint8Array>, saveFirst: () => Promise<Item>): { saving: Promise<Item>; page: number } {
     const { pages } = this
     if (pages) this.saves.forget(pages.saving)
     const saving = this.remember(pages
       ? pages.saving.then(async (item) => this.options.engine.addPages(item.id, [await encoded]))
       : saveFirst())
-    this.pages = { saving, thumbs: [...(pages?.thumbs ?? []), thumb] }
+    const first = pages?.first ?? saving
+    this.pages = { first, saving, thumbs: [...(pages?.thumbs ?? []), thumb] }
+    if (!pages) this.holdWhileAdding(first)
     saving.catch((error: unknown) => {
       if (this.pages?.saving === saving) this.pages = null
       this.showFailure(error)
@@ -463,6 +466,14 @@ export class Capture {
     this.stage = 'resting'
     this.showPages()
     this.revealButton()
+    return { saving, page: pages?.thumbs.length ?? 0 }
+  }
+
+  private holdWhileAdding(first: Promise<Item>): void {
+    const holding = setInterval(() => {
+      if (this.pages?.first !== first) return clearInterval(holding)
+      void first.then(({ id }) => this.options.engine.holdAi(id), () => {})
+    }, HOLD_AGAIN_MS)
   }
 
   finishPages(): void {
@@ -474,7 +485,8 @@ export class Capture {
       this.closeOverlay()
       this.revealButton()
     }
-    this.showTick(pages.saving)
+    void pages.saving.then(({ id }) => this.options.engine.holdAi(id), () => {})
+    this.notes.open([pages.saving], { look: 'picture', thumb: pages.thumbs[0] }, '', true)
   }
 
   private saveWithoutPicture(input: SaveInput): void {
@@ -515,7 +527,8 @@ export class Capture {
 
   openSavedItem(marksUp = false): void {
     const { shownItem } = this
-    const keeping = this.notes.commit()
+    const starting = marksUp && shownItem ? shownItem.then(({ id }) => this.options.engine.startMarking(id)).catch(() => undefined) : undefined
+    const keeping = this.notes.commit(starting)
     if (this.pages) this.showPages(false)
     else this.dock.hide()
     void keeping.then(() => shownItem).then((item) => { if (item) this.options.openItem(item.id, marksUp) }, () => {})

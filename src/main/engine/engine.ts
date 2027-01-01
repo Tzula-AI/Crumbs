@@ -17,6 +17,7 @@ import { databasePath, openDatabase } from './database'
 import { mimeSafeToServe } from './filetypes'
 import { FileTexts } from './files/reader'
 import { Scanner } from './indexing/scanner'
+import { Hiding } from './hiding'
 import { Library, type NewItem } from './library'
 import { LocalSearch } from './local'
 import { Marking } from './marking'
@@ -185,7 +186,11 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     overview,
     libraryChanges
   })
-  const marking = new Marking({ library, media, decodeImage: options.decodeImage })
+  const hiding = new Hiding({ db, library, agentChanges, chats, styles, startingAiState: () => enricher.startingAiState() })
+  const marking = new Marking({
+    library, media, decodeImage: options.decodeImage, isBlackIn: options.isBlackIn,
+    forget: (row, picture, palette) => hiding.forget(row, picture, palette)
+  })
   const workInProgress = new Set<Promise<unknown>>()
 
   const removeFiles = async (removed: StoredFiles[]) => {
@@ -369,10 +374,24 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     markup: (id, page) => untilClosed(() => marking.read(id, page)),
     saveMarkup: (id, page, given) =>
       untilClosed(async () => {
-        const revision = await marking.save(id, page, given)
+        const saved = await marking.save(id, page, given)
+        if (saved?.hasChangedHidden) {
+          privacy.stopUsesOf(id)
+          vectors.forget(library.keptRow(id).seq)
+          enricher.wake()
+        }
         textChanged()
-        return revision
+        return saved
       }),
+    startMarking(id) {
+      privacy.startMarking(id)
+      changes.report()
+    },
+    finishMarking(id) {
+      privacy.finishMarking(id)
+      changes.report()
+    },
+    timesMarked: () => library.timesMarked,
     async retryAi(id) {
       const row = library.visibleRow(id)
       if (row.is_private) throw new Error('This item is private, so AI does not read it.')

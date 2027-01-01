@@ -90,6 +90,7 @@ export class LibraryChanges {
   }
 
   undo(change: ChangeRecord): void {
+    if (change.what === 'edited' && change.edits.every(({ before }) => !Object.keys(before).length)) throw new Error('This change can not be undone any more.')
     if (change.what === 'edited') this.undoEdits(change)
     else if (this.groupsOf(change.group.kind).nameOf(change.group.id) !== undefined) this.undoInGroup(change)
     this.parts.changed()
@@ -112,7 +113,8 @@ export class LibraryChanges {
   }
 
   pastCalls(changes: readonly ChangeRecord[], nameOf: (itemId: string) => string): PastCall[] {
-    return this.mayBeTold(changes).map((change) => ({ id: change.id, ...callFor(change, nameOf), done: told(change) }))
+    const whole = changes.filter((change) => change.what !== 'edited' || change.edits.every(({ before, after }) => Object.keys(after).every((field) => field in before)))
+    return this.mayBeTold(whole).map((change) => ({ id: change.id, ...callFor(change, nameOf), done: told(change) }))
   }
 
   toldToAi(changes: readonly ChangeRecord[]): string[] {
@@ -146,7 +148,7 @@ export class LibraryChanges {
   private undoEdits({ edits }: Edited): void {
     for (const { itemId, before, after } of edits) {
       const item = this.parts.library.item(itemId)
-      if (item) this.write(itemId, only(fields.filter((field) => field in after && isSame(item[field], after[field])), before))
+      if (item) this.write(itemId, only(fields.filter((field) => field in before && isSame(item[field], after[field])), before))
     }
   }
 
@@ -166,6 +168,11 @@ export class LibraryChanges {
 
 function only(wanted: readonly Field[], from: Edit): Edit {
   return Object.fromEntries(wanted.map((field) => [field, from[field]]))
+}
+
+export function withoutOldWords(change: ChangeRecord, itemId: string): ChangeRecord {
+  if (change.what !== 'edited') return change
+  return { ...change, edits: change.edits.map((edit) => (edit.itemId === itemId ? { ...edit, before: 'note' in edit.before ? { note: edit.before.note } : {} } : edit)) }
 }
 
 function told(change: ChangeRecord): string {

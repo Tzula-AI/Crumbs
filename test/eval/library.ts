@@ -150,6 +150,7 @@ function openLibrary(dir: string, outputs: Outputs, internals: EngineInternals =
     {
       dir,
       decodeImage: decodeWith(outputs),
+      isBlackIn: async () => true,
       secrets: { encrypt: (plain) => new TextEncoder().encode(plain), decrypt: (sealed) => new TextDecoder().decode(sealed) },
       onLibraryChange: () => undefined,
       onChatMessage: () => undefined,

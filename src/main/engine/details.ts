@@ -2,10 +2,10 @@ import type { ComponentDetails, HexColor } from '@shared/types'
 import { colorName } from './colornames'
 import type { ItemRow } from './library'
 
-type DetailedRow = Pick<ItemRow, 'type' | 'file_name' | 'component' | 'palette' | 'sound_words'>
+type DetailedRow = Pick<ItemRow, 'type' | 'file_name' | 'component' | 'hides_part' | 'palette' | 'sound_words'>
 
-export function componentOf(row: Pick<ItemRow, 'component'>): ComponentDetails | null {
-  return row.component ? (JSON.parse(row.component) as ComponentDetails) : null
+export function componentOf(row: Pick<ItemRow, 'component' | 'hides_part'>): ComponentDetails | null {
+  return row.component && !row.hides_part ? (JSON.parse(row.component) as ComponentDetails) : null
 }
 
 export function namedColors(row: Pick<ItemRow, 'palette'>): string[] {

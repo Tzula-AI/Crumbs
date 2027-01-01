@@ -131,7 +131,7 @@ export const Tile = memo(function Tile({ item, box, index, named }: { item: Item
       </button>}
     {pictured && named && item.title && <span className={styles.caption} aria-hidden="true">{item.title}</span>}
     {kind === 'video' && !preview.previewing && item.ai !== 'pending' && item.ai !== 'failed' && <span className={styles.play} aria-hidden="true"><Icon icon={PlayGlyph} size={14} /></span>}
-    {!choosing && item.ai === 'pending' && <span className={styles.status}>Reading</span>}
+    {!choosing && item.ai === 'pending' && !item.isBeingMarked && <span className={styles.status}>Reading</span>}
     {!choosing && item.ai === 'failed' && <button type="button" className={styles.status} data-tone="failed" title={item.aiError} onClick={() => actions.retry(item)}>
       <Icon icon={Alert02Icon} size={14} />Try again
     </button>}

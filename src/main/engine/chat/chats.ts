@@ -84,7 +84,7 @@ export class Chats {
     if (last?.sender !== 'crumbs' || (last.state !== 'failed' && last.state !== 'stopped')) {
       throw new Error('There is no unfinished answer to try again.')
     }
-    this.store.changeReply(last.id, { text: '', state: 'searching', error: '', item_ids: [], given_ids: [] })
+    this.store.changeReply(last.id, { text: '', state: 'searching', error: '', item_ids: [], given_ids: [], is_outdated: 0 })
     return this.startReply(chatId)
   }
 
@@ -106,6 +106,10 @@ export class Chats {
     return this.detail(chatId)!
   }
 
+  forget(itemId: string): void {
+    this.store.forget(itemId)
+  }
+
   rename(id: string, title: string): void {
     this.store.rename(id, title)
   }
@@ -120,19 +124,18 @@ export class Chats {
   }
 
   private startReply(chatId: string): ChatDetail {
-    const messages = this.store.messages(chatId)
     const stop = new AbortController()
-    const done = this.reply(chatId, messages, stop.signal).finally(() => this.running.delete(chatId))
+    const done = this.reply(chatId, stop.signal).finally(() => this.running.delete(chatId))
     this.running.set(chatId, { stop, done })
     return this.detail(chatId)!
   }
 
-  private async reply(chatId: string, messages: readonly MessageRow[], stop: AbortSignal): Promise<void> {
+  private async reply(chatId: string, stop: AbortSignal): Promise<void> {
     await nextTurn()
-    const draft = new Draft(chatId, messages.at(-1)!, this.store, (message) => this.parts.changed({ chatId, message }))
+    const draft = new Draft(chatId, this.store.messages(chatId).at(-1)!, this.store, (message) => this.parts.changed({ chatId, message }))
     try {
       const client = this.readyClient()
-      await this.answerWhileShared(client, chatId, messages, draft, stop)
+      await this.answerWhileShared(client, chatId, draft, stop)
       draft.finish('done')
     } catch (error) {
       if (stop.aborted) draft.finish('stopped')
@@ -144,33 +147,38 @@ export class Chats {
   private async answerWhileShared(
     client: AiClient,
     chatId: string,
-    messages: readonly MessageRow[],
     draft: Draft,
     stop: AbortSignal
   ): Promise<void> {
     for (let start = 1; ; start++) {
       try {
-        await this.answer(client, chatId, messages, draft, stop)
+        await this.answer(client, chatId, draft, stop)
         return
       } catch (error) {
         if (!(error instanceof NotShared) || stop.aborted) throw error
         draft.startAgain()
-        if (start >= maxRestarts) throw new Error('Something this answer used became private. Try again.')
+        draft.readAgain()
+        if (start >= maxRestarts) throw new Error('Something this answer used became private or was covered. Try again.')
       }
     }
   }
 
-  private async answer(client: AiClient, chatId: string, messages: readonly MessageRow[], draft: Draft, stop: AbortSignal): Promise<void> {
-    const { library, media, retrieval } = this.parts
+  private async answer(client: AiClient, chatId: string, draft: Draft, stop: AbortSignal): Promise<void> {
+    const { library, media, retrieval, privacy } = this.parts
+    const gatheredAt = privacy.now()
+    const checkIsCurrent = () => {
+      if (gatheredAt !== privacy.now()) throw new NotShared()
+    }
+    const messages = this.store.messages(chatId)
     const conversation = await LibraryConversation.start(chatId, messages.at(-2)!, messages.slice(0, -2), {
       library, media, retrieval, overview: this.overview, store: this.store, changes: this.libraryChanges,
-      doneBefore: messages.at(-1)!.changes, remember: (change) => draft.addChange(change)
+      doneBefore: messages.at(-1)!.changes, remember: (change) => draft.addChange(change), checkIsCurrent
     })
     draft.itemsIn = (written) => conversation.itemsMentionedIn(written)
     for (let round = 1; ; round++) {
       stop.throwIfAborted()
       draft.remember([...conversation.given])
-      const { text, calls } = await this.nextTurn(client, conversation, round <= maxToolRounds, draft, stop)
+      const { text, calls } = await this.nextTurn(client, conversation, round <= maxToolRounds, draft, stop, gatheredAt)
       if (!calls.length || round > maxToolRounds) {
         if (!readableText(text, false)) throw new Error('The answer could not be read. Try again.')
         return
@@ -181,7 +189,7 @@ export class Chats {
     }
   }
 
-  private async nextTurn(client: AiClient, conversation: LibraryConversation, mayCallTools: boolean, draft: Draft, stop: AbortSignal): Promise<Turn> {
+  private async nextTurn(client: AiClient, conversation: LibraryConversation, mayCallTools: boolean, draft: Draft, stop: AbortSignal, gatheredAt: number): Promise<Turn> {
     const ask = () =>
       this.parts.privacy.whileShared([...conversation.given], (stopped) =>
         client.converse({
@@ -192,7 +200,7 @@ export class Chats {
           maxAnswerTokens,
           stopped: AbortSignal.any([stopped, stop]),
           onText: (added) => draft.add(added)
-        })
+        }), gatheredAt
       )
     try {
       return await ask()
@@ -219,8 +227,9 @@ export class Chats {
     const { library } = this.parts
     if (new Set(itemIds).size > maxAttached) throw new Error(`Attach at most ${maxAttached} things to one question.`)
     for (const id of itemIds) {
-      const { is_private, title } = library.visibleRow(id)
+      const { is_private, is_being_marked, title } = library.visibleRow(id)
       if (is_private) throw new Error(`"${title}" is private, so AI can not look at it. Share it first or remove it from the question.`)
+      if (is_being_marked) throw new Error(`"${title}" is still being marked up. Finish that first.`)
       if (!library.mayAllLeave([id])) throw new Error(`"${title}" is still being saved. Try again in a moment.`)
     }
   }
@@ -245,7 +254,7 @@ class Draft {
 
   constructor(
     private readonly chatId: string,
-    private readonly reply: MessageRow,
+    private reply: MessageRow,
     private readonly store: ChatStore,
     private readonly changed: (message: ChatMessage) => void
   ) {}
@@ -267,6 +276,10 @@ class Draft {
     this.reply.changes.push(change)
     this.store.changeReply(this.reply.id, { changes: this.reply.changes })
     this.send('searching')
+  }
+
+  readAgain(): void {
+    this.reply = this.store.changeReply(this.reply.id, { is_outdated: 0 }) ?? this.reply
   }
 
   startAgain(): void {

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Mark } from '@shared/marks'
+import { hiddenAreas, type Mark } from '@shared/marks'
 import type { MediaExt, StoredPicture } from './media'
 
 export interface MarkupRow {
@@ -29,6 +29,10 @@ export class Markups {
     this.db
       .prepare('INSERT OR REPLACE INTO markups (item_seq, picture, revision, marks, shown_key, shown_ext, shown_thumb_ext) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(item_seq, picture, revision, marks, shown_key, shown_ext, shown_thumb_ext)
+  }
+
+  hidesPart(seq: number): boolean {
+    return this.of([seq]).some(({ marks }) => hiddenAreas(JSON.parse(marks) as Mark[]).length > 0)
   }
 
   writtenOn(seq: number): string {

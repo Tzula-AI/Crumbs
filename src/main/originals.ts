@@ -4,6 +4,7 @@ import type { Item } from '@shared/types'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const LONGEST_NAME = 120
+const MOST_TRIES = 3
 const OPENS_SAFELY = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'tif', 'tiff', 'heic', 'ico', 'psd', 'ai', 'fig', 'sketch', 'xd',
   'mp4', 'm4v', 'webm', 'mov', 'mkv', 'avi', 'ogv', 'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'mid', 'midi',
@@ -30,6 +31,28 @@ export async function copyWithOriginalName(folder: string, item: Item, storedPat
   const [stored, existing] = await Promise.all([stat(storedPath), stat(copy).catch(() => null)])
   if (!existing || existing.mtimeMs < stored.mtimeMs) await copyFile(storedPath, copy)
   return copy
+}
+
+export async function fromOneRevision<T>(timesMarked: () => number, gather: () => Promise<T>, dropped: (result: T) => Promise<unknown> = async () => undefined): Promise<T> {
+  for (let tries = 0; tries < MOST_TRIES; tries++) {
+    const before = timesMarked()
+    try {
+      const result = await gather()
+      if (timesMarked() === before) return result
+      await dropped(result)
+    } catch (error) {
+      if (timesMarked() === before) throw error
+    }
+  }
+  throw new Error('This picture is being changed right now. Try again in a moment.')
+}
+
+export async function removeCopiesOf(folder: string, id: string): Promise<void> {
+  await rm(join(folder, id), { recursive: true, force: true })
+}
+
+export async function removeCopiesWithHidden(folder: string, hidesPart: (id: string) => Promise<boolean>): Promise<void> {
+  for (const id of await readdir(folder).catch(() => [])) if (await hidesPart(id)) await removeCopiesOf(folder, id)
 }
 
 export async function removeOldCopies(folder: string, keptForDays = 7): Promise<void> {

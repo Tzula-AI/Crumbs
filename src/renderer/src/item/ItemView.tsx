@@ -192,6 +192,11 @@ export function ItemView({ id }: { id: string }) {
   }, [canMarkUp, close, go, hasFile, id, isPicture, markup, moveToBin, next, pageIndex, previous])
 
   const isMarking = !!markup && item?.id === id
+  useEffect(() => {
+    if (!isMarking) return
+    void window.crumbs.startMarking(id)
+    return () => void window.crumbs.finishMarking(id)
+  }, [isMarking, id])
   useEffect(() => { if (missing && !isMarking) navigate({ item: '', markup: '' }, 'replace') }, [missing, isMarking])
 
   const service = item?.type === 'music' ? musicServiceOf(item.url, item.source) : null
@@ -289,7 +294,14 @@ export function ItemView({ id }: { id: string }) {
             <Button variant="ghost" size="sm" onClick={() => navigate({ settings: true })}>Open settings</Button>
           </span>
         </div>}
-        {item.ai === 'pending' && <p className={styles.reading}>Reading this now. The title, tags and summary appear here when it is done.</p>}
+        {item.isBeingMarked && !markup && <div className={styles.unfinished}>
+          <p>You did not finish marking this up, so AI and agents cannot see it yet.</p>
+          <span className={styles.fixes}>
+            <Button variant="secondary" size="sm" onClick={() => navigate({ markup: 'saved' })}>Mark up</Button>
+            <Button variant="ghost" size="sm" onClick={() => void window.crumbs.finishMarking(item.id)}>Share as it is</Button>
+          </span>
+        </div>}
+        {item.ai === 'pending' && !item.isBeingMarked && <p className={styles.reading}>Reading this now. The title, tags and summary appear here when it is done.</p>}
         {item.aiSummary && <p className={styles.summary}>{item.aiSummary}</p>}
 
         {(item.type !== 'note' || !!item.image) && <Textarea label="Note" rows={3} className={styles.note} value={note?.id === item.id ? note.text : item.note} placeholder="Why did you save this?"
@@ -307,6 +319,7 @@ export function ItemView({ id }: { id: string }) {
         {item.component
           ? <ComponentDetail component={item.component} colours={item.colorsByDominance.length > 0 && <Palette colors={item.colorsByDominance} />} />
           : item.colorsByDominance.length > 0 && <Palette colors={item.colorsByDominance} />}
+        {item.type === 'component' && item.hidesPart && <p className={styles.reading}>The code is off while part of the picture is hidden.</p>}
 
         {inStyles.length > 0 && <section className={styles.block}>
           <h2>Styles</h2>

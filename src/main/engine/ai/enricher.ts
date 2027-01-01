@@ -186,6 +186,7 @@ export class Enricher {
     const { library, vectors, changed } = this.parts
     const { seq } = asked
     const { privacy } = this.parts
+    const hiddenBefore = library.timesHiddenIn(asked.id)
     const description = await privacy.whileShared([asked.id], async (stopped) =>
       describe(client, asked, await this.pictureDataUrl(asked), stopped)
     )
@@ -200,7 +201,7 @@ export class Enricher {
     })
 
     const before = library.rowBySeq(seq)
-    if (!before) return
+    if (!before || library.timesHiddenIn(asked.id) !== hiddenBefore) return
     const vector = client.settings.embedModel
       ? await privacy
           .whileShared([asked.id], (stopped) => client.embed(textToEmbed({ ...before, ...described(before) }), stopped))
@@ -208,7 +209,7 @@ export class Enricher {
       : null
     client.lifetime.throwIfAborted()
     const latest = library.rowBySeq(seq)
-    if (latest?.ai !== 'pending') return
+    if (latest?.ai !== 'pending' || library.timesHiddenIn(asked.id) !== hiddenBefore) return
     const changes = described(latest)
     library.change(seq, changes)
     if (vector && latest.text_version === before.text_version) {
@@ -218,9 +219,11 @@ export class Enricher {
   }
 
   private async embed(client: AiClient, row: ItemRow): Promise<void> {
-    const vector = await this.parts.privacy.whileShared([row.id], (stopped) => client.embed(textToEmbed(row), stopped))
-    if (!this.parts.library.mayAllLeave([row.id])) return
-    this.parts.vectors.save(row.seq, this.vectorSpace(), row.text_version, vector)
+    const { library, privacy, vectors } = this.parts
+    const hiddenBefore = library.timesHiddenIn(row.id)
+    const vector = await privacy.whileShared([row.id], (stopped) => client.embed(textToEmbed(row), stopped))
+    if (!library.mayAllLeave([row.id]) || library.timesHiddenIn(row.id) !== hiddenBefore) return
+    vectors.save(row.seq, this.vectorSpace(), row.text_version, vector)
   }
 
   private async pictureDataUrl(row: ItemRow): Promise<string> {

@@ -7,12 +7,13 @@ export type Shape =
   | { words: string; x: number; y: number; size: number; fill: string; halo?: string; isCentered?: boolean }
 export type Corner = 'nw' | 'ne' | 'sw' | 'se'
 export type HandleName = Corner | 'from' | 'to'
-export type DrawnKind = 'arrow' | 'box' | 'pen' | 'highlight'
+export type DrawnKind = 'arrow' | 'box' | 'pen' | 'highlight' | 'hide'
 export interface MarkStyle { line: number; head: number; text: number; pin: number }
 type TextMark = Extract<Mark, { kind: 'text' }>
 
 export const inkOf: Record<MarkColor, string> = { red: '#e0342b', yellow: '#f7b500', blue: '#1a6ef0', black: '#1c1c1e' }
 export const onInk: Record<MarkColor, string> = { red: '#ffffff', yellow: '#1c1c1e', blue: '#ffffff', black: '#ffffff' }
+const COVER = '#000000'
 export const LINE_HEIGHT = 1.25
 const BASELINE = 0.989
 const HEAD_ANGLE = 0.5
@@ -35,6 +36,8 @@ export function numbersOf(marks: readonly Mark[]): Map<string, number> {
   return new Map(marks.filter(({ kind }) => kind === 'comment').map(({ id }, index) => [id, index + 1]))
 }
 
+export const inPaintOrder = (marks: readonly Mark[]): Mark[] => [...marks.filter(({ kind }) => kind === 'hide'), ...marks.filter(({ kind }) => kind !== 'hide')]
+
 export function shapesOf(mark: Mark, number = 0): Shape[] {
   const ink = inkOf[mark.color]
   switch (mark.kind) {
@@ -42,6 +45,7 @@ export function shapesOf(mark: Mark, number = 0): Shape[] {
     case 'box': return [{ path: boxPath(mark.area, mark.line * 1.5), stroke: ink, line: mark.line }]
     case 'pen': return [{ path: penPath(mark.points), stroke: ink, line: mark.line }]
     case 'highlight': return [{ path: boxPath(mark.area, 0), fill: ink, opacity: HIGHLIGHT_OPACITY }]
+    case 'hide': return [{ path: boxPath(mark.area, 0), fill: COVER }]
     case 'text': return mark.lines.map((words, index) => ({
       words, x: mark.at.x, y: mark.at.y + mark.size * (BASELINE + index * LINE_HEIGHT), size: mark.size, fill: ink, halo: onInk[mark.color]
     }))
@@ -84,6 +88,7 @@ export function boundsOf(mark: Mark): Area {
   switch (mark.kind) {
     case 'arrow': return areaBetween(mark.from, mark.to)
     case 'box':
+    case 'hide':
     case 'highlight': return mark.area
     case 'pen': {
       const xs = mark.points.map(({ x }) => x), ys = mark.points.map(({ y }) => y)
@@ -117,10 +122,16 @@ export function moved(mark: Mark, dx: number, dy: number, picture: Size): Mark {
     case 'arrow': return { ...mark, from: shifted(mark.from), to: shifted(mark.to) }
     case 'box':
     case 'highlight': return { ...mark, area: shifted(mark.area) }
+    case 'hide': return { ...mark, area: { ...mark.area, x: Math.round(x + across), y: Math.round(y + down) } }
     case 'pen': return { ...mark, points: mark.points.map(shifted) }
     case 'text':
     case 'comment': return { ...mark, at: shifted(mark.at) }
   }
+}
+
+function wholePixels({ x, y, width, height }: Area, picture: Size): Area {
+  const [left, top] = [Math.min(Math.floor(x), picture.width - 1), Math.min(Math.floor(y), picture.height - 1)]
+  return { x: left, y: top, width: Math.max(1, Math.ceil(x + width) - left), height: Math.max(1, Math.ceil(y + height) - top) }
 }
 
 function squareTo(from: Point, to: Point, picture: Size): Point {
@@ -150,6 +161,7 @@ export function resized(mark: Mark, handle: HandleName, pointer: Point, isEven: 
   if (mark.kind === 'text') return resizedText(mark, Math.max((to.x - before.x) / before.width, (to.y - before.y) / before.height), picture)
   const fixed = { x: before.x + (handle.endsWith('w') ? before.width : 0), y: before.y + (handle.startsWith('n') ? before.height : 0) }
   const area = areaBetween(fixed, isEven ? squareTo(fixed, to, picture) : to)
+  if (mark.kind === 'hide') return { ...mark, area: wholePixels(area, picture) }
   if (mark.kind !== 'pen') return { ...mark, area }
   const across = (x: number) => area.x + (before.width ? ((x - before.x) / before.width) * area.width : 0)
   const down = (y: number) => area.y + (before.height ? ((y - before.y) / before.height) * area.height : 0)
@@ -168,12 +180,13 @@ export function drawnMark(kind: DrawnKind, id: string, color: MarkColor, trail: 
     case 'pen': return { id, color, kind, points: trail.map((point) => inside(point, picture)), line: style.line }
     case 'box': return { id, color, kind, area: areaBetween(from, isEven ? squareTo(from, to, picture) : to), line: style.line }
     case 'highlight': return { id, color, kind, area: areaBetween(from, isEven ? squareTo(from, to, picture) : to) }
+    case 'hide': return { id, color: 'black', kind, area: wholePixels(areaBetween(from, isEven ? squareTo(from, to, picture) : to), picture) }
   }
 }
 
 export function isTooSmall(mark: Mark, { line }: MarkStyle): boolean {
   const { width, height } = boundsOf(mark)
-  return mark.kind !== 'pen' && Math.max(width, height) < line * 2
+  return mark.kind !== 'pen' && Math.max(width, height) < (mark.kind === 'hide' ? line : line * 2)
 }
 
 export function recolored(mark: Mark, color: MarkColor): Mark {

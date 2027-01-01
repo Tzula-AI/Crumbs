@@ -378,6 +378,83 @@ test('an answer about an item that later became private or was deleted is not se
   expect(titlesOf(first)).toEqual(['Hush chair'])
 })
 
+const cover = (engine: Engine, id: string) => engine.saveMarkup(id, 0, {
+  revision: 0, picture: fakePng(40, 30), marks: [{ id: 'h', color: 'black', kind: 'hide', area: { x: 1, y: 1, width: 9, height: 9 } }]
+})
+
+test('after a part is hidden, old answers about the item are not sent again, and undo does not bring its old title back', async () => {
+  const engine = await space.open()
+  const { id: itemId } = await engine.save({ kind: 'image', bytes: fakePng(40, 30, [[200, 90, 40]]) })
+  const old = (await settled(engine, itemId)).title
+  reply = doing([['edit_items', (body) => ({ items: [nameOf(body, old)], title: 'Hush invoice', note: 'Pay it', add_tags: ['hushed'] })]], () => 'Whisper: renamed it.')
+  const { id } = await engine.sendToChat({ text: 'Name this', itemIds: [itemId] })
+  const [change] = (await answered(engine, id)).changes
+  expect((await engine.get(itemId))!).toMatchObject({ title: 'Hush invoice', note: 'Pay it' })
+  expect(everythingSent()).toContain(old)
+
+  await cover(engine, itemId)
+  await settled(engine, itemId)
+  await engine.update(itemId, { title: 'Page' })
+  sent = []
+  reply = () => streamed('Something else.')
+  await engine.sendToChat({ chatId: id, text: 'And now?' })
+  expect((await answered(engine, id)).state).toBe('done')
+  expect(everythingSent()).not.toMatch(/whisper|hush/i)
+  expect(everythingSent()).toContain('Name this')
+  expect((await engine.chat(id))!.messages[1].text).toContain('Whisper')
+
+  await engine.update(itemId, { title: 'Hush invoice' })
+  await engine.undoChatChange(id, change.id)
+  expect(await engine.get(itemId)).toMatchObject({ title: 'Hush invoice', note: '' })
+})
+
+test('what was gathered before a part was hidden is not sent when a failed question is tried again', async () => {
+  const engine = await space.open({}, { aiBackoffMs: [300] })
+  const itemId = await savePicture(engine, 'Hush chair')
+  reply = (_body, call) => (call === 1 ? new Response('', { status: 503 }) : streamed('The chair.'))
+  const { id } = await engine.sendToChat({ text: 'Which chair?', itemIds: [itemId] })
+  await eventually(() => sent.length === 1)
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  db.exec('UPDATE items SET title_edited = 0')
+  db.close()
+  await cover(engine, itemId)
+  expect(await answered(engine, id)).toMatchObject({ state: 'done', text: 'The chair.' })
+  expect(JSON.stringify(sent[0])).toMatch(/hush/i)
+  expect(JSON.stringify(sent[1])).not.toMatch(/hush/i)
+})
+
+test('an answer that is being written when a part is hidden starts again with what is left', async () => {
+  const engine = await space.open()
+  const itemId = await savePicture(engine, 'Chair')
+  reply = (body) => streamed(`Whisper about [[${nameOf(body, 'Chair')}]].`)
+  const { id } = await engine.sendToChat({ text: 'Which chair?', itemIds: [itemId] })
+  await answered(engine, id)
+  sent = []
+  reply = (_body, call, signal) => (call === 1 ? unfinished('Murmur', signal) : streamed('The chair.'))
+  await engine.sendToChat({ chatId: id, text: 'And its text?' })
+  await eventually(() => changes.at(-1)!.message.text === 'Murmur')
+  await cover(engine, itemId)
+  expect(await answered(engine, id)).toMatchObject({ state: 'done', text: 'The chair.' })
+  expect(JSON.stringify(sent[0])).toMatch(/whisper/i)
+  expect(JSON.stringify(sent[1])).not.toMatch(/whisper|murmur/i)
+  await engine.sendToChat({ chatId: id, text: 'Sure?' })
+  await answered(engine, id)
+  expect(JSON.stringify(sent.at(-1))).toContain('The chair.')
+})
+
+test('a change the model asks for about the old picture is not made after a part is hidden', async () => {
+  const engine = await space.open()
+  const itemId = await savePicture(engine, 'Chair')
+  reply = async (body, call) => {
+    if (call > 1) return streamed('Done.')
+    await cover(engine, itemId)
+    return calling('edit_items', { items: [nameOf(body, 'Chair')], title: 'Hush' })
+  }
+  const { id } = await engine.sendToChat({ text: 'Name it', itemIds: [itemId] })
+  expect(await answered(engine, id)).toMatchObject({ state: 'done', text: 'Done.', changes: [] })
+  expect((await engine.get(itemId))!.title).not.toBe('Hush')
+})
+
 test('instructions inside a saved item cannot reach private things or invent items', async () => {
   const engine = await space.open()
   const secret = await engine.save({ kind: 'text', text: 'hush plans', isPrivate: true })
