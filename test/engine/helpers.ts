@@ -80,7 +80,9 @@ export function testSpace(defaults: Partial<EngineOptions> = {}): TestSpace {
   }
 }
 
-export const withoutHiding = 'ALTER TABLE items DROP COLUMN hides_part; ALTER TABLE items DROP COLUMN is_being_marked; ALTER TABLE chat_messages DROP COLUMN is_outdated;'
+export const withoutHiding = 'ALTER TABLE items DROP COLUMN hides_part; ALTER TABLE items DROP COLUMN is_being_marked; ALTER TABLE chat_messages DROP COLUMN is_outdated; '
+  + ['has_hide_notice', 'title_ai', 'note_ai', 'own_tags'].map((name) => `ALTER TABLE items DROP COLUMN ${name};`).join(' ')
+  + ['boards', 'styles'].map((table) => ` ALTER TABLE ${table} DROP COLUMN name_ai; ALTER TABLE ${table} DROP COLUMN name_sources;`).join('') + ' ALTER TABLE styles DROP COLUMN description_ai;'
 export const withoutSounds = `${withoutHiding} DROP TABLE markups; DROP TABLE sound_parts; ALTER TABLE items DROP COLUMN sound_words; ALTER TABLE items DROP COLUMN spoken_text;`
 
 export const v3SavedAt = 1798420156154

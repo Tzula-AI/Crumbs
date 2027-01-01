@@ -119,12 +119,14 @@ async function finishEdits(window: BrowserWindow | null): Promise<boolean> {
     if (event.sender === window.webContents) resolve(isSaved || !hadUnsavedMarks)
   }
   ipcMain.on('library:left', answered)
-  window.once('closed', () => resolve(true))
+  const closed = () => resolve(true)
+  window.once('closed', closed)
   const limit = setTimeout(() => resolve(!hadUnsavedMarks), hadUnsavedMarks ? MARKS_SAVE_LIMIT_MS : PAGE_SAVE_LIMIT_MS)
   window.webContents.send('library:leaving')
   const mayLeave = await promise
   clearTimeout(limit)
   ipcMain.off('library:left', answered)
+  if (!window.isDestroyed()) window.off('closed', closed)
   if (mayLeave && !(window.isDestroyed() || window.webContents.isCrashed())) finishMarking(markingId)
   return mayLeave
 }
@@ -448,7 +450,9 @@ function connectMarkup(): void {
       markingId = id
       engine.startMarking(id)
     },
-    finishMarking
+    finishMarking,
+    closeHideNotice: (id: string) => engine.closeHideNotice(id),
+    rememberCopied: (id: string, page: number) => ownCopy.put(Promise.resolve({ id }), async () => undefined, page)
   }
   for (const name of markupMethods) handle(name, answers[name], isLibrary)
   ipcMain.on('library:marks-unsaved', (event, isUnsaved: boolean) => {

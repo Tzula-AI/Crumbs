@@ -10,10 +10,9 @@ interface MarksOptions {
   page: number
   opened: Markup
   draw(marks: readonly Mark[]): Promise<Uint8Array>
-  onHidden(): void
 }
 
-export function useMarks({ id, page, opened, draw, onHidden }: MarksOptions) {
+export function useMarks({ id, page, opened, draw }: MarksOptions) {
   const { toast } = useToastStack()
   const [history, setHistory] = useState(() => startHistory(opened.marks))
   const [saved, setSaved] = useState({ marks: opened.marks, revision: opened.revision })
@@ -36,9 +35,8 @@ export function useMarks({ id, page, opened, draw, onHidden }: MarksOptions) {
     latest.current.wasDeleted = !result
     setSaved(latest.current.saved)
     if (!result?.hasChangedHidden || !hiddenAreas(marks).length) return
-    onHidden()
     await window.crumbs.replaceCopied(id, page).catch(error => toast({ type: 'error', title: 'Your last copy still shows the hidden part', description: problemText(error) }))
-  }, [draw, id, onHidden, page, toast])
+  }, [draw, id, page, toast])
 
   const save = useCallback((): Promise<void> => {
     if (saving.current) return saving.current

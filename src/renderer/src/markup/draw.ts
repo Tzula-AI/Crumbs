@@ -71,7 +71,7 @@ export async function drawFinished(image: HTMLImageElement, { bytes, mime }: Ori
   return new Uint8Array(await picture.arrayBuffer())
 }
 
-export async function copyWithComments(address: string, comments: readonly ItemComment[]): Promise<void> {
+export async function copyWithComments(id: string, address: string, comments: readonly ItemComment[]): Promise<void> {
   const bytes = new Uint8Array(await (await fetch(address)).arrayBuffer())
   const picture = await createImageBitmap(new Blob([bytes]))
   const { pin } = styleFor(picture)
@@ -96,4 +96,5 @@ export async function copyWithComments(address: string, comments: readonly ItemC
     lines.forEach((words, index) => draw(pen, { words, x: left, y: top + pin + size * (0.36 + index * LINE_HEIGHT), size, fill: WORDS }))
   }
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': await encoded(canvas, 'image/png') })])
+  await window.crumbs.rememberCopied(id, comments[0].page)
 }

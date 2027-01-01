@@ -3,7 +3,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Board, BoardDetail, Placement } from '@shared/types'
 import { transaction } from './database'
 import { columnWidth, defaultHeight, isFree, placeNext, type Box } from './layout'
+import { markName } from './groupnames'
 import type { Library } from './library'
+import type { Writer } from './writers'
 
 const maxCovers = 4
 
@@ -36,18 +38,21 @@ export class Boards {
     }
   }
 
-  create(name: string, itemIds: readonly string[]): Board {
+  create(name: string, itemIds: readonly string[], writer: Writer = 'person'): Board {
     const id = randomUUID()
     transaction(this.db, () => {
       this.db.prepare('INSERT INTO boards (id, name, created_at) VALUES (?, ?, ?)').run(id, cleanName(name), this.library.now())
       this.place(id, itemIds)
+      markName(this.db, 'boards', id, writer, itemIds)
     })
     return this.board(id)!
   }
 
-  rename(id: string, name: string): void {
+  rename(id: string, name: string, writer: Writer = 'person'): void {
     this.requireBoard(id)
+    if (cleanName(name) === this.nameOf(id)) return
     this.db.prepare('UPDATE boards SET name = ? WHERE id = ?').run(cleanName(name), id)
+    markName(this.db, 'boards', id, writer, this.itemIds(id))
   }
 
   delete(id: string): void {

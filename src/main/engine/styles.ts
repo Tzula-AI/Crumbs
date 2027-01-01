@@ -14,6 +14,8 @@ import type { MediaStore } from './media'
 import type { Privacy } from './privacy'
 import { shorten } from './text'
 import type { Vectors } from './vectors'
+import { markName } from './groupnames'
+import type { Writer } from './writers'
 
 const dayMs = 24 * 60 * 60 * 1000
 
@@ -123,14 +125,15 @@ export class Styles {
     }
   }
 
-  create(name: string, itemIds: readonly string[], description = ''): Style {
+  create(name: string, itemIds: readonly string[], writer: Writer = 'person'): Style {
     const { db, library } = this.parts
     const id = randomUUID()
     transaction(db, () => {
       db.prepare('INSERT INTO styles (id, name, description, created_at) VALUES (?, ?, ?, ?)').run(
-        id, cleanName(name), description, library.now()
+        id, cleanName(name), '', library.now()
       )
       this.insertItems(id, itemIds)
+      markName(db, 'styles', id, writer, itemIds)
     })
     return this.style(id)!
   }
@@ -139,7 +142,10 @@ export class Styles {
     const style = this.requireStyle(id)
     const name = patch.name === undefined ? style.name : cleanName(patch.name)
     const description = patch.description === undefined ? style.description : shorten(patch.description, 500)
-    this.parts.db.prepare('UPDATE styles SET name = ?, description = ? WHERE id = ?').run(name, description, id)
+    const { db } = this.parts
+    db.prepare('UPDATE styles SET name = ?, description = ? WHERE id = ?').run(name, description, id)
+    if (name !== style.name) markName(db, 'styles', id, 'person', [])
+    if (description !== style.description) db.prepare('UPDATE styles SET description_ai = 0 WHERE id = ?').run(id)
     return this.style(id)!
   }
 
@@ -147,8 +153,9 @@ export class Styles {
     this.parts.db.prepare('DELETE FROM styles WHERE id = ?').run(id)
   }
 
-  rename(id: string, name: string): void {
+  rename(id: string, name: string, writer: Writer): void {
     this.update(id, { name })
+    markName(this.parts.db, 'styles', id, writer, this.itemIds(id))
   }
 
   nameOf(id: string): string | undefined {
@@ -191,13 +198,15 @@ export class Styles {
   accept(suggestionId: string, choice: { name: string; description: string; itemIds: readonly string[] }): Style {
     const { name, description, look } = this.requireOpen(suggestionId)
     if (!choice.itemIds.length) throw new Error('Choose at least one item.')
-    const style = this.create(choice.name, choice.itemIds, shorten(choice.description, 500))
     const { namedFrom = [] } = JSON.parse(look) as Look
+    const style = this.create(choice.name, choice.itemIds)
+    const chosen = shorten(choice.description, 500)
     this.parts.db
-      .prepare('UPDATE styles SET suggested_name = ?, suggested_description = ?, named_from = ? WHERE id = ?')
-      .run(name, description, JSON.stringify(namedFrom), style.id)
+      .prepare('UPDATE styles SET description = ?, description_ai = ?, suggested_name = ?, suggested_description = ?, named_from = ? WHERE id = ?')
+      .run(chosen, chosen === description ? 1 : 0, name, description, JSON.stringify(namedFrom), style.id)
+    if (style.name === name) markName(this.parts.db, 'styles', style.id, 'ai', namedFrom)
     this.close(suggestionId, 'accepted')
-    return style
+    return this.style(style.id)!
   }
 
   decline(suggestionId: string, how: 'later' | 'never'): void {
@@ -212,21 +221,11 @@ export class Styles {
     this.close(suggestionId, 'open')
   }
 
-  forget(id: string): void {
+  forget({ seq, id }: { seq: number; id: string }): void {
     const { db } = this.parts
-    const seq = this.parts.library.keptRow(id).seq
-    const named = db.prepare('SELECT * FROM styles WHERE EXISTS (SELECT 1 FROM json_each(named_from) WHERE value = ?)').all(id) as unknown as StyleRow[]
-    for (const row of named) {
-      const style = this.style(row.id)!
-      const members = db.prepare('SELECT item_seq FROM style_items WHERE style_id = ?').all(row.id) as { item_seq: number }[]
-      const shared = this.sharedRows(members.map(({ item_seq }) => item_seq))
-      const told = nameFromLook(lookOfRows(shared))
-      db.prepare('UPDATE styles SET name = ?, description = ?, suggested_name = ?, suggested_description = ?, named_from = ? WHERE id = ?').run(
-        style.name === row.suggested_name ? told.name : style.name,
-        style.description === row.suggested_description ? told.description : style.description,
-        told.name, told.description, JSON.stringify(shared.map((member) => member.id)), row.id
-      )
-    }
+    const isFromItem = `(? IN (SELECT item_seq FROM style_items WHERE style_id = styles.id) OR EXISTS (SELECT 1 FROM json_each(named_from) WHERE value = ?))`
+    db.prepare(`UPDATE styles SET description = '' WHERE description_ai = 1 AND ${isFromItem}`).run(seq, id)
+    db.prepare(`UPDATE styles SET suggested_name = '', suggested_description = '', named_from = '[]' WHERE ${isFromItem}`).run(seq, id)
     const offered = db
       .prepare(
         `UPDATE style_suggestions SET name = '', description = '', state = CASE state WHEN 'open' THEN 'withdrawn' ELSE state END,

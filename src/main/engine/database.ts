@@ -268,7 +268,35 @@ export const migrations = [
   `
   ALTER TABLE items ADD COLUMN hides_part INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE items ADD COLUMN is_being_marked INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE items ADD COLUMN has_hide_notice INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE items ADD COLUMN title_ai TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE items ADD COLUMN note_ai TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE items ADD COLUMN own_tags TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE boards ADD COLUMN name_ai INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE boards ADD COLUMN name_sources TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE styles ADD COLUMN name_ai INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE styles ADD COLUMN name_sources TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE styles ADD COLUMN description_ai INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE chat_messages ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0;
+  CREATE TEMP TABLE written AS
+    SELECT change.value AS change FROM chat_messages, json_each(changes) AS change UNION ALL SELECT change FROM agent_changes;
+  CREATE TEMP TABLE written_edits AS
+    SELECT edit.value ->> '$.itemId' AS item_id, edit.value ->> '$.after.title' AS title, edit.value ->> '$.after.note' AS note
+      FROM written, json_each(change, '$.edits') AS edit
+    UNION ALL SELECT change ->> '$.itemId', change ->> '$.title', change ->> '$.note' FROM written WHERE change ->> '$.what' = 'saved';
+  UPDATE items SET own_tags = tags WHERE tags_edited = 1;
+  UPDATE items SET title_ai = '[[0,9007199254740991]]' WHERE title_edited = 1 AND (id, title) IN (SELECT item_id, title FROM written_edits);
+  UPDATE items SET note_ai = '[[0,9007199254740991]]' WHERE note <> '' AND (id, note) IN (SELECT item_id, note FROM written_edits);
+  CREATE TEMP TABLE written_names AS
+    SELECT change ->> '$.group.id' AS id, change ->> '$.group.name' AS name FROM written
+      WHERE change ->> '$.what' = 'renamed' OR (change ->> '$.what' = 'added' AND change ->> '$.isNew');
+  UPDATE boards SET name_ai = 1 WHERE (id, name) IN (SELECT id, name FROM written_names);
+  UPDATE styles SET name_ai = 1 WHERE (id, name) IN (SELECT id, name FROM written_names) OR (suggested_name <> '' AND name = suggested_name);
+  UPDATE styles SET description_ai = 1 WHERE suggested_description <> '' AND description = suggested_description;
+  UPDATE styles SET name_sources = named_from;
+  DROP TABLE written_names;
+  DROP TABLE written_edits;
+  DROP TABLE written;
   `
 ]
 

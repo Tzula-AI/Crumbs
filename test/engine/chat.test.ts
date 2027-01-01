@@ -403,9 +403,47 @@ test('after a part is hidden, old answers about the item are not sent again, and
   expect(everythingSent()).toContain('Name this')
   expect((await engine.chat(id))!.messages[1].text).toContain('Whisper')
 
-  await engine.update(itemId, { title: 'Hush invoice' })
-  await engine.undoChatChange(id, change.id)
-  expect(await engine.get(itemId)).toMatchObject({ title: 'Hush invoice', note: '' })
+  await expect(engine.undoChatChange(id, change.id)).rejects.toThrow('can not be undone')
+  expect(await engine.get(itemId)).toMatchObject({ title: 'Page', note: '' })
+})
+
+test('a title AI wrote stays a title by AI when the person undoes what chat did, also after the chat is deleted', async () => {
+  const engine = await space.open()
+  const { id: itemId } = await engine.save({ kind: 'image', bytes: fakePng(40, 30, [[200, 90, 40]]) })
+  const old = (await settled(engine, itemId)).title
+  reply = doing([['edit_items', (body) => ({ items: [nameOf(body, old)], title: 'Hush invoice', add_tags: ['hushed'] })]], () => 'Renamed.')
+  const { id } = await engine.sendToChat({ text: 'Name this', itemIds: [itemId] })
+  await engine.undoChatChange(id, (await answered(engine, id)).changes[0].id)
+  expect((await engine.get(itemId))!).toMatchObject({ title: old, tags: ['interior', 'calm', 'workspace'] })
+  await engine.deleteChat(id)
+  engine.startMarking(itemId)
+  await cover(engine, itemId)
+  expect(await engine.get(itemId)).toMatchObject({ title: 'Picture', tags: [] })
+})
+
+test('names chat gave to groups from a picture go from the groups, and from every chat that is sent again', async () => {
+  const engine = await space.open()
+  const [itemId, other] = [await savePicture(engine, 'Chair'), await savePicture(engine, 'Lamp')]
+  const group = (kind: string, title: string) => doing([['add_to_group', (body) => ({ kind, name: `Hush ${kind}`, items: [nameOf(body, title)] })]], () => `Made the Hush ${kind}.`)
+  for (const kind of ['board', 'style']) {
+    sent = []
+    reply = group(kind, 'Chair')
+    await answered(engine, (await engine.sendToChat({ text: `A ${kind} please`, itemIds: [itemId] })).id)
+  }
+  await engine.update(itemId, { isPrivate: true })
+  sent = []
+  reply = group('board', 'Lamp')
+  const { id } = await engine.sendToChat({ text: 'Put the lamp there', itemIds: [other] })
+  await answered(engine, id)
+  await engine.update(itemId, { isPrivate: false })
+  await cover(engine, itemId)
+  expect([(await engine.boards()).map(({ name, count }) => [name, count]), (await engine.styles()).map(({ name, count }) => [name, count])]).toEqual([[['Board', 2]], [['Style', 1]]])
+  sent = []
+  reply = () => streamed('Two things.')
+  await engine.sendToChat({ chatId: id, text: 'And now?' })
+  await answered(engine, id)
+  expect(everythingSent()).not.toMatch(/hush/i)
+  expect(everythingSent()).toContain('Put the lamp there')
 })
 
 test('what was gathered before a part was hidden is not sent when a failed question is tried again', async () => {

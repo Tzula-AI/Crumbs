@@ -141,7 +141,7 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     enricher.wake()
   }
   const libraryChanges = new LibraryChanges({
-    library, boards, styles, overview, startingAiState: () => enricher.startingAiState(),
+    db, library, boards, styles, overview, startingAiState: () => enricher.startingAiState(),
     changed() {
       if (!db.isTransaction) edited()
     }
@@ -389,6 +389,10 @@ export async function openEngine(options: EngineOptions, internals: EngineIntern
     },
     finishMarking(id) {
       privacy.finishMarking(id)
+      changes.report()
+    },
+    closeHideNotice(id) {
+      library.closeHideNotice(id)
       changes.report()
     },
     timesMarked: () => library.timesMarked,

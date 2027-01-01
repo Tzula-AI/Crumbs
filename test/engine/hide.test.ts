@@ -43,8 +43,8 @@ afterEach(async () => {
 const start = async (overrides: Partial<EngineOptions> = {}) => (engine = await space.open({ privateAi: exampleAi, fetch: ai.fetch, ...overrides }))
 const hide = (id: string, marks: Mark[] = [block()], revision = 0, picture: Uint8Array | null = marks.length ? covered : null, page = 0) =>
   engine.saveMarkup(id, page, { revision, marks, picture })
-const savePicture = async (title?: string) => {
-  const { id } = await engine.save({ kind: 'image', bytes: open, title })
+const savePicture = async (title?: string, bytes = open) => {
+  const { id } = await engine.save({ kind: 'image', bytes, title })
   await settled(engine, id)
   return id
 }
@@ -60,6 +60,13 @@ function everythingStored(): string {
   const rows = tables.map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all().map((row) => ({ ...row, component: '', text: table === 'chat_messages' ? '' : row.text }))])
   db.close()
   return JSON.stringify(rows)
+}
+
+const counted = (sql: string) => {
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'), { readOnly: true })
+  const { count } = db.prepare(`SELECT count(*) AS count FROM ${sql}`).get() as { count: number }
+  db.close()
+  return count
 }
 
 async function everyWayOut(id: string): Promise<{ words: string; files: Buffer[] }> {
@@ -188,13 +195,6 @@ test('hiding stops what AI is doing with the picture', async () => {
   expect(JSON.stringify(ai.requests)).not.toContain(Buffer.from(open).toString('base64'))
 })
 
-const counted = (sql: string) => {
-  const db = new DatabaseSync(join(space.dir, 'crumbs.db'), { readOnly: true })
-  const { count } = db.prepare(`SELECT count(*) AS count FROM ${sql}`).get() as { count: number }
-  db.close()
-  return count
-}
-
 test('what was learned from the picture is forgotten at once, before it is read again', async () => {
   await start()
   await engine.turnOnLocalSearch()
@@ -274,20 +274,120 @@ test('a private item stays away from AI', async () => {
   expect(JSON.stringify(ai.chats)).not.toContain(Buffer.from(covered).toString('base64'))
 })
 
+const rewrite = (id: string, change: { title?: string; note?: string; addTags?: string[] }) =>
+  engine.changeForAgent('Codex', { do: 'edit', ids: [id], addTags: [], removeTags: [], ...change })
+const hideQuietly = async (id: string) => {
+  engine.startMarking(id)
+  await hide(id)
+  return (await engine.get(id))!
+}
+
+const hideAgain = async (id: string) => {
+  engine.startMarking(id)
+  await hide(id, [block(7)], (await engine.markup(id, 0)).revision)
+  return (await engine.get(id))!
+}
+
 test('words the person wrote stay, words an agent wrote go and can not be undone back', async () => {
   await start()
   const [own, agents] = [await savePicture(), await savePicture()]
   await engine.update(own, { title: 'My own title', tags: ['mine'], note: 'My note' })
-  const change = await engine.changeForAgent('Codex', { do: 'edit', ids: [agents], title: 'The zebrafish page', note: 'For later', addTags: ['zebra'], removeTags: [] })
+  const change = await rewrite(agents, { title: 'The zebrafish page', note: 'Says zebrafish', addTags: ['zebra'] })
   expect(everythingStored()).toMatch(secretWord)
-  await hide(own)
-  await hide(agents)
-  expect(await engine.get(own)).toMatchObject({ title: 'My own title', tags: ['mine'], note: 'My note' })
-  expect(await engine.get(agents)).toMatchObject({ title: 'Picture', tags: [], note: 'For later' })
+  expect(await hideQuietly(own)).toMatchObject({ title: 'My own title', tags: ['mine'], note: 'My note' })
+  expect(await hideQuietly(agents)).toMatchObject({ title: 'Picture', tags: [], note: '' })
   expect(everythingStored()).not.toMatch(secretWord)
+  for (const id of [own, agents]) engine.finishMarking(id)
   await expect(engine.undoForAgent(change!.changeId)).rejects.toThrow('no longer be undone')
-  await settled(engine, own)
-  expect(await settled(engine, agents)).toMatchObject({ title: 'Plain page', tags: ['page'] })
+  expect(await settled(engine, own)).toMatchObject({ title: 'My own title', tags: ['mine', 'page'], note: 'My note' })
+  expect((await hideAgain(own)).tags).toEqual(['mine'])
+})
+
+test('words an agent wrote go even when its record is gone long ago', async () => {
+  await start()
+  const [id, other] = [await savePicture(), await savePicture('Other', clean)]
+  await rewrite(id, { title: 'Invoice zebrafish', note: 'A zebrafish', addTags: ['zebrafish'] })
+  for (let round = 0; round < 201; round++) await rewrite(other, { note: `Round ${round}` })
+  expect(counted(`agent_changes WHERE change LIKE '%${id}%'`)).toBe(0)
+  expect(await hideQuietly(id)).toMatchObject({ title: 'Picture', note: '', tags: [] })
+  expect(everythingStored()).not.toMatch(secretWord)
+})
+
+test('of tags by AI and by the person only those of the person stay', async () => {
+  await start()
+  const id = await savePicture()
+  await engine.update(id, { tags: [...(await engine.get(id))!.tags, 'work'] })
+  await engine.update(id, { tags: ['red', 'work', 'zebrafish', 'later'] })
+  expect((await hideQuietly(id)).tags).toEqual(['work', 'later'])
+})
+
+test('in a note of two writers the words of the person stay', async () => {
+  await start()
+  const [added, continued, replaced] = [await savePicture(), await savePicture(), await savePicture()]
+  await rewrite(added, { note: 'The card says zebrafish' })
+  for (const note of ['The card says zebrafish.', 'The card says zebrafish. Call', 'Ask Bo first\n\nThe card says zebrafish. Call them']) await engine.update(added, { note })
+  await engine.update(continued, { note: 'Ask Bo' })
+  await rewrite(continued, { note: 'Ask Bo\n\nIt is a zebrafish' })
+  await engine.update(replaced, { note: 'The one from Bo' })
+  const change = await rewrite(replaced, { note: 'The zebrafish from Bo' })
+  expect((await hideQuietly(added)).note).toBe('Ask Bo first\n\nCall them')
+  expect((await hideQuietly(continued)).note).toBe('Ask Bo')
+  expect((await hideQuietly(replaced)).note).toBe('')
+  await engine.undoForAgent(change!.changeId).catch(() => undefined)
+  engine.finishMarking(replaced)
+  await settled(engine, replaced)
+  await engine.undoAgentChange(change!.changeId)
+  expect((await engine.get(replaced))!.note).toBe('The one from Bo')
+})
+
+test('a title the person changed a little loses the words of AI, a new one stays', async () => {
+  await start()
+  const [changed, own] = [await savePicture(), await savePicture()]
+  await engine.update(changed, { title: 'Zebrafish invoice, paid by Bo' })
+  await engine.update(own, { title: 'Invoice of Bo' })
+  expect((await hideQuietly(changed)).title).toBe('paid by Bo')
+  expect((await hideQuietly(own)).title).toBe('Invoice of Bo')
+})
+
+test('names an agent gave to boards and styles become plain ones, and nothing else about them changes', async () => {
+  await start()
+  const [id, other] = [await savePicture(), await savePicture('Other', clean)]
+  for (const kind of ['board', 'style'] as const) {
+    await engine.changeForAgent('Codex', { do: 'add', kind, name: `Zebrafish ${kind}`, ids: [id, other], mayCreate: true })
+    await engine.changeForAgent('Codex', { do: 'add', kind, name: `Left zebrafish ${kind}`, ids: [id, other], mayCreate: true })
+  }
+  const own = await engine.createBoard('Desk', [id])
+  const renamed = await engine.createBoard('Work', [id])
+  const change = await engine.changeForAgent('Codex', { do: 'rename', kind: 'board', name: renamed.id, newName: 'Zebrafish work' })
+  await engine.undoForAgent(change!.changeId)
+  const before = await engine.boards()
+  const left = before.find(({ name }) => name.startsWith('Left'))!
+  await engine.removeFromBoard(left.id, [id])
+  await hideQuietly(id)
+  const after = await engine.boards()
+  expect(after.map(({ name }) => name)).toEqual(['Board', 'Board 2', 'Desk', 'Work'])
+  expect(after.map((board) => [board.id, board.count])).toEqual(before.map((board) => [board.id, board.id === left.id ? 1 : board.count]))
+  expect((await engine.styles()).map(({ name, count }) => [name, count])).toEqual([['Style', 2], ['Style 2', 2]])
+  expect(everythingStored()).not.toMatch(secretWord)
+  expect((await engine.get(id))!.hideNotice!.groups).toEqual([{ kind: 'board', id: own.id, name: 'Desk' }, { kind: 'board', id: renamed.id, name: 'Work' }])
+  await hideAgain(id)
+  expect((await engine.boards()).map(({ name }) => name)).toEqual(['Board', 'Board 2', 'Desk', 'Work'])
+})
+
+test('after hiding the person is told which of their words are still shared, until they close it', async () => {
+  await start()
+  const [plain, worded] = [await savePicture(), await savePicture()]
+  expect((await engine.get(plain))!.hideNotice).toBeNull()
+  expect((await hideQuietly(plain)).hideNotice).toEqual({ title: '', note: '', tags: [], groups: [] })
+  await engine.update(worded, { title: 'My page', note: 'Ask Bo', tags: ['work'] })
+  expect((await hideQuietly(worded)).hideNotice).toEqual({ title: 'My page', note: 'Ask Bo', tags: ['work'], groups: [] })
+  await restart()
+  await engine.update(worded, { tags: [] })
+  expect((await engine.get(worded))!.hideNotice).toEqual({ title: 'My page', note: 'Ask Bo', tags: [], groups: [] })
+  engine.closeHideNotice(worded)
+  expect((await engine.get(worded))!.hideNotice).toBeNull()
+  await hide(plain, [], 1)
+  expect((await engine.get(plain))!.hideNotice).toBeNull()
 })
 
 test('a name made up from the picture goes, a name the person chose stays', async () => {
@@ -295,7 +395,8 @@ test('a name made up from the picture goes, a name the person chose stays', asyn
   const id = await savePicture()
   const [made, chosen] = [await engine.createStyle('Zebrafish red', [id]), await engine.createStyle('My look', [id])]
   const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
-  db.prepare(`UPDATE styles SET description = 'Red zebrafish', suggested_name = 'Zebrafish red', suggested_description = 'Red zebrafish', named_from = ?`).run(JSON.stringify([id]))
+  db.prepare(`UPDATE styles SET description = 'Red zebrafish', suggested_name = 'Zebrafish red', suggested_description = 'Red zebrafish', description_ai = 1, named_from = ?`).run(JSON.stringify([id]))
+  db.prepare('UPDATE styles SET name_ai = 1 WHERE id = ?').run(made.id)
   db.prepare(`INSERT INTO style_suggestions (id, name, description, item_seqs, look, state, offered_at) SELECT 'offer', 'Zebrafish red', 'Red', json_array(seq), ?, 'open', 1 FROM items`)
     .run(JSON.stringify({ tags: [['zebrafish', 1]], colors: ['#ff0000'], namedFrom: [id] }))
   db.close()
@@ -328,18 +429,22 @@ test('a picture being marked up is kept from AI until that ends, even after a cr
   expect(await engine.getShared(id)).toMatchObject({ id })
 })
 
-test('dropping the marks lets AI read the picture, and one it had read already is shared again after a crash', async () => {
+test('a picture AI had read stays away from agents after a crash, until the marks are saved or dropped', async () => {
   await start()
-  const { id } = await engine.saveHeld({ kind: 'image', bytes: open })
-  engine.startMarking(id)
-  engine.releaseAi(id)
-  engine.finishMarking(id)
-  expect(await settled(engine, id)).toMatchObject({ title: 'Zebrafish invoice' })
-  engine.startMarking(id)
-  expect(await engine.getShared(id)).toBeNull()
+  const [dropped, saved] = [await savePicture(), await savePicture()]
+  for (const id of [dropped, saved]) engine.startMarking(id)
   await restart()
-  expect(await engine.getShared(id)).toMatchObject({ isBeingMarked: false })
-  expect((await engine.findShared({ text: 'zebrafish' })).items).toHaveLength(1)
+  for (const id of [dropped, saved]) {
+    expect(await engine.get(id)).toMatchObject({ isBeingMarked: true, ai: 'ready' })
+    expect(await engine.getShared(id)).toBeNull()
+  }
+  expect((await engine.findShared({ text: 'zebrafish' })).items).toEqual([])
+  await expect(engine.sendToChat({ text: 'What is it?', itemIds: [saved] })).rejects.toThrow('Finish that first')
+  engine.finishMarking(dropped)
+  expect((await engine.findShared({ text: 'zebrafish' })).items.map(({ id }) => id)).toEqual([dropped])
+  await hide(saved)
+  engine.finishMarking(saved)
+  expect(await settled(engine, saved)).toMatchObject({ title: 'Plain page', isBeingMarked: false })
 })
 
 test('blocks that cover nothing, reach outside or are not painted black are refused', async () => {
@@ -397,4 +502,25 @@ test.each([12, 13])('a library from version %i keeps its pictures, marks and wor
   expect((await engine.markup(id, 0)).marks).toEqual(version === 13 ? [arrow] : [])
   await hide(id, [block(), arrow], version === 13 ? 1 : 0)
   expect(await settled(engine, id)).toMatchObject({ title: 'Plain page', note: 'My note', hidesPart: true })
+})
+
+test('an older library knows what agents wrote from its records, and tells the person about the rest', async () => {
+  await start()
+  const [written, unknown] = [await savePicture(), await savePicture()]
+  await rewrite(written, { title: 'Invoice zebrafish', note: 'A zebrafish' })
+  await engine.changeForAgent('Codex', { do: 'add', kind: 'board', name: 'Zebrafish board', ids: [written], mayCreate: true })
+  await engine.update(unknown, { title: 'Bo and the page', note: 'Ask Bo', tags: ['red', 'work'] })
+  const desk = await engine.createBoard('Desk', [written, unknown])
+  const before = [await engine.get(written), await engine.get(unknown), await engine.boards()]
+  await engine.close()
+  const db = new DatabaseSync(join(space.dir, 'crumbs.db'))
+  db.exec(`${withoutHiding} PRAGMA user_version = 13`)
+  db.close()
+  await start()
+  expect([await engine.get(written), await engine.get(unknown), await engine.boards()]).toEqual(before)
+  expect(await hideQuietly(written)).toMatchObject({ title: 'Picture', note: '', hideNotice: { title: '', note: '', groups: [{ id: desk.id }] } })
+  expect((await engine.boards()).map(({ name }) => name)).toEqual(['Board', 'Desk'])
+  expect(await hideQuietly(unknown)).toMatchObject({
+    title: 'Bo and the page', note: 'Ask Bo', tags: ['red', 'work'], hideNotice: { title: 'Bo and the page', note: 'Ask Bo', tags: ['red', 'work'], groups: [{ name: 'Desk' }] }
+  })
 })

@@ -192,7 +192,7 @@ export class Enricher {
     )
     const described = (row: ItemRow): Partial<ItemRow> => ({
       title: row.title_edited || hasOwnName(row) ? row.title : description.title,
-      tags: row.tags_edited ? row.tags : JSON.stringify(description.tags),
+      tags: row.tags_edited ? row.tags : JSON.stringify([...new Set([...(JSON.parse(row.own_tags) as string[]), ...description.tags])]),
       readable_text: readFromPicture.has(row.type) ? description.readableText : row.readable_text,
       summary: description.summary,
       ai: 'ready',

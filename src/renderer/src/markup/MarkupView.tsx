@@ -24,7 +24,6 @@ import { useMarks } from './useMarks'
 import styles from './MarkupView.module.css'
 
 const COPIED_SHOWN_MS = 1600
-const NOTICE_MS = 12_000
 const HIDE_NOTICE = 'hide-notice'
 const STEP_PX = 1
 const BIG_STEP_PX = 10
@@ -69,10 +68,7 @@ function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, orig
   const size = useMemo<Size>(() => ({ width: image.naturalWidth, height: image.naturalHeight }), [image])
   const style = useMemo(() => styleFor(size), [size])
   const draw = useCallback((marks: readonly Mark[]) => drawFinished(image, original, marks), [image, original])
-  const onHidden = useCallback(() => {
-    if (!isNew) toast({ id: 'hidden', title: 'Hidden from now on', description: 'Earlier copies may still show it.' })
-  }, [isNew, toast])
-  const { marks, change, undo, redo, canUndo, canRedo, isSaving, hasSaved, wasDeleted, isUnsavedNow, save } = useMarks({ id, page, opened: markup, draw, onHidden })
+  const { marks, change, undo, redo, canUndo, canRedo, isSaving, hasSaved, wasDeleted, isUnsavedNow, save } = useMarks({ id, page, opened: markup, draw })
   const root = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const stopGesture = useRef(() => false)
@@ -88,6 +84,7 @@ function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, orig
   const [isPanning, setPanning] = useState(false)
   const [isAsking, setAsking] = useState(false)
   const [isCopied, setCopied] = useState(false)
+  const [isTellingHide, setTellingHide] = useState(false)
   const selected = marks.find(mark => mark.id === selectedId)
   const comments = marks.filter(mark => mark.kind === 'comment')
   const colorOf = selected?.kind ?? tool
@@ -129,7 +126,7 @@ function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, orig
   const tellOnce = () => {
     if (localStorage.getItem(HIDE_NOTICE)) return
     localStorage.setItem(HIDE_NOTICE, 'shown')
-    toast({ id: HIDE_NOTICE, title: 'Crumbs keeps the original on this computer', description: 'Everything you share or copy from now on shows the black block.', duration: NOTICE_MS })
+    setTellingHide(true)
   }
   const replace = (mark: Mark, joins = '') => change(before => before.map(other => other.id === mark.id ? mark : other), joins)
   const remove = (gone: string) => {
@@ -175,7 +172,7 @@ function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, orig
     try {
       const item = await window.crumbs.get(id)
       if (!item) throw new Error('This item no longer exists.')
-      if (withComments) await copyWithComments(page ? item.pages[page - 1].image : item.image, item.comments.filter(comment => comment.page === page))
+      if (withComments) await copyWithComments(id, page ? item.pages[page - 1].image : item.image, item.comments.filter(comment => comment.page === page))
       else await window.crumbs.copyItem(id, page)
       setCopied(true)
     } catch (error) {
@@ -273,6 +270,10 @@ function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, orig
       {(comments.length > 0 || tool === 'comment') && <Comments comments={comments} selectedId={selectedId} wanted={wanted} onSelect={setSelectedId}
         onWrite={(written, text) => change(before => before.map(mark => mark.id === written && mark.kind === 'comment' ? { ...mark, text } : mark), `comment:${written}`)} onDelete={remove} />}
     </div>
+    {isTellingHide && <p className={styles.told} role="status">
+      <span><b>Crumbs keeps the original on this computer.</b> Everything you share or copy from now on shows the black block.</span>
+      <Button variant="secondary" size="sm" onClick={() => setTellingHide(false)}>OK</Button>
+    </p>}
     <Dialog open={isAsking} onOpenChange={setAsking}>
       <DialogContent title="Save your marks?" className={styles.ask}>
         <div className={styles.answers}>

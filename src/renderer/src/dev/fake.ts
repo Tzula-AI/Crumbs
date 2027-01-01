@@ -173,7 +173,7 @@ function toItem(seed: Seed, index: number): Item {
     createdAt: Date.now() - index * 7 * HOUR, ai: 'ready',
     media: bars ? soundFile(bars, seconds ?? 1) : clip?.src ?? '', mime: bars ? 'audio/wav' : video ? 'video/webm' : picture ? 'image/svg+xml' : '',
     fileName: '', sizeBytes: 0, durationMs: bars ? (seconds ?? 1) * 1000 : clip?.durationMs ?? 0, waveform: bars ?? [],
-    pages: morePages?.map(page) ?? [], comments: [], component: null, isPrivate: false, hidesPart: false, isBeingMarked: false, binnedAt: null,
+    pages: morePages?.map(page) ?? [], comments: [], component: null, isPrivate: false, hidesPart: false, isBeingMarked: false, hideNotice: null, binnedAt: null,
     ...rest,
     type: bars ? 'sound' : video ? 'video' : rest.type ?? 'image'
   }
@@ -502,6 +502,8 @@ const api: CrumbsApi = {
   },
   async startMarking() {},
   async finishMarking() {},
+  async closeHideNotice() {},
+  async rememberCopied() {},
   async retryAi(id) {
     items = items.map(item => item.id === id ? { ...item, ai: 'pending', aiError: '' } : item)
     changed()

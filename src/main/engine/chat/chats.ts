@@ -12,7 +12,7 @@ import type { Retrieval } from '../retrieval/retrieve'
 import { signInAgainError, type SettingsStore } from '../settings'
 import type { Styles } from '../styles'
 import { TemporaryError } from '../worker'
-import type { ChangeRecord, LibraryChanges } from './changes'
+import type { ChangeRecord, Forgotten, LibraryChanges } from './changes'
 import { LibraryConversation } from './conversation'
 import type { Overview } from './overview'
 import { instructions, tools } from './prompt'
@@ -106,8 +106,8 @@ export class Chats {
     return this.detail(chatId)!
   }
 
-  forget(itemId: string): void {
-    this.store.forget(itemId)
+  forget(gone: Forgotten): void {
+    this.store.forget(gone)
   }
 
   rename(id: string, title: string): void {

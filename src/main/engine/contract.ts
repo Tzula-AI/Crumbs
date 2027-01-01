@@ -22,6 +22,7 @@ export interface Engine extends Pick<CrumbsApi, (typeof dataMethods)[number]> {
   saveMarkup(id: string, page: number, save: MarkupSave): Promise<MarkupSaved | null>
   startMarking(id: string): void
   finishMarking(id: string): void
+  closeHideNotice(id: string): void
   timesMarked(): number
   findShared(query: Query): Promise<QueryResult>
   wordsIn(id: string): Promise<string>

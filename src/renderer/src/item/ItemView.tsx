@@ -31,6 +31,7 @@ import { copyWithComments } from '@/markup/draw'
 import { MarkupView } from '@/markup/MarkupView'
 import { ComponentDetail } from './ComponentDetail'
 import { FullView } from './FullView'
+import { HideNotice } from './HideNotice'
 import { Palette } from './Palette'
 import { SoundPlayer, VideoPlayer } from './Players'
 import { Tags } from './Tags'
@@ -91,6 +92,7 @@ export function ItemView({ id }: { id: string }) {
   const entered = useRef(false)
   const [similar, setSimilar] = useState<Item[]>([])
   const [note, setNote] = useState<{ id: string; text: string } | null>(null)
+  const storedNote = useRef({ id: '', text: '' })
   const [noteSave] = useState(() => new DelayedSave(500))
   const isPicture = !!item?.image && item.type !== 'sound' && !(item.type === 'video' && item.media)
   const hasFile = isPicture || !!item?.media
@@ -113,8 +115,12 @@ export function ItemView({ id }: { id: string }) {
   }, [id])
 
   useEffect(() => {
-    if (item && note?.id !== item.id) setNote({ id: item.id, text: item.note })
-  }, [item, note])
+    if (!item) return
+    const known = storedNote.current
+    storedNote.current = { id: item.id, text: item.note }
+    if (known.id !== item.id) setNote(storedNote.current)
+    else if (known.text !== item.note) setNote(written => written?.id === item.id && written.text !== known.text ? written : storedNote.current)
+  }, [item])
 
   useEffect(() => () => void noteSave.now(), [id, noteSave])
 
@@ -263,8 +269,9 @@ export function ItemView({ id }: { id: string }) {
     </div>
     <ScrollArea inert={!!markup} className={styles.panel} viewportClassName={styles.details} fade={24}>
       {item && <>
-        <InlineEdit key={item.id} as="h1" variant="title" multiline label="Title" value={item.title} placeholder="Add a title" className={styles.title}
-          onSave={title => window.crumbs.update(item.id, { title }).catch(error => { failed(error); throw error })} />
+        {item.hideNotice && !markup && <HideNotice id={item.id} notice={item.hideNotice} />}
+        <div data-words="title"><InlineEdit key={item.id} as="h1" variant="title" multiline label="Title" value={item.title} placeholder="Add a title" className={styles.title}
+          onSave={title => window.crumbs.update(item.id, { title }).catch(error => { failed(error); throw error })} /></div>
         {item.artist && <p className={styles.source}>{item.artist}</p>}
 
         <div className={styles.actions}>
@@ -299,24 +306,24 @@ export function ItemView({ id }: { id: string }) {
         {item.isBeingMarked && !markup && markedHere.current !== id && <div className={styles.unfinished}>
           <p>You did not finish marking this up, so AI and agents cannot see it yet.</p>
           <span className={styles.fixes}>
-            <Button variant="secondary" size="sm" onClick={() => navigate({ markup: 'saved' })}>Mark up</Button>
+            <Button variant="secondary" size="sm" onClick={() => navigate({ markup: 'saved' })}>Finish marking up</Button>
             <Button variant="ghost" size="sm" onClick={() => void window.crumbs.finishMarking(item.id)}>Share as it is</Button>
           </span>
         </div>}
         {item.ai === 'pending' && !item.isBeingMarked && <p className={styles.reading}>Reading this now. The title, tags and summary appear here when it is done.</p>}
         {item.aiSummary && <p className={styles.summary}>{item.aiSummary}</p>}
 
-        {(item.type !== 'note' || !!item.image) && <Textarea label="Note" rows={3} className={styles.note} value={note?.id === item.id ? note.text : item.note} placeholder="Why did you save this?"
-          onChange={event => writeNote(event.target.value)} />}
+        {(item.type !== 'note' || !!item.image) && <div data-words="note"><Textarea label="Note" rows={3} className={styles.note} value={note?.id === item.id ? note.text : item.note} placeholder="Why did you save this?"
+          onChange={event => writeNote(event.target.value)} /></div>}
 
         {comments.length > 0 && <section className={styles.block}>
           <h2>Comments</h2>
           <WrittenComments comments={comments} />
-          <Button variant="secondary" size="sm" className={styles.copyComments} onClick={() => void copyWithComments(page?.image ?? item.image, comments)
+          <Button variant="secondary" size="sm" className={styles.copyComments} onClick={() => void copyWithComments(item.id, page?.image ?? item.image, comments)
             .then(() => toast({ title: 'Copied' }), error => toast({ type: 'error', title: 'Could not copy that', description: problemText(error) }))}><Icon icon={Copy01Icon} />Copy with comments</Button>
         </section>}
 
-        <Tags tags={item.tags} onChange={tags => void window.crumbs.update(item.id, { tags }).catch(failed)} />
+        <div data-words="tags"><Tags tags={item.tags} onChange={tags => void window.crumbs.update(item.id, { tags }).catch(failed)} /></div>
 
         {item.component
           ? <ComponentDetail component={item.component} colours={item.colorsByDominance.length > 0 && <Palette colors={item.colorsByDominance} />} />

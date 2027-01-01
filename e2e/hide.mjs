@@ -24,6 +24,7 @@ const SECRET = /zebrafish/i
 const SECRET_COLOR = /#f[0-9a-f]0[0-9a-f]f[0-9a-f]/i
 const CODE = { name: 'Zebrafish card', html: '<b>zebrafish 4200</b>', css: '.zebrafish { color: #ff00ff }', svg: '', fonts: [{ family: 'Zebrafish Sans', weight: '400', sizePx: 12 }], spacing: [] }
 const errors = []
+const only = process.argv[2]
 
 const until = async (what, check) => {
   for (let tries = 0; tries < 200; tries++) {
@@ -37,6 +38,7 @@ const until = async (what, check) => {
 let app
 let library
 const step = async (name, run) => {
+  if (only && !name.includes(only)) return
   const started = performance.now()
   await run().catch(async (error) => {
     await library.screenshot({ path: join(shots, 'failed.png') }).catch(() => {})
@@ -455,7 +457,7 @@ try {
     await library.evaluate((wanted) => { location.hash = `#/?item=${wanted}` }, id)
     await library.getByText('You did not finish marking this up').waitFor()
     await library.screenshot({ path: join(shots, 'unfinished.png') })
-    await library.getByRole('dialog').locator('p', { hasText: 'You did not finish' }).locator('..').getByRole('button', { name: 'Mark up' }).click()
+    await library.getByRole('button', { name: 'Finish marking up' }).click()
     await tool('Done').waitFor()
     await coverSecret()
     await done()
@@ -513,6 +515,110 @@ try {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('page.html')).close())
   })
   else console.log('--  a capture of several pictures (no screen permission)')
+
+  await step('a crash with a block drawn on a picture AI had read keeps it from agents and chat', async () => {
+    const { id } = await drawPage()
+    assert.match((await settled(id)).title, SECRET)
+    await openMarkup(id)
+    await coverSecret()
+    await until('the hold stored', async () => (await get(id)).isBeingMarked)
+    const running = app.process()
+    const gone = new Promise((exited) => running.once('exit', exited))
+    running.kill('SIGKILL')
+    await gone
+    await launch()
+    asked.length = 0
+    const agent = connectAgent()
+    await agent.start()
+    const got = await agent.call('get', { id, original: true })
+    assert.deepEqual([got.words, got.pictures], ['There is no item with this id.', []])
+    assert.ok(!(await agent.call('find', { query: 'zebrafish' })).words.includes(id))
+    agent.stop()
+    await assert.rejects(library.evaluate((wanted) => window.crumbs.sendToChat({ text: 'What is this?', itemIds: [wanted] }), id), /Finish that first/)
+    assert.deepEqual(asked.filter(({ path }) => !path.endsWith('/embeddings')), [])
+    await openMarkup(id)
+    await coverSecret()
+    await done()
+    assert.equal((await settled(id)).title, 'Order page')
+  })
+
+  await step('in a small window the notices cover nothing, and name the words that are still shared', async () => {
+    const { id } = await drawPage()
+    await drawPage({ addTo: id })
+    await settled(id)
+    const agent = connectAgent()
+    await agent.start()
+    await agent.call('edit_items', { ids: [id], note: 'The card says zebrafish', add_tags: ['zebrafish card'] })
+    await agent.call('add_to_group', { kind: 'board', name: 'Zebrafish things', ids: [id], create: true })
+    agent.stop()
+    await library.evaluate(async (wanted) => {
+      localStorage.removeItem('hide-notice')
+      await window.crumbs.createBoard('Desk', [wanted])
+      const { tags } = await window.crumbs.get(wanted)
+      await window.crumbs.update(wanted, { title: 'Order of Bo', tags: [...tags, 'work'] })
+    }, id)
+    const resize = (wide, high) => app.evaluate(({ BrowserWindow }, [width, height]) => {
+      const window = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().includes('library.html'))
+      window.setMinimumSize(400, 400)
+      window.setContentSize(width, height)
+    }, [wide, high])
+    await resize(1000, 700)
+    await openMarkup(id)
+    await coverSecret()
+    await library.getByText('Crumbs keeps the original on this computer').waitFor()
+    await sleep(300)
+    await library.screenshot({ path: join(shots, 'small-first.png') })
+    await editor().getByRole('button', { name: 'Page 2' }).click({ timeout: 3000 })
+    await editor().locator('[aria-label="Page 2"][aria-pressed="true"]').waitFor()
+    await coverSecret()
+    await done()
+    const view = library.getByRole('dialog')
+    await view.getByText('These words are still shared').waitFor()
+    await sleep(300)
+    await library.screenshot({ path: join(shots, 'small-notice.png') })
+    await view.getByRole('button', { name: 'Page 1' }).click({ timeout: 3000 })
+    await view.getByRole('button', { name: 'Page 2' }).click({ timeout: 3000 })
+    const status = view.getByRole('status').filter({ hasText: 'hidden from now on' })
+    assert.deepEqual(await status.getByRole('button').allTextContents(), ['Title “Order of Bo”', 'Tags “work”', 'Board “Desk”', 'OK'])
+    const note = view.getByRole('textbox', { name: 'Note' })
+    assert.equal(await note.inputValue(), '', 'the note of the agent is gone from the field too')
+    await note.fill('Mine')
+    await until('the note kept', async () => (await get(id)).note === 'Mine')
+    await status.getByRole('button', { name: 'Your note' }).click()
+    assert.equal(await note.evaluate((field) => field === document.activeElement), true)
+    await status.getByRole('button', { name: 'Tags “work”' }).click()
+    assert.equal(await view.getByRole('textbox', { name: 'Add tag' }).evaluate((field) => field === document.activeElement), true)
+    await status.getByRole('button', { name: 'Title “Order of Bo”' }).click()
+    await library.keyboard.press(`${MOD}+a`)
+    await library.keyboard.type('Order')
+    await library.keyboard.press('Enter')
+    await status.getByRole('button', { name: 'Title “Order”' }).waitFor()
+    await status.getByRole('button', { name: 'Board “Desk”' }).click()
+    await library.getByRole('button', { name: 'Export picture' }).waitFor()
+    assert.ok((await library.evaluate(() => window.crumbs.boards())).some(({ name, count }) => name === 'Board' && count === 1))
+    await library.evaluate((wanted) => { location.hash = `#/?item=${wanted}` }, id)
+    await status.getByRole('button', { name: 'OK' }).click()
+    await status.waitFor({ state: 'detached' })
+    assert.equal((await get(id)).hideNotice, null)
+    await resize(1280, 820)
+  })
+
+  await step('a picture copied with its comments is covered on the clipboard too', async () => {
+    const { id } = await drawPage({ title: 'With comments' })
+    await openMarkup(id)
+    await library.keyboard.press('c')
+    const box = await editor().getByRole('application', { name: 'Picture' }).locator('img').boundingBox()
+    await library.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.85)
+    await library.keyboard.type('look')
+    await done()
+    await library.getByRole('button', { name: 'Copy with comments' }).click()
+    await library.getByText('Copied', { exact: true }).waitFor()
+    assert.equal(await showsSecret(await copied()), true)
+    await openMarkup(id)
+    await coverSecret()
+    await done()
+    assert.equal(await showsSecret(await copied()), false)
+  })
 
   await step('closing the window ends the marking too', async () => {
     asked.length = 0

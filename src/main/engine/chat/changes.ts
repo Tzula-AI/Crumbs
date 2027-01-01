@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
 import type { ChatChange, ChatSubject, ItemPatch, Placement } from '@shared/types'
 import type { Boards } from '../boards'
-import type { ItemRow, Library } from '../library'
+import { nameWriterOf, putNameWriter, type NameWriter, type PlainName } from '../groupnames'
+import type { ItemRow, Library, Written } from '../library'
 import type { Styles } from '../styles'
 import { normalizeTags } from '../text'
+import { noneByAi, ownPart } from '../writers'
 import type { Overview } from './overview'
 
 type GroupKind = ChatSubject['kind']
@@ -12,8 +15,8 @@ type Field = keyof Edit
 
 type Added = { what: 'added'; group: ChatSubject; isNew: boolean; itemIds: string[] }
 type Removed = { what: 'removed'; group: ChatSubject; itemIds: string[]; placements: Placement[] }
-type Renamed = { what: 'renamed'; group: ChatSubject; before: string; askedAs?: string }
-type Edited = { what: 'edited'; edits: { itemId: string; before: Edit; after: Edit }[] }
+type Renamed = { what: 'renamed'; group: ChatSubject; before: string; askedAs?: string; was?: NameWriter }
+type Edited = { what: 'edited'; edits: { itemId: string; before: Edit; after: Edit; was?: Partial<Written> }[] }
 type Change = Added | Removed | Renamed | Edited
 
 export type ChangeRecord = Change & { id: string; isUndone: boolean }
@@ -26,6 +29,7 @@ export interface PastCall {
 }
 
 interface ChangesParts {
+  db: DatabaseSync
   library: Library
   boards: Boards
   styles: Styles
@@ -35,6 +39,7 @@ interface ChangesParts {
 }
 
 const maxNoteLength = 5000
+const tables = { board: 'boards', style: 'styles' } as const
 const fields: readonly Field[] = ['title', 'note', 'tags']
 export const things = (count: number) => (count === 1 ? '1 thing' : `${count} things`)
 const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other)
@@ -49,7 +54,7 @@ export class LibraryChanges {
   addResolved(kind: GroupKind, name: string, itemIds: readonly string[], known: ChatSubject | null): ChangeRecord | null {
     const groups = this.groupsOf(kind)
     if (!known) {
-      const made = groups.create(name, itemIds)
+      const made = groups.create(name, itemIds, 'ai')
       return this.record({ what: 'added', group: { kind, id: made.id, name: made.name }, isNew: true, itemIds: [...itemIds] })
     }
     const inside = new Set(groups.itemIds(known.id))
@@ -72,25 +77,29 @@ export class LibraryChanges {
   rename(group: ChatSubject, name: string): ChangeRecord | null {
     const groups = this.groupsOf(group.kind)
     const before = groups.nameOf(group.id)!
-    groups.rename(group.id, name)
+    const was = this.nameWriter(group)
+    groups.rename(group.id, name, 'ai')
     const now = groups.nameOf(group.id)!
-    return now === before ? null : this.record({ what: 'renamed', group: { ...group, name: now }, before, askedAs: group.name })
+    return now === before ? null : this.record({ what: 'renamed', group: { ...group, name: now }, before, askedAs: group.name, was })
   }
 
   edit(itemIds: readonly string[], { title, note }: Pick<Edit, 'title' | 'note'>, tags: { added: string[]; removed: string[] }): ChangeRecord | null {
     const added = normalizeTags(tags.added)
     const removed = new Set(normalizeTags(tags.removed))
-    const edits = this.parts.library.visibleItems(itemIds).flatMap((item) => {
-      this.write(item.id, { title, note: note?.slice(0, maxNoteLength), tags: [...item.tags, ...added].filter((tag) => !removed.has(tag)) })
-      const now = this.parts.library.item(item.id)!
+    const { library, startingAiState } = this.parts
+    const edits = library.visibleItems(itemIds).flatMap((item) => {
+      const row = library.visibleRow(item.id)
+      library.edit(item.id, { title, note: note?.slice(0, maxNoteLength), tags: [...item.tags, ...added].filter((tag) => !removed.has(tag)) }, startingAiState(), 'ai')
+      const now = library.item(item.id)!
       const changed = fields.filter((field) => !isSame(item[field], now[field]))
-      return changed.length ? [{ itemId: item.id, before: only(changed, item), after: only(changed, now) }] : []
+      return changed.length ? [{ itemId: item.id, before: only(changed, item), after: only(changed, now), was: writtenIn(row) }] : []
     })
     return edits.length ? this.record({ what: 'edited', edits }) : null
   }
 
   undo(change: ChangeRecord): void {
-    if (change.what === 'edited' && change.edits.every(({ before }) => !Object.keys(before).length)) throw new Error('This change can not be undone any more.')
+    const isForgotten = change.what === 'edited' ? change.edits.every(({ before }) => !Object.keys(before).length) : change.what === 'renamed' && change.before === change.group.name
+    if (isForgotten) throw new Error('This change can not be undone any more.')
     if (change.what === 'edited') this.undoEdits(change)
     else if (this.groupsOf(change.group.kind).nameOf(change.group.id) !== undefined) this.undoInGroup(change)
     this.parts.changed()
@@ -135,7 +144,9 @@ export class LibraryChanges {
     const { kind, id, name } = change.group
     const groups = this.groupsOf(kind)
     if (change.what === 'renamed') {
-      if (groups.nameOf(id) === name) groups.rename(id, change.before)
+      if (groups.nameOf(id) !== name) return
+      groups.rename(id, change.before, 'person')
+      if (change.was) putNameWriter(this.parts.db, tables[kind], id, change.was)
     } else if (change.what === 'added') {
       groups.remove(id, change.itemIds)
       if (change.isNew && !groups.itemIds(id).length) groups.delete(id)
@@ -146,14 +157,16 @@ export class LibraryChanges {
   }
 
   private undoEdits({ edits }: Edited): void {
-    for (const { itemId, before, after } of edits) {
-      const item = this.parts.library.item(itemId)
-      if (item) this.write(itemId, only(fields.filter((field) => field in before && isSame(item[field], after[field])), before))
+    const { library } = this.parts
+    for (const { itemId, before, after, was = {} } of edits) {
+      const item = library.item(itemId)
+      const back = item ? fields.filter((field) => field in before && isSame(item[field], after[field])) : []
+      if (back.length) library.putBack(itemId, only(back, before), was)
     }
   }
 
-  private write(itemId: string, edit: Edit): void {
-    this.parts.library.edit(itemId, edit, this.parts.startingAiState())
+  private nameWriter({ kind, id }: ChatSubject): NameWriter {
+    return nameWriterOf(this.parts.db, tables[kind], id)
   }
 
   private record(change: Change): ChangeRecord {
@@ -170,9 +183,32 @@ function only(wanted: readonly Field[], from: Edit): Edit {
   return Object.fromEntries(wanted.map((field) => [field, from[field]]))
 }
 
-export function withoutOldWords(change: ChangeRecord, itemId: string): ChangeRecord {
-  if (change.what !== 'edited') return change
-  return { ...change, edits: change.edits.map((edit) => (edit.itemId === itemId ? { ...edit, before: 'note' in edit.before ? { note: edit.before.note } : {} } : edit)) }
+function writtenIn({ title_edited, title_ai, note_ai, tags_edited, own_tags }: ItemRow): Written {
+  return { title_edited, title_ai, note_ai, tags_edited, own_tags }
+}
+
+export interface Forgotten {
+  itemId: string
+  now: Edit
+  names: PlainName[]
+}
+
+export function withoutOldWords(change: ChangeRecord, { itemId, now, names }: Forgotten): ChangeRecord {
+  if (change.what === 'edited') {
+    return { ...change, edits: change.edits.map((edit) => (edit.itemId === itemId ? { ...edit, ...ownWords(edit, now), after: only(fields.filter((field) => field in edit.after), now) } : edit)) }
+  }
+  const renamed = names.find(({ id }) => id === change.group.id)
+  if (!renamed) return change
+  const group = { ...change.group, name: renamed.name }
+  return change.what === 'renamed' ? { ...change, group, before: renamed.name, askedAs: renamed.name } : { ...change, group }
+}
+
+function ownWords({ before, was }: Edited['edits'][number], now: Edit): { before: Edit; was: Partial<Written> } {
+  const own: Edit = {}
+  if (before.title !== undefined && was?.title_edited && was.title_ai === noneByAi) own.title = before.title
+  if (before.note !== undefined && was?.note_ai !== undefined) own.note = ownPart(before.note, was.note_ai)
+  if (before.tags && was?.own_tags !== undefined) own.tags = JSON.parse(was.own_tags) as string[]
+  return { before: only(fields.filter((field) => field in own && !isSame(own[field], now[field])), own), was: {} }
 }
 
 function told(change: ChangeRecord): string {
