@@ -26,6 +26,40 @@ export async function checkPutBack({ library, connectAgent, emptyLibrary, saveCo
     for (const word of words) assert.ok(note.includes(word), `${word}: ${JSON.stringify(note)}`)
     assert.equal(note.split('For the hall').length, 2, note)
   }
+  const press = async (button, gap) => {
+    await button.waitFor()
+    await sleep(300)
+    const box = await button.boundingBox()
+    const at = [box.x + box.width / 2, box.y + box.height / 2]
+    await library.mouse.click(...at)
+    await sleep(gap)
+    await library.mouse.down({ clickCount: 2 })
+    await library.mouse.up({ clickCount: 2 })
+    await sleep(600)
+    return at
+  }
+  const waiting = (id) => library.evaluate(async (owner) => (await window.crumbs.takenOff(owner)).map(({ kind }) => kind).sort(), id)
+  const words = { title: 'Zebrafish lamp', note: 'Goes with the zebrafish', add_tags: ['zebrafish'] }
+  for (const name of ['Delete', 'Put back']) {
+    const { lamp } = await hideBeside(words)
+    const at = await press(library.getByRole('button', { name: `${name} title Zebrafish lamp` }), 150)
+    assert.deepEqual(await waiting(lamp), ['note', 'tags'], `${name} clicked twice`)
+    await library.mouse.click(...at)
+    await until('a click of its own', async () => (await waiting(lamp)).join() === 'note')
+    await library.getByRole('button', { name: `${name} note` }).press('Enter')
+    await until('the keyboard', async () => !(await waiting(lamp)).length)
+    if (name === 'Delete') continue
+    const { id: second, lamp: beside } = await hideBeside(words)
+    await library.evaluate((wanted) => { location.hash = `#/?item=${wanted}` }, second)
+    const taken = async () => (await get(second)).hideNotice?.taken.length
+    const before = await taken()
+    await press(back('title'), 150)
+    assert.equal(await taken(), before - 1, 'in the notice')
+    const { boardIds: [board] } = await get(beside)
+    await library.evaluate((place) => { location.hash = place }, `#/board/${board}`)
+    await press(library.getByRole('button', { name: 'Delete name Zebrafish board' }), 150)
+    assert.deepEqual(await waiting(board), [])
+  }
   for (const gap of [0, 450]) {
     const { lamp } = await hideBeside({ note: 'Goes with the zebrafish' })
     await back('note').waitFor()

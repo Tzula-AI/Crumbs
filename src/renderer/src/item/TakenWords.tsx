@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { TakenWords } from '@shared/types'
 import { problemText } from '@/app/actions'
+import { ignoreSecondClick } from '@/app/second-click'
 import { afterSaving } from '@/app/unsaved'
 import { Button } from '@/components/arc/button/button'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
@@ -21,8 +22,8 @@ export function TakenList({ taken, nameOf, canDelete = false }: { taken: TakenWo
     return <li key={entry.id}>
       <span><b>{name}</b> {words}</span>
       <span className={styles.takenActions}>
-        <Button variant="secondary" size="sm" aria-label={`Put back ${label}`} onClick={() => putBack(entry.id)}>Put back</Button>
-        {canDelete && <Button variant="ghost" size="sm" aria-label={`Delete ${label}`} onClick={() => void afterSaving(() => window.crumbs.deleteTaken(entry.id)).catch(failed)}>Delete</Button>}
+        <Button variant="secondary" size="sm" aria-label={`Put back ${label}`} onClick={event => { ignoreSecondClick(event); putBack(entry.id) }}>Put back</Button>
+        {canDelete && <Button variant="ghost" size="sm" aria-label={`Delete ${label}`} onClick={event => { ignoreSecondClick(event); void afterSaving(() => window.crumbs.deleteTaken(entry.id)).catch(failed) }}>Delete</Button>}
       </span>
     </li>
   })}</ul>
