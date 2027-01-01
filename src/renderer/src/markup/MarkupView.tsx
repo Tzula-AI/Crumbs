@@ -12,6 +12,7 @@ import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToastStack } from '@/components/arc/toast-stack/toast-stack'
 import { isEditable, overlayOpen } from '@/ui/keys'
 import { useMenu } from '@/ui/menu'
+import { tellBinned } from './binned'
 import { Canvas } from './Canvas'
 import { Comments } from './Comments'
 import { copyWithComments, drawFinished, type OriginalPicture } from './draw'
@@ -63,7 +64,7 @@ export function MarkupView(props: MarkupViewProps) {
 }
 
 function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, original, image } }: MarkupViewProps & { opened: Opened }) {
-  const { toast } = useToastStack()
+  const { toast, update, dismiss } = useToastStack()
   const showMenu = useMenu()
   const size = useMemo<Size>(() => ({ width: image.naturalWidth, height: image.naturalHeight }), [image])
   const style = useMemo(() => styleFor(size), [size])
@@ -146,9 +147,9 @@ function Editor({ id, isGone, pages, page, isNew, onPage, opened: { markup, orig
   }, [])
   const leaveSaved = useCallback((hasMarks: boolean) => {
     if (wasDeleted()) toast({ title: 'This item was deleted for good' })
-    else if (isGone) toast({ title: hasMarks ? 'Moved to the bin with your marks' : 'This item was moved to the bin' })
+    else if (isGone) tellBinned({ toast, update, dismiss }, id, hasMarks ? 'Moved to the bin with your marks' : 'This item was moved to the bin')
     leave()
-  }, [isGone, leave, toast, wasDeleted])
+  }, [dismiss, id, isGone, leave, toast, update, wasDeleted])
   useEffect(() => {
     if (!isGone) return
     const hasMarks = isUnsavedNow()
