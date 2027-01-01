@@ -452,7 +452,7 @@ function connectMarkup(): void {
     },
     finishMarking,
     closeHideNotice: (id: string) => engine.closeHideNotice(id),
-    rememberCopied: (id: string, page: number) => ownCopy.put(Promise.resolve({ id }), async () => undefined, page)
+    copyWithComments: (id: string, page: number, png: Uint8Array) => ownCopy.put(Promise.resolve({ id }), () => copyPicture(png), page)
   }
   for (const name of markupMethods) handle(name, answers[name], isLibrary)
   ipcMain.on('library:marks-unsaved', (event, isUnsaved: boolean) => {

@@ -334,7 +334,7 @@ export interface CrumbsApi extends UpdatesApi {
   startMarking(id: string): Promise<void>
   finishMarking(id: string): Promise<void>
   closeHideNotice(id: string): Promise<void>
-  rememberCopied(id: string, page: number): Promise<void>
+  copyWithComments(id: string, page: number, png: Uint8Array): Promise<void>
   setMarksUnsaved(isUnsaved: boolean): void
 
   styles(): Promise<Style[]>

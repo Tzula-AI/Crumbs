@@ -95,6 +95,6 @@ export async function copyWithComments(id: string, address: string, comments: re
     for (const shape of shapesOf({ id: '', kind: 'comment', color, at: { x: gap + pin, y: top + pin }, text: '', size: pin }, number)) draw(pen, shape)
     lines.forEach((words, index) => draw(pen, { words, x: left, y: top + pin + size * (0.36 + index * LINE_HEIGHT), size, fill: WORDS }))
   }
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': await encoded(canvas, 'image/png') })])
-  await window.crumbs.rememberCopied(id, comments[0].page)
+  const list = await encoded(canvas, 'image/png')
+  await window.crumbs.copyWithComments(id, comments[0].page, new Uint8Array(await list.arrayBuffer()))
 }

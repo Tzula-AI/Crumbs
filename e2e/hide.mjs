@@ -604,20 +604,21 @@ try {
   })
 
   await step('a picture copied with its comments is covered on the clipboard too', async () => {
-    const { id } = await drawPage({ title: 'With comments' })
-    await openMarkup(id)
-    await library.keyboard.press('c')
-    const box = await editor().getByRole('application', { name: 'Picture' }).locator('img').boundingBox()
-    await library.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.85)
-    await library.keyboard.type('look')
-    await done()
-    await library.getByRole('button', { name: 'Copy with comments' }).click()
-    await library.getByText('Copied', { exact: true }).waitFor()
-    assert.equal(await showsSecret(await copied()), true)
-    await openMarkup(id)
-    await coverSecret()
-    await done()
-    assert.equal(await showsSecret(await copied()), false)
+    for (let round = 0; round < 3; round++) {
+      const { id } = await drawPage({ title: 'With comments' })
+      await openMarkup(id)
+      await library.keyboard.press('c')
+      const box = await editor().getByRole('application', { name: 'Picture' }).locator('img').boundingBox()
+      await library.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.85)
+      await library.keyboard.type('look')
+      await done()
+      await library.getByRole('button', { name: 'Copy with comments' }).click()
+      await until('the picture with its comments copied', async () => showsSecret(await copied() ?? '').catch(() => false))
+      await openMarkup(id)
+      await coverSecret()
+      await done()
+      assert.equal(await showsSecret(await copied()), false)
+    }
   })
 
   await step('closing the window ends the marking too', async () => {
