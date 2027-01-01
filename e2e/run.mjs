@@ -402,6 +402,9 @@ try {
     assert.equal(await countOf(), before + 1)
     const { width } = await pixelsOf(item.pages[1].image)
     assert.equal(width, item.pages[1].width)
+    await session.dock.getByRole('button', { name: 'Mark up', exact: true }).waitFor()
+    await closeNote('three of them')
+    await until('the note on all pages', async () => (await newest()).note === 'three of them')
   })
 
   await captureStep('Tab puts the save on a new board', async () => {

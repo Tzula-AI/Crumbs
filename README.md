@@ -27,7 +27,7 @@
 
 **Look.** Click a picture or press F to see it in full size. On a video, F or the button makes it full screen. Copy gives you the picture, or the file of a video, a sound or a document, to paste into another app.
 
-**Mark up.** After a screenshot, press Ctrl+Enter (⌘↩ on a Mac) or click the pencil in the note bar. In the library, open a picture and press M. Draw arrows, boxes, lines and highlights, write on the picture, or pin numbered comments. "Copy" gives you the marked picture, and "Copy with comments" adds the comments as a list below it. The original stays untouched, so you can change or remove the marks at any time. Search finds the words of your comments, and an agent gets them with the picture.
+**Mark up.** After a screenshot, press Ctrl+Enter (⌘↩ on a Mac) or click the pencil in the note bar. In the library, open a picture and press M. Draw arrows, boxes, lines and highlights, write on the picture, or pin numbered comments. "Copy" gives you the marked picture, and "Copy with comments" adds the comments as a list below it. The original stays untouched, so you can change or remove the marks at any time. "Hide" covers a part with a solid black block. Crumbs keeps the original on this computer, and everything that leaves it from then on shows the block: copies, files, boards you export, AI and agents. Crumbs also forgets what it had read from the picture and reads the covered one. Earlier copies may still show the part. Search finds the words of your comments, and an agent gets them with the picture.
 
 **Arrange.** Put anything on a board, move it around and export the board as a picture.
 
@@ -160,6 +160,7 @@ Chromium and Firefox are tested on Linux. The others are set up from the folders
 | H | Highlighter |
 | T | Text |
 | C | Comment |
+| X | Hide a part |
 | 1 to 4 | Red, yellow, blue, black |
 | Arrow keys | Move the chosen mark, with Shift further |
 | Delete | Remove the chosen mark |
@@ -182,7 +183,7 @@ Everything is stored on your computer:
 | Mac | `~/Library/Application Support/Crumbs/library` |
 | Windows | `%APPDATA%\Crumbs\library` |
 
-When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries. Sounds and videos themselves are never sent. With "Find by meaning on this computer" on, the words heard in them are. A private save is never sent to AI, and "Send to agent" leaves private saves out. Marking up a picture sends nothing to AI. When you later ask the chat about it or have it read again, the marked picture is sent, and the chat gets its comments.
+When AI is on, saved pictures and text are sent to the server in Settings to write titles, tags and summaries. Sounds and videos themselves are never sent. With "Find by meaning on this computer" on, the words heard in them are. A private save is never sent to AI, and "Send to agent" leaves private saves out. Marking up a picture sends nothing to AI. When you later ask the chat about it or have it read again, the marked picture is sent, and the chat gets its comments. Only hiding a part, or showing it again, has the picture read anew. While you mark a picture up, AI and agents cannot see it. After you hide a part, the covered picture is the only one that is sent, the code of a page part is not given out, and old chat answers about it are not sent again. Hiding cannot take back what was sent before, and packages you sent to an agent stay on this computer for 30 days.
 
 ## Develop
 

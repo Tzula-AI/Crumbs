@@ -32,6 +32,10 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CRUMBS_APP: dist/mac-arm64/Crumbs.app/Contents/MacOS/Crumbs
+      - run: node e2e/hide.mjs
+        if: ${{ !cancelled() }}
+        env:
+          CRUMBS_APP: dist/mac-arm64/Crumbs.app/Contents/MacOS/Crumbs
       - run: node e2e/mac.mjs
         if: ${{ !cancelled() }}
         env:

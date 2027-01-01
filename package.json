@@ -24,6 +24,7 @@
     "test:plain": "npm run build && node e2e/plain.mjs",
     "test:hands": "npm run build && node e2e/hands.mjs",
     "test:markup": "npm run build && node e2e/markup.mjs",
+    "test:hide": "npm run build && node e2e/hide.mjs",
     "test:agents": "npm run build && node e2e/agents.mjs",
     "test:updates": "node e2e/updates.mjs",
     "test:extension": "npm run build && node e2e/extension.mjs",
