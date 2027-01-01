@@ -273,10 +273,10 @@ try {
         const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes('library.html'))
         window.showInactive()
         window.blur()
-        const quiet = [[window, 'show'], [window, 'focus'], [crumbs, 'focus']]
+        const quiet = [[window, 'show'], [window, 'focus'], [crumbs, 'focus']].map(([target, name]) => [target, name, target[name]])
         for (const [target, name] of quiet) target[name] = () => {}
         crumbs.emit('activate')
-        for (const [target, name] of quiet) delete target[name]
+        for (const [target, name, real] of quiet) target[name] = real
       })
       openWith('-a', 'TextEdit', note)
       await sleep(1200)
